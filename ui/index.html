@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c0143">
+<title>Jollycade</title>
+<link rel="preload" href="fonts/Quicksand-Regular.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="viewTitle">All Games</h1>
+  <p id="viewCount" class="count"></p>
+  <p id="status" class="status" aria-live="polite"></p>
+  <time id="clock" class="clock"></time>
+</header>
+
+<nav class="side" aria-label="Sections">
+  <button data-view="all" aria-label="All Games"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z"/></svg><span>Games</span></button>
+  <button data-view="systems" aria-label="Systems"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8h20v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM6 4h12v2H6z"/></svg><span>Systems</span></button>
+  <button data-view="fav" aria-label="Favorites"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6.6 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21.2l1.5-7L2 9.4l7-.8z"/></svg><span>Favorites</span></button>
+  <button data-view="recent" aria-label="Recently Played"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5v5.4l3.6 2.2-1 1.7L11 13.5V7z"/></svg><span>Recent</span></button>
+  <button data-view="search" aria-label="Search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"/></svg><span>Search</span></button>
+  <button data-view="settings" aria-label="Settings" class="side-bottom"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.6 3 2.4 1.4 2.9-1 2 3.4-2.3 2v2.4l2.3 2-2 3.4-2.9-1L14.6 19l-.6 3h-4l-.6-3L7 17.6l-2.9 1-2-3.4 2.3-2v-2.4l-2.3-2 2-3.4 2.9 1L9.400 5zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg><span>Settings</span></button>
+</nav>
+
+<main id="main">
+  <div class="bar" id="bar"></div>
+  <div class="grid-scroll" id="gridScroll"><div class="grid-inner" id="grid"></div></div>
+  <div class="empty" id="empty" hidden></div>
+  <section class="settings" id="settings" hidden aria-label="Settings"></section>
+</main>
+
+<footer class="hints" id="hints" aria-hidden="true"></footer>
+
+<div id="overlays"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

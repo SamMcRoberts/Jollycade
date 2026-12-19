@@ -1,0 +1,575 @@
+package main
+
+// Settings that only make sense on a Polycade cabinet: the Polycade screensaver
+// gallery, the control panel readout, shortcuts into Windows, and the reset tools.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ---------- Polycade's screensaver gallery ----------
+
+type plItem struct {
+	URL  string
+	Kind string // "video" or "image"
+}
+
+type playlist struct {
+	ID    int
+	Title string
+	Items []plItem
+}
+
+var (
+	catMu   sync.Mutex
+	catList []playlist
+	catAt   time.Time
+)
+
+func (a *App) polycadeAPI() string {
+	if a.cfg.PolycadeAPI != "" {
+		return strings.TrimRight(a.cfg.PolycadeAPI, "/")
+	}
+	return "https://api.polycade.com/api/v2"
+}
+
+// catalog asks Polycade's server for the screensaver list. The links in it
+// stop working after an hour, so the list is kept for 20 minutes at most.
+func (a *App) catalog() ([]playlist, error) {
+	catMu.Lock()
+	defer catMu.Unlock()
+	if catList != nil && time.Since(catAt) < 20*time.Minute {
+		return catList, nil
+	}
+	req, _ := http.NewRequest("GET", a.polycadeAPI()+"/playlist?format=Standard", nil)
+	req.Header.Set("User-Agent", "Jollycade/"+version)
+	cl := &http.Client{Timeout: 20 * time.Second}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("Polycade's server answered %s", resp.Status)
+	}
+	var r struct {
+		Data struct {
+			Rows []struct {
+				ID      int    `json:"id"`
+				Title   string `json:"title"`
+				Content []struct {
+					Index     int    `json:"playlistIndex"`
+					URL       string `json:"url"`
+					MediaItem struct {
+						MediaType struct {
+							MediaCategory struct {
+								Name string `json:"name"`
+							} `json:"mediaCategory"`
+						} `json:"mediaType"`
+					} `json:"mediaItem"`
+				} `json:"content"`
+			} `json:"rows"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return nil, err
+	}
+	var out []playlist
+	for _, row := range r.Data.Rows {
+		p := playlist{ID: row.ID, Title: strings.TrimSpace(row.Title)}
+		c := row.Content
+		sort.SliceStable(c, func(i, j int) bool { return c[i].Index < c[j].Index })
+		for _, it := range c {
+			if !strings.HasPrefix(it.URL, "https://") && !strings.HasPrefix(it.URL, "http://") {
+				continue
+			}
+			k := "video"
+			if strings.EqualFold(it.MediaItem.MediaType.MediaCategory.Name, "Image") {
+				k = "image"
+			}
+			p.Items = append(p.Items, plItem{it.URL, k})
+		}
+		if len(p.Items) > 0 && p.Title != "" {
+			out = append(out, p)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Title) < strings.ToLower(out[j].Title) })
+	catList, catAt = out, time.Now()
+	return out, nil
+}
+
+func (a *App) saverDir(id int) string { return a.p("screensaver", "polycade", strconv.Itoa(id)) }
+
+func mediaIn(dir string) (files []saverFile) {
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		if e.IsDir() {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if k := mediaKind(p); k != "" {
+			files = append(files, saverFile{p, k})
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].path < files[j].path })
+	return
+}
+
+// fetchSaver downloads one Polycade screensaver into the Jollycade folder. It
+// writes into a side folder first so a half-finished download is never used.
+func (a *App) fetchSaver(pl playlist) error {
+	dst := a.saverDir(pl.ID)
+	if len(mediaIn(dst)) >= len(pl.Items) {
+		return nil
+	}
+	tmp := dst + ".part"
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return err
+	}
+	for i, it := range pl.Items {
+		ext := ".mp4"
+		if it.Kind == "image" {
+			ext = ".png"
+		}
+		f := filepath.Join(tmp, fmt.Sprintf("%02d%s", i+1, ext))
+		if st, err := os.Stat(f); err == nil && st.Size() > 0 {
+			continue
+		}
+		n := i
+		err := fetchMedia(it.URL, f+".dl", func(done, total int64) {
+			msg := fmt.Sprintf("Downloading %s", pl.Title)
+			if len(pl.Items) > 1 {
+				msg += fmt.Sprintf(" (%d of %d)", n+1, len(pl.Items))
+			}
+			if total > 0 {
+				msg += fmt.Sprintf(", %d%%", done*100/total)
+			}
+			a.emit("saverpick", map[string]any{"msg": msg})
+		})
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(f+".dl", f); err != nil {
+			return err
+		}
+	}
+	if exists(dst) { // an older, shorter copy: keep it, under another name
+		os.Rename(dst, dst+".old-"+time.Now().Format("20060102-150405"))
+	}
+	return os.Rename(tmp, dst)
+}
+
+// fetchMedia downloads one picture or video and checks that it really is one.
+func fetchMedia(url, dst string, progress func(done, total int64)) error {
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("User-Agent", "Jollycade/"+version)
+	resp, err := (&http.Client{Timeout: 30 * time.Minute}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("the download answered %s", resp.Status)
+	}
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	buf, done, last := make([]byte, 256<<10), int64(0), time.Now()
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				out.Close()
+				return werr
+			}
+			done += int64(n)
+			if time.Since(last) > 700*time.Millisecond {
+				last = time.Now()
+				progress(done, resp.ContentLength)
+			}
+		}
+		if rerr != nil {
+			if rerr.Error() != "EOF" {
+				out.Close()
+				return rerr
+			}
+			break
+		}
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	if resp.ContentLength > 0 && done != resp.ContentLength {
+		return fmt.Errorf("the download stopped early (%d of %d bytes)", done, resp.ContentLength)
+	}
+	if mediaKind(dst) == "" {
+		return errors.New("what came back is not a picture or a video")
+	}
+	return nil
+}
+
+// ---------- the control panel readout ----------
+
+type padState struct {
+	On      bool   `json:"on"`
+	Buttons uint16 `json:"buttons"`
+	LT      uint8  `json:"lt"`
+	RT      uint8  `json:"rt"`
+	LX      int16  `json:"lx"`
+	LY      int16  `json:"ly"`
+}
+
+var (
+	padMu   sync.Mutex
+	padSnap [4]padState
+)
+
+func setPad(i int, s padState) { padMu.Lock(); padSnap[i] = s; padMu.Unlock() }
+
+// ---------- reset tools: everything is moved into backup, nothing is deleted ----------
+
+func (a *App) backupDir(what string) (string, error) {
+	d := a.p("backup", what+"-"+time.Now().Format("20060102-150405"))
+	return d, os.MkdirAll(d, 0o755)
+}
+
+// moveAside moves the named files and folders out of root into a fresh backup folder.
+func (a *App) moveAside(what, root string, names ...string) (string, int, error) {
+	var have []string
+	for _, n := range names {
+		if exists(filepath.Join(root, n)) {
+			have = append(have, n)
+		}
+	}
+	if len(have) == 0 {
+		return "", 0, nil
+	}
+	bk, err := a.backupDir(what)
+	if err != nil {
+		return "", 0, err
+	}
+	for _, n := range have {
+		to := filepath.Join(bk, n)
+		os.MkdirAll(filepath.Dir(to), 0o755)
+		if err := os.Rename(filepath.Join(root, n), to); err != nil {
+			return bk, 0, fmt.Errorf("could not move %s: %w", n, err)
+		}
+	}
+	return bk, len(have), nil
+}
+
+func (a *App) gameRunning() bool {
+	a.seMu.Lock()
+	defer a.seMu.Unlock()
+	return a.sess != nil || a.tool != nil
+}
+
+func (a *App) resetThing(what string) (string, error) {
+	if a.gameRunning() {
+		return "", errors.New("close the game first")
+	}
+	ra := a.cfg.RetroArchDir
+	poly := ""
+	if a.cfg.ImportFrom != "" {
+		poly = filepath.Join(a.cfg.ImportFrom, "retroarch")
+	}
+	restore := func(names ...string) (n int) { // put Polycade's own copies back, where it has them
+		if poly == "" {
+			return
+		}
+		for _, name := range names {
+			src := filepath.Join(poly, name)
+			st, err := os.Stat(src)
+			if err != nil {
+				continue
+			}
+			if st.IsDir() {
+				copyTree(src, filepath.Join(ra, name), false)
+			} else if copyFile(src, filepath.Join(ra, name)) != nil {
+				continue
+			}
+			n++
+		}
+		return
+	}
+	switch what {
+	case "maps":
+		bk, n, err := a.moveAside("controller-maps", ra, filepath.Join("config", "remaps"))
+		if err != nil {
+			return "", err
+		}
+		if restore(filepath.Join("config", "remaps")) > 0 {
+			return "Controller maps are back to Polycade's. The old ones are in " + bk, nil
+		}
+		if n == 0 {
+			return "There were no controller maps to reset.", nil
+		}
+		return "Controller maps cleared. The old ones are in " + bk, nil
+	case "retroarch":
+		bk, n, err := a.moveAside("retroarch-settings", ra, "retroarch.cfg", "retroarch-core-options.cfg", filepath.Join("config", "remaps"))
+		if err != nil {
+			return "", err
+		}
+		os.Rename(filepath.Join(ra, "config"), filepath.Join(bk, "config-rest")) // per-core overrides too; fine if absent
+		if restore("retroarch.cfg", "retroarch-core-options.cfg", "config") > 0 {
+			return "RetroArch is back to Polycade's settings. The old ones are in " + bk, nil
+		}
+		if n == 0 {
+			return "RetroArch had no settings to reset.", nil
+		}
+		return "RetroArch will start with factory settings. The old ones are in " + bk, nil
+	case "mame":
+		bk, n, err := a.moveAside("mame-settings", a.cfg.MameDir, "cfg", "nvram", "mame.ini", "ui.ini", "plugin.ini")
+		if err != nil {
+			return "", err
+		}
+		if n == 0 {
+			return "MAME had no settings to reset.", nil
+		}
+		if a.cfg.ImportFrom != "" {
+			for _, name := range []string{"mame.ini", "ui.ini", "plugin.ini"} {
+				if src := filepath.Join(a.cfg.ImportFrom, "mame", name); exists(src) {
+					copyFile(src, filepath.Join(a.cfg.MameDir, name))
+				}
+			}
+		}
+		return "MAME settings reset. The old ones are in " + bk, nil
+	case "states":
+		bk, n, err := a.moveAside("save-states", a.p("saves"), "states")
+		if err != nil {
+			return "", err
+		}
+		if n == 0 {
+			return "There were no save states.", nil
+		}
+		return "Save states cleared. They are in " + bk + " if you want them back.", nil
+	}
+	return "", errors.New("unknown reset")
+}
+
+// ---------- shortcuts into Windows ----------
+
+var winPlaces = map[string][]string{
+	"controllers": {"control.exe", "joy.cpl"},
+	"bluetooth":   {"ms-settings:bluetooth"},
+	"wifi":        {"ms-settings:network-wifi"},
+	"sound":       {"ms-settings:sound"},
+	"display":     {"ms-settings:display"},
+	"update":      {"ms-settings:windowsupdate"},
+}
+
+func (a *App) openPlace(what string) error {
+	switch what {
+	case "arcade", "roms", "saves", "screensaver", "backup":
+		dir := a.dir
+		switch what {
+		case "roms":
+			if len(a.cfg.RomRoots) == 0 {
+				return errors.New("no ROM folder is set")
+			}
+			dir = a.cfg.RomRoots[0]
+		case "arcade":
+		default:
+			dir = a.p(what)
+			os.MkdirAll(dir, 0o755)
+		}
+		return shellOpen(dir)
+	case "retroarch": // RetroArch's own menu, for rebinding buttons, video and audio
+		return a.runTool()
+	}
+	p, ok := winPlaces[what]
+	if !ok {
+		return errors.New("unknown place")
+	}
+	if len(p) == 1 {
+		return shellOpen(p[0])
+	}
+	cmd := exec.Command(p[0], p[1:]...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}
+
+// runTool opens RetroArch with no game so its menu can be used to change
+// button layouts. Unlike a game launch, what is changed there is saved.
+func (a *App) runTool() error {
+	if !exists(a.raExe()) {
+		return errors.New("RetroArch is not installed yet. Use Update Emulators first.")
+	}
+	a.seMu.Lock()
+	if a.sess != nil || a.tool != nil {
+		a.seMu.Unlock()
+		return errors.New("something is already running")
+	}
+	ov := a.p("data", "retroarch-menu.cfg")
+	os.WriteFile(ov, []byte("network_cmd_enable = \"true\"\nnetwork_cmd_port = \"55355\"\nconfig_save_on_exit = \"true\"\nvideo_fullscreen = \"true\"\nquit_press_twice = \"false\"\n"), 0o644)
+	cmd := exec.Command(a.raExe(), "--menu", "--appendconfig", ov)
+	cmd.Dir = a.cfg.RetroArchDir
+	procAttr(cmd)
+	if err := cmd.Start(); err != nil {
+		a.seMu.Unlock()
+		return err
+	}
+	a.tool = cmd
+	a.seMu.Unlock()
+	logf("tool: RetroArch menu opened (pid %d)", cmd.Process.Pid)
+	a.emit("tool", map[string]any{"on": true})
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		focusProcess(cmd.Process.Pid)
+	}()
+	go func() {
+		cmd.Wait()
+		a.seMu.Lock()
+		a.tool = nil
+		a.seMu.Unlock()
+		logf("tool: RetroArch menu closed")
+		a.emit("tool", map[string]any{"on": false})
+		focusUI()
+	}()
+	return nil
+}
+
+func (a *App) power(what string) error {
+	if !isWindows {
+		logf("power: %s (not on Windows, ignored)", what)
+		return nil
+	}
+	arg, note := "/s", "Jollycade is shutting the cabinet down"
+	if what == "restart" {
+		arg, note = "/r", "Jollycade is restarting the cabinet"
+	}
+	cmd := exec.Command("shutdown.exe", arg, "/t", "5", "/c", note)
+	procAttr(cmd)
+	return cmd.Run()
+}
+
+// ---------- routes ----------
+
+func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
+	reply := func(w http.ResponseWriter, msg string, err error) {
+		m := map[string]any{"ok": err == nil, "msg": msg}
+		if err != nil {
+			m["error"] = err.Error()
+		}
+		writeJSON(w, m)
+	}
+	h("/api/savers", func(w http.ResponseWriter, r *http.Request) {
+		a.stMu.Lock()
+		mode, id, title := a.st.SaverMode, a.st.SaverID, a.st.SaverTitle
+		a.stMu.Unlock()
+		_, src := a.saverFiles()
+		res := map[string]any{"mode": mode, "id": id, "title": title, "source": src, "minutes": a.saverMinutes(),
+			"own": len(mediaIn(a.p("screensaver"))), "folder": a.p("screensaver"), "list": []any{}}
+		if d := polycadeData(); d != "" {
+			res["polycadeNow"] = len(mediaIn(filepath.Join(d, "media")))
+		}
+		cat, err := a.catalog()
+		if err != nil {
+			res["error"] = "Could not reach Polycade's screensaver list: " + err.Error()
+		}
+		list := []any{}
+		for i, p := range cat {
+			list = append(list, map[string]any{"id": p.ID, "title": p.Title, "count": len(p.Items), "kind": p.Items[0].Kind,
+				"preview": "saverprev?i=" + strconv.Itoa(i), "have": len(mediaIn(a.saverDir(p.ID))) >= len(p.Items)})
+		}
+		res["list"] = list
+		writeJSON(w, res)
+	})
+	// the preview plays the copy on disk when there is one, else straight from Polycade's storage
+	h("/saverprev", func(w http.ResponseWriter, r *http.Request) {
+		cat, err := a.catalog()
+		i, _ := strconv.Atoi(r.URL.Query().Get("i"))
+		if err != nil || i < 0 || i >= len(cat) {
+			http.NotFound(w, r)
+			return
+		}
+		if fs := mediaIn(a.saverDir(cat[i].ID)); len(fs) > 0 {
+			http.ServeFile(w, r, fs[0].path)
+			return
+		}
+		http.Redirect(w, r, cat[i].Items[0].URL, http.StatusFound)
+	})
+	h("/api/saverpick", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		mode := q.Get("mode")
+		set := func(mode string, id int, title string) {
+			a.stMu.Lock()
+			a.st.SaverMode, a.st.SaverID, a.st.SaverTitle = mode, id, title
+			a.saveState()
+			a.stMu.Unlock()
+		}
+		switch mode {
+		case "games", "folder", "current", "":
+			set(mode, 0, "")
+			reply(w, "", nil)
+		case "polycade":
+			id, _ := strconv.Atoi(q.Get("id"))
+			cat, err := a.catalog()
+			if err != nil {
+				reply(w, "", err)
+				return
+			}
+			for _, p := range cat {
+				if p.ID != id {
+					continue
+				}
+				go func(p playlist) {
+					if err := a.fetchSaver(p); err != nil {
+						logf("screensaver %q: %v", p.Title, err)
+						a.emit("saverpick", map[string]any{"done": true, "error": "Could not download " + p.Title + ": " + err.Error()})
+						return
+					}
+					set("polycade", p.ID, p.Title)
+					logf("screensaver set to %q (%d files)", p.Title, len(p.Items))
+					a.emit("saverpick", map[string]any{"done": true, "msg": "Screensaver set to " + p.Title, "id": p.ID})
+				}(p)
+				reply(w, "", nil)
+				return
+			}
+			reply(w, "", errors.New("that screensaver is no longer in Polycade's list"))
+		default:
+			reply(w, "", errors.New("unknown choice"))
+		}
+	})
+	h("/api/pads", func(w http.ResponseWriter, r *http.Request) {
+		padMu.Lock()
+		s := padSnap
+		padMu.Unlock()
+		writeJSON(w, map[string]any{"pads": s})
+	})
+	h("/api/open", func(w http.ResponseWriter, r *http.Request) {
+		what := r.URL.Query().Get("what")
+		err := a.openPlace(what)
+		logf("open %s: %v", what, err)
+		reply(w, "", err)
+	})
+	h("/api/reset", func(w http.ResponseWriter, r *http.Request) {
+		what := r.URL.Query().Get("what")
+		msg, err := a.resetThing(what)
+		logf("reset %s: %s %v", what, msg, err)
+		reply(w, msg, err)
+	})
+	h("/api/power", func(w http.ResponseWriter, r *http.Request) {
+		what := r.URL.Query().Get("what")
+		if what != "restart" && what != "off" {
+			reply(w, "", errors.New("unknown"))
+			return
+		}
+		reply(w, "", a.power(what))
+	})
+}

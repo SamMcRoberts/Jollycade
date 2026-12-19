@@ -1,0 +1,243 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+func (a *App) saveConfig() {
+	b, _ := json.MarshalIndent(a.cfg, "", "  ")
+	os.WriteFile(a.p("config.json"), b, 0o644)
+}
+
+func (a *App) status(msg string) {
+	logf("update: %s", msg)
+	a.emit("cores", map[string]any{"msg": msg})
+}
+
+func downloadFile(url, dst string, progress func(done, total int64)) error {
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("User-Agent", "Jollycade/"+version)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
+	}
+	os.MkdirAll(filepath.Dir(dst), 0o755)
+	out, err := os.Create(dst + ".part")
+	if err != nil {
+		return err
+	}
+	buf := make([]byte, 1<<20)
+	var done int64
+	last := time.Now()
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				out.Close()
+				return werr
+			}
+			done += int64(n)
+			if progress != nil && time.Since(last) > time.Second {
+				last = time.Now()
+				progress(done, resp.ContentLength)
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			out.Close()
+			return rerr
+		}
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	if done < 100000 {
+		return fmt.Errorf("%s: download too small (%d bytes)", url, done)
+	}
+	return os.Rename(dst+".part", dst)
+}
+
+func (a *App) extract(archive, dir string) error {
+	if strings.HasSuffix(strings.ToLower(archive), ".zip") {
+		return unzip(archive, dir)
+	}
+	seven, err := a.sevenZip()
+	if err != nil {
+		return err
+	}
+	os.MkdirAll(dir, 0o755)
+	cmd := exec.Command(seven, "x", archive, "-o"+dir, "-y")
+	procAttr(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("7z: %v: %s", err, tailBytes(out, 300))
+	}
+	return nil
+}
+
+func tailBytes(b []byte, n int) string {
+	if len(b) > n {
+		b = b[len(b)-n:]
+	}
+	return string(b)
+}
+
+func findFile(root, name string, prefer string) string {
+	best := ""
+	filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && strings.EqualFold(info.Name(), name) {
+			if best == "" || (prefer != "" && strings.Contains(strings.ToLower(p), prefer) && !strings.Contains(strings.ToLower(best), prefer)) {
+				best = p
+			}
+		}
+		return nil
+	})
+	return best
+}
+
+func copyTree(src, dst string, overwrite bool) {
+	filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(src, p)
+		d := filepath.Join(dst, rel)
+		if info.IsDir() {
+			os.MkdirAll(d, 0o755)
+			return nil
+		}
+		if !overwrite && exists(d) {
+			return nil
+		}
+		copyFile(p, d)
+		return nil
+	})
+}
+
+var reRAVer = regexp.MustCompile(`/stable/([0-9.]+)/`)
+
+// updateRetroArch installs the configured RetroArch build beside the old one, carries over
+// cores, BIOS folder and settings, then switches to it. The old folder is left untouched.
+func (a *App) updateRetroArch() error {
+	url := a.cfg.RetroArchURL
+	ver := "new"
+	if m := reRAVer.FindStringSubmatch(url); m != nil {
+		ver = m[1]
+	}
+	newDir := a.p("emulators", "retroarch-"+ver)
+	if strings.EqualFold(a.cfg.RetroArchDir, newDir) && exists(filepath.Join(newDir, "retroarch.exe")) {
+		return nil
+	}
+	arc := a.p("data", "dl", "RetroArch-"+ver+".7z")
+	if !exists(arc) {
+		err := downloadFile(url, arc, func(d, t int64) {
+			a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading RetroArch %s (%d of %d MB)", ver, d>>20, t>>20)})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	a.status("Unpacking RetroArch " + ver + "…")
+	tmp := a.p("data", "dl", "ra-"+ver)
+	if err := a.extract(arc, tmp); err != nil {
+		return err
+	}
+	exe := findFile(tmp, "retroarch.exe", "")
+	if exe == "" {
+		return errors.New("retroarch.exe not found in the download")
+	}
+	a.status("Installing RetroArch " + ver + "…")
+	copyTree(filepath.Dir(exe), newDir, true)
+	old := a.cfg.RetroArchDir
+	for _, d := range []string{"cores", "system", "config"} {
+		copyTree(filepath.Join(old, d), filepath.Join(newDir, d), true)
+	}
+	for _, d := range []string{"shaders", "overlays", "autoconfig"} {
+		copyTree(filepath.Join(old, d), filepath.Join(newDir, d), false)
+	}
+	copyFile(filepath.Join(old, "retroarch.cfg"), filepath.Join(newDir, "retroarch.cfg"))
+	copyFile(filepath.Join(old, "retroarch-core-options.cfg"), filepath.Join(newDir, "retroarch-core-options.cfg"))
+	if !exists(filepath.Join(newDir, "retroarch.exe")) {
+		return errors.New("install failed: retroarch.exe missing in " + newDir)
+	}
+	a.cfg.RetroArchDir = newDir
+	a.saveConfig()
+	logf("update: RetroArch %s active in %s (previous kept in %s)", ver, newDir, old)
+	return nil
+}
+
+func (a *App) installOpenBOR() error {
+	if exists(a.cfg.OpenBORExe) {
+		return nil
+	}
+	rels, err := ghReleases("DCurrent/openbor")
+	if err != nil {
+		return err
+	}
+	for _, r := range rels {
+		for _, as := range r.Assets {
+			n := strings.ToLower(as.Name)
+			if !(strings.HasSuffix(n, ".7z") || strings.HasSuffix(n, ".zip")) {
+				continue
+			}
+			a.status("Downloading OpenBOR " + r.Tag + "…")
+			arc := a.p("data", "dl", as.Name)
+			if err := downloadFile(as.URL, arc, nil); err != nil {
+				return err
+			}
+			dir := a.p("emulators", "openbor")
+			if err := a.extract(arc, dir); err != nil {
+				return err
+			}
+			exe := findFile(dir, "OpenBOR.exe", "win")
+			if exe == "" {
+				return errors.New("OpenBOR.exe not found in " + as.Name)
+			}
+			a.cfg.OpenBORExe = exe
+			a.saveConfig()
+			logf("update: OpenBOR %s installed at %s", r.Tag, exe)
+			return nil
+		}
+	}
+	return errors.New("no OpenBOR download found on GitHub")
+}
+
+// updateEverything: RetroArch, then missing cores, then OpenBOR. Runs only when asked from Settings.
+func (a *App) updateEverything() {
+	var problems []string
+	a.status("Downloading RetroArch…")
+	if err := a.updateRetroArch(); err != nil {
+		logf("update: RetroArch failed: %v", err)
+		problems = append(problems, "RetroArch: "+err.Error())
+	}
+	if err := a.installMAME(); err != nil {
+		logf("update: MAME failed: %v", err)
+		problems = append(problems, "MAME: "+err.Error())
+	}
+	ok, want := a.installCores()
+	if ok < want {
+		problems = append(problems, fmt.Sprintf("cores: %d of %d installed", ok, want))
+	}
+	if err := a.installOpenBOR(); err != nil {
+		logf("update: OpenBOR failed: %v", err)
+		problems = append(problems, "OpenBOR: "+err.Error())
+	}
+	logf("update: finished, problems: %v", problems)
+	a.emit("cores", map[string]any{"msg": "", "done": true, "installed": ok, "wanted": want, "problems": problems})
+}

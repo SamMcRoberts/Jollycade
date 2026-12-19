@@ -1,0 +1,176 @@
+package main
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeRA behaves like RetroArch's UDP command port: SAVE_STATE writes its current-slot file a little later,
+// in two parts, then a screenshot; LOAD_STATE reads that file back.
+type fakeRA struct {
+	mu      sync.Mutex
+	file    string // "" = a core with no save-state support
+	state   string
+	msgs    []string
+	conn    net.PacketConn
+	noThumb bool
+}
+
+func startFake(t *testing.T, file string) *fakeRA {
+	c, err := net.ListenPacket("udp", "127.0.0.1:55355")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeRA{file: file, conn: c, state: "boot"}
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, _, err := c.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			cmd := string(buf[:n])
+			f.mu.Lock()
+			switch {
+			case cmd == "SAVE_STATE" && f.file != "":
+				st, file, noThumb := f.state, f.file, f.noThumb
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					h, _ := os.Create(file)
+					h.WriteString(st[:len(st)/2])
+					time.Sleep(120 * time.Millisecond)
+					h.WriteString(st[len(st)/2:])
+					h.Close()
+					if !noThumb {
+						time.Sleep(300 * time.Millisecond)
+						os.WriteFile(file+".png", []byte("png of "+st), 0o644)
+					}
+				}()
+			case cmd == "LOAD_STATE" && f.file != "":
+				if b, err := os.ReadFile(f.file); err == nil {
+					f.state = string(b)
+				}
+			case strings.HasPrefix(cmd, "SHOW_MSG "):
+				f.msgs = append(f.msgs, cmd[9:])
+			}
+			f.mu.Unlock()
+		}
+	}()
+	return f
+}
+func (f *fakeRA) set(s string) { f.mu.Lock(); f.state = s; f.mu.Unlock() }
+func (f *fakeRA) get() string  { f.mu.Lock(); defer f.mu.Unlock(); return f.state }
+
+func TestSlots(t *testing.T) {
+	for _, scratchName := range []string{"Burger Time (USA).state", "Burger Time (USA).state3"} {
+		dir := t.TempDir()
+		a := &App{dir: dir}
+		g := &Game{ID: "x", Sys: "nes", Path: `/roms/nes/Burger Time (USA).zip`, Title: "BurgerTime"}
+		sd := a.stateDir(g)
+		os.MkdirAll(sd, 0o755)
+		os.WriteFile(filepath.Join(sd, "Burger Time (USA).state.auto"), []byte("auto"), 0o644)
+		os.WriteFile(filepath.Join(sd, "Burger Time (USA).state2"), []byte("legacy-two"), 0o644) // slot 2 from an older Jollycade
+		scratch := filepath.Join(sd, scratchName)
+		f := startFake(t, scratch)
+		s := &Session{g: g, sys: systemByID["nes"]}
+
+		f.set("level-one-AAAA")
+		if err := a.saveSlot(s, "1"); err != nil {
+			t.Fatalf("%s save1: %v", scratchName, err)
+		}
+		f.set("level-two-BBBBBB")
+		if err := a.saveSlot(s, "3"); err != nil {
+			t.Fatalf("%s save3: %v", scratchName, err)
+		}
+		b1, _ := os.ReadFile(a.statePath(g, "1"))
+		b3, _ := os.ReadFile(a.statePath(g, "3"))
+		p1, _ := os.ReadFile(a.statePath(g, "1") + ".png")
+		if string(b1) != "level-one-AAAA" || string(b3) != "level-two-BBBBBB" || string(p1) != "png of level-one-AAAA" {
+			t.Fatalf("%s slot contents wrong: %q %q %q", scratchName, b1, b3, p1)
+		}
+		ls := a.listStates(g)
+		got := ""
+		for _, m := range ls {
+			got += m["slot"].(string)
+			if m["thumb"].(bool) {
+				got += "t"
+			}
+			got += " "
+		}
+		want := "auto 1t 2 3t "
+		if scratchName == "Burger Time (USA).state3" { // RetroArch's own file must not show up as a slot by itself
+			want = "auto 1t 2 3t "
+		}
+		if got != want {
+			t.Fatalf("%s list = %q want %q", scratchName, got, want)
+		}
+
+		f.set("died-later")
+		if err := a.loadSlot(s, "1"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(150 * time.Millisecond)
+		if f.get() != "level-one-AAAA" {
+			t.Fatalf("%s load1 gave %q", scratchName, f.get())
+		}
+		a.loadSlot(s, "2") // legacy file
+		time.Sleep(150 * time.Millisecond)
+		if f.get() != "legacy-two" {
+			t.Fatalf("%s legacy load gave %q", scratchName, f.get())
+		}
+		if err := a.loadSlot(s, "4"); err == nil {
+			t.Fatal("empty slot should fail")
+		}
+
+		// a fresh session that loads before it has ever saved: must discover the emulator's file first
+		s2 := &Session{g: g, sys: systemByID["nes"]}
+		f.set("fresh-session-state")
+		if err := a.loadSlot(s2, "3"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(150 * time.Millisecond)
+		if f.get() != "level-two-BBBBBB" {
+			t.Fatalf("%s fresh load gave %q", scratchName, f.get())
+		}
+		b1, _ = os.ReadFile(a.statePath(g, "1"))
+		if string(b1) != "level-one-AAAA" {
+			t.Fatalf("slot 1 was disturbed: %q", b1)
+		}
+		// overwrite slot 1 with no screenshot: the old picture must stop being offered
+		f.mu.Lock()
+		f.noThumb = true
+		f.mu.Unlock()
+		time.Sleep(1100 * time.Millisecond)
+		old := time.Now().Add(-time.Hour)
+		os.Chtimes(a.statePath(g, "1")+".png", old, old)
+		f.set("overwrite")
+		if err := a.saveSlot(s, "1"); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range a.listStates(g) {
+			if m["slot"] == "1" && m["thumb"].(bool) {
+				t.Fatal("stale picture still offered")
+			}
+		}
+		f.conn.Close()
+		time.Sleep(50 * time.Millisecond)
+		t.Logf("%s ok", scratchName)
+	}
+	// a core that cannot save
+	dir := t.TempDir()
+	a := &App{dir: dir}
+	g := &Game{ID: "y", Sys: "nes", Path: `/roms/nes/Nope.zip`}
+	os.MkdirAll(a.stateDir(g), 0o755)
+	f := startFake(t, "")
+	err := a.saveSlot(&Session{g: g, sys: systemByID["nes"]}, "1")
+	f.conn.Close()
+	if err == nil || exists(a.statePath(g, "1")) {
+		t.Fatal("unsupported core should report failure and write nothing")
+	}
+	t.Log("unsupported core:", err)
+}

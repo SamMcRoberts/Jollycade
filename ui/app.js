@@ -1,0 +1,890 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : '')).then(r => r.json());
+const nf = new Intl.NumberFormat();
+const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+const S = {
+  boot: null, sysName: {}, view: 'all', sys: '', q: '', allVersions: false,
+  rows: [], sel: 0, cols: 4, kind: 'games', zone: 'grid', sideSel: 0,
+  tiles: new Map(), tileW: 0, tileH: 0, rowH: 0, letters: [],
+  stack: [], session: null, selMemo: {},
+};
+const scroller = $('#gridScroll'), grid = $('#grid'), bar = $('#bar'), side = $('.side');
+const sideBtns = [...side.querySelectorAll('button')];
+
+/* ---------- toast / status ---------- */
+let toastT;
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = 'toast', err ? 7000 : 2600);
+}
+function setStatus() {
+  const b = S.boot || {};
+  $('#status').textContent = S.coreMsg || b.setupMsg || b.scanMsg || '';
+}
+setInterval(() => $('#clock').textContent = clockFmt.format(new Date()), 10000);
+$('#clock').textContent = clockFmt.format(new Date());
+
+/* ---------- data ---------- */
+async function loadBoot() {
+  S.boot = await api('boot');
+  S.sysName = Object.fromEntries(S.boot.systems.map(s => [s.id, s.name]));
+  S.allVersions = S.boot.state.allVersions;
+  setStatus();
+}
+const viewKey = () => S.view + '|' + S.sys + '|' + S.q;
+async function loadView(keepSel) {
+  S.selMemo[S.lastKey] = S.sel;
+  const key = viewKey(); S.lastKey = key;
+  $('#settings').hidden = true; scroller.hidden = false; bar.hidden = false;
+  clearTimeout(prevT); $('#settings .set-pane')?.replaceChildren(); S.secShown = -1; // stops any preview that is playing
+  let title = 'All Games';
+  if (S.view === 'systems') {
+    S.kind = 'systems'; title = 'Systems';
+    const h = await api('health'); S.health = h;
+    const bad = Object.fromEntries(h.systems.map(s => [s.id, !s.ok]));
+    S.rows = S.boot.systems.map(s => ({ id: s.id, name: s.name, games: s.games, files: s.files, warn: bad[s.id], kind: s.kind, img: s.img }));
+    const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    S.rows.sort(S.boot.state.sysSort === 'games' ? (a, b) => b.games - a.games || byName(a, b) : byName);
+  } else {
+    S.kind = 'games';
+    const p = { all: S.allVersions ? 1 : 0 };
+    if (S.sys) p.sys = S.sys;
+    if (S.view === 'fav' || S.view === 'recent') p.view = S.view;
+    if (S.q) p.q = S.q;
+    S.rows = (await api('games', p)).rows;
+    title = S.view === 'fav' ? 'Favorites' : S.view === 'recent' ? 'Recently Played' : S.q ? `Search: “${S.q}”` : S.sys ? S.sysName[S.sys] || S.sys : 'All Games';
+    if (S.q && S.sys) title += ' in ' + (S.sysName[S.sys] || S.sys);
+  }
+  if (key !== viewKey()) return; // a newer request won
+  $('#viewTitle').textContent = title;
+  $('#viewCount').textContent = S.kind === 'systems' ? `${S.rows.length} systems` : `${nf.format(S.rows.length)} ${S.rows.length === 1 ? 'game' : 'games'}`;
+  S.sel = Math.min(keepSel ? S.sel : (S.selMemo[key] || 0), Math.max(0, S.rows.length - 1));
+  buildBar(); layout(true); showEmpty();
+  sideBtns.forEach(b => b.classList.toggle('current', b.dataset.view === (S.sys && S.view === 'all' ? 'systems' : S.q ? 'search' : S.view)));
+  if (!S.rows.length && S.zone === 'grid') S.zone = 'side';
+  applyFocus(); hints();
+}
+function showEmpty() {
+  const e = $('#empty'); e.hidden = S.rows.length > 0; scroller.hidden = !e.hidden;
+  if (e.hidden) return;
+  e.replaceChildren();
+  const b = S.boot;
+  if (S.q) { e.append(el('strong', '', 'No games match that search'), el('span', '', 'Press B and try fewer letters.')); }
+  else if (S.view === 'fav') { e.append(el('strong', '', 'No favorites yet'), el('span', '', 'Press Y on any game to add it here.')); }
+  else if (S.view === 'recent') { e.append(el('strong', '', 'Nothing played yet'), el('span', '', 'Games you play show up here.')); }
+  else if (b.scanning) { e.append(el('strong', '', 'Building the library…'), el('span', '', b.scanMsg || '')); }
+  else { e.append(el('strong', '', 'No games found'), el('span', '', b.romRoots.length ? 'Looked in ' + b.romRoots.join(', ') + '. Pick a different ROM Folder in Settings, or add system folders there and rescan.' : 'Open Settings and choose your ROM Folder.')); }
+}
+
+/* ---------- bar: version chip + letters ---------- */
+function initialOf(t) { const c = (t || '').trim().charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; }
+function buildBar() {
+  bar.replaceChildren();
+  if (S.kind === 'systems') {
+    bar.hidden = false; S.letters = [];
+    const cur = S.boot.state.sysSort === 'games' ? 'games' : 'name';
+    bar.append(el('span', 'bar-label', 'Sort'));
+    for (const [k, label] of [['name', 'A to Z'], ['games', 'Most Games']]) {
+      const c = el('button', 'chip', label); c.setAttribute('aria-pressed', k === cur); c.setAttribute('aria-label', 'Sort systems: ' + label); c.dataset.act = 'sysSort'; c.dataset.k = k; bar.append(c);
+    }
+    return;
+  }
+  if (S.kind !== 'games') { bar.hidden = true; return; }
+  bar.hidden = false;
+  if (S.view === 'all') {
+    const c = el('button', 'chip', S.allVersions ? 'Showing every version' : 'Best version of each game');
+    c.setAttribute('aria-pressed', S.allVersions); c.dataset.act = 'versions'; bar.append(c);
+  }
+  if (S.q) { const c = el('button', 'chip', 'Clear search'); c.dataset.act = 'clear'; bar.append(c); }
+  if (S.sys && S.view === 'all') { const c = el('button', 'chip', 'Search this system'); c.dataset.act = 'search'; bar.append(c); }
+  S.letters = [];
+  if (S.view !== 'recent' && S.rows.length > 40) {
+    const first = {};
+    S.rows.forEach((r, i) => { const L = initialOf(r[1]); if (!(L in first)) first[L] = i; });
+    const wrap = el('div', 'letters');
+    for (const L of '#ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+      const b = el('button', 'letter', L); b.dataset.act = 'letter'; b.dataset.i = first[L] ?? -1;
+      b.setAttribute('aria-label', 'Jump to ' + (L === '#' ? 'numbers' : L));
+      if (!(L in first)) b.disabled = true; else S.letters.push({ L, i: first[L], b });
+      wrap.append(b);
+    }
+    bar.append(wrap);
+  }
+}
+function markLetter() {
+  let cur = null;
+  for (const l of S.letters) { if (l.i <= S.sel) cur = l; }
+  for (const l of S.letters) l.b.classList.toggle('here', l === cur);
+}
+
+/* ---------- virtualized grid ---------- */
+function layout(reset) {
+  const W = scroller.clientWidth - parseFloat(getComputedStyle(scroller).paddingLeft) * 2;
+  const gap = W * 0.018;
+  S.cols = S.kind === 'systems' ? 5 : 4;
+  S.tileW = (W - gap * (S.cols - 1)) / S.cols;
+  S.tileH = S.kind === 'systems' ? S.tileW * 0.68 : S.tileW * 0.66;
+  S.gap = gap; S.rowH = S.tileH + gap;
+  grid.style.height = Math.ceil(S.rows.length / S.cols) * S.rowH + 'px';
+  if (reset) { for (const t of S.tiles.values()) t.remove(); S.tiles.clear(); }
+  ensureVisible(true); renderTiles();
+  requestAnimationFrame(() => { ensureVisible(true); renderTiles(); });
+}
+function makeTile(i) {
+  const r = S.rows[i]; const b = el('button', 'tile'); b.dataset.i = i; b.tabIndex = -1;
+  if (S.kind === 'systems') {
+    b.classList.add('sys'); if (r.warn) b.classList.add('warn');
+    const art = el('span', 'art'), glyph = () => { art.innerHTML = GLYPH[r.kind] || GLYPH.console; };
+    if (r.img) {
+      const img = new Image(); img.alt = ''; img.decoding = 'async'; img.width = 300; img.height = 300; img.src = 'sysimg?id=' + encodeURIComponent(r.id); img.onerror = glyph; art.append(img);
+    } else glyph();
+    const cap = el('span', 'cap');
+    cap.append(el('span', 't', r.name), el('span', 's', r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
+    b.append(art, cap);
+  } else {
+    const art = el('span', 'art');
+    if (r[4]) {
+      const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 240;
+      img.src = 'img?id=' + r[0];
+      img.onerror = () => { b.classList.add('noimg'); art.replaceChildren(el('span', 'noart', r[1])); };
+      art.append(img);
+    } else { b.classList.add('noimg'); art.append(el('span', 'noart', r[1])); }
+    const cap = el('span', 'cap');
+    cap.append(el('span', 't', r[1] + (S.allVersions && r[2] ? ' ' + r[2] : '')));
+    if (!S.sys) cap.append(el('span', 's', S.sysName[r[3]] || r[3]));
+    b.append(art, cap);
+  }
+  const col = i % S.cols, row = Math.floor(i / S.cols);
+  b.style.cssText = `left:${col * (S.tileW + S.gap)}px;top:${row * S.rowH}px;width:${S.tileW}px;height:${S.tileH}px;transform-origin:${col === 0 ? '15%' : col === S.cols - 1 ? '85%' : '50%'} 50%`;
+  return b;
+}
+function renderTiles() {
+  if (!S.rows.length) return;
+  const top = scroller.scrollTop, h = scroller.clientHeight;
+  const first = Math.max(0, (Math.floor(top / S.rowH) - 2) * S.cols);
+  const last = Math.min(S.rows.length - 1, (Math.ceil((top + h) / S.rowH) + 2) * S.cols - 1);
+  for (const [i, t] of S.tiles) if (i < first || i > last) { t.remove(); S.tiles.delete(i); }
+  for (let i = first; i <= last; i++) if (!S.tiles.has(i)) { const t = makeTile(i); S.tiles.set(i, t); grid.append(t); }
+  for (const [i, t] of S.tiles) t.classList.toggle('sel', i === S.sel && S.zone === 'grid');
+  markLetter();
+}
+function ensureVisible(instant) {
+  const row = Math.floor(S.sel / S.cols), top = row * S.rowH, h = scroller.clientHeight, pad = S.rowH * 0.25;
+  let st = scroller.scrollTop;
+  if (top - pad < st) st = top - pad; else if (top + S.rowH + pad > st + h) st = top + S.rowH + pad - h;
+  if (instant) st = row === 0 ? 0 : Math.max(0, top - Math.floor((h / S.rowH - 1) / 2) * S.rowH - pad);
+  scroller.scrollTop = Math.max(0, st);
+}
+let scrollRAF = 0, wheelAt = 0, snapT = 0;
+// After the mouse wheel stops, settle on a whole row so no tile is left cut in half under the bar.
+scroller.addEventListener('wheel', () => { wheelAt = Date.now(); }, { passive: true });
+scroller.addEventListener('scroll', () => {
+  clearTimeout(snapT);
+  snapT = setTimeout(() => {
+    if (Date.now() - wheelAt > 900 || !S.rowH) return;
+    const top = scroller.scrollTop, max = scroller.scrollHeight - scroller.clientHeight, t = Math.min(max, Math.round(top / S.rowH) * S.rowH);
+    if (top > 0 && top < max - 1 && Math.abs(t - top) > 1) scroller.scrollTo({ top: t, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, 160);
+}, { passive: true });
+scroller.addEventListener('scroll', () => { if (!scrollRAF) scrollRAF = requestAnimationFrame(() => { scrollRAF = 0; renderTiles(); }); }, { passive: true });
+window.addEventListener('resize', () => layout(true));
+
+/* ---------- focus ---------- */
+function applyFocus() {
+  if (S.stack.length) return;
+  sideBtns.forEach((b, i) => b.classList.toggle('sel', S.zone === 'side' && i === S.sideSel));
+  document.querySelectorAll('#bar .sel, #settings .sel').forEach(e => e.classList.remove('sel'));
+  const mark = (b, block = 'nearest') => { if (b) { b.classList.add('sel'); b.focus({ preventScroll: true }); b.scrollIntoView({ block }); } };
+  if (S.zone === 'side') sideBtns[S.sideSel].focus({ preventScroll: true });
+  else if (S.zone === 'grid') { ensureVisible(); renderTiles(); const t = S.tiles.get(S.sel); if (t) t.focus({ preventScroll: true }); }
+  else if (S.zone === 'bar') { const items = barItems(); mark(items[S.barSel] || items[0]); }
+  else if (S.zone === 'settings') { const items = setItems(), t = S.setCol ? items[S.setSel] || items[0] : items[S.setSec]; mark(t, S.setCol ? 'center' : 'nearest'); if (S.setCol && S.onSetFocus) S.onSetFocus(t); }
+  renderTiles();
+}
+const barItems = () => [...bar.querySelectorAll('button:not([disabled])')];
+const setItems = () => S.setCol ? paneItems() : [...document.querySelectorAll('#settings .set-tab')];
+
+/* ---------- navigation on the browse screen ---------- */
+function move(dx, dy) {
+  if (S.zone === 'side') {
+    if (dy) { S.sideSel = Math.max(0, Math.min(sideBtns.length - 1, S.sideSel + dy)); }
+    else if (dx > 0) { S.zone = S.view === 'settings' ? 'settings' : S.rows.length ? 'grid' : barItems().length ? 'bar' : 'side'; }
+  } else if (S.zone === 'grid') {
+    const n = S.rows.length; if (!n) { S.zone = 'side'; return applyFocus(); }
+    if (dx) {
+      const col = S.sel % S.cols;
+      if (dx < 0 && col === 0) S.zone = 'side';
+      else if (dx > 0 && (col === S.cols - 1 || S.sel === n - 1)) { /* edge */ }
+      else S.sel += dx;
+    } else {
+      const next = S.sel + dy * S.cols;
+      if (next < 0) { if (barItems().length) { S.zone = 'bar'; S.barSel = Math.min(S.barSel || 0, barItems().length - 1); } }
+      else if (next < n) S.sel = next;
+      else if (Math.floor(S.sel / S.cols) < Math.floor((n - 1) / S.cols)) S.sel = n - 1;
+    }
+  } else if (S.zone === 'bar') {
+    const items = barItems();
+    if (dy > 0) S.zone = S.rows.length ? 'grid' : 'bar';
+    else if (dx) { const ni = (S.barSel || 0) + dx; if (ni < 0) S.zone = 'side'; else S.barSel = Math.min(items.length - 1, ni); }
+  } else if (S.zone === 'settings') {
+    if (!S.setCol) { // the list of sections
+      if (dy) { const n = Math.max(0, Math.min(SECTIONS.length - 1, S.setSec + dy)); if (n !== S.setSec) { S.setSec = n; S.setSel = 0; return renderSection(); } }
+      else if (dx < 0) S.zone = 'side';
+      else if (paneItems().length) { S.setCol = 1; S.setSel = 0; }
+    } else {
+      const items = paneItems(), cur = items[S.setSel];
+      if (dy) S.setSel = Math.max(0, Math.min(items.length - 1, (S.setSel || 0) + dy));
+      else { // buttons sit in two columns: step across to the nearest one on the other side
+        const inRight = cur && cur.closest('.set-col') !== document.querySelector('#settings .set-pane .set-col');
+        const other = items.filter(x => (x.closest('.set-col') !== document.querySelector('#settings .set-pane .set-col')) !== inRight);
+        if (dx < 0 && !inRight) S.setCol = 0;
+        else if (other.length && ((dx > 0 && !inRight) || (dx < 0 && inRight))) { const y = cur.getBoundingClientRect().top; other.sort((p, q) => Math.abs(p.getBoundingClientRect().top - y) - Math.abs(q.getBoundingClientRect().top - y)); S.setSel = items.indexOf(other[0]); }
+      }
+    }
+  }
+  applyFocus();
+}
+function jumpLetter(dir) {
+  if (S.zone !== 'grid' || !S.letters.length) return page(dir);
+  let k = -1; S.letters.forEach((l, i) => { if (l.i <= S.sel) k = i; });
+  const t = S.letters[Math.max(0, Math.min(S.letters.length - 1, k + dir))];
+  if (t) { S.sel = t.i; ensureVisible(true); applyFocus(); }
+}
+function page(dir) {
+  if (S.zone !== 'grid') return;
+  const rows = Math.max(1, Math.floor(scroller.clientHeight / S.rowH));
+  S.sel = Math.max(0, Math.min(S.rows.length - 1, S.sel + dir * rows * S.cols)); applyFocus();
+}
+function goView(v) {
+  if (v === 'search') return openSearch();
+  S.view = v; S.sys = ''; S.q = '';
+  if (v === 'settings') return showSettings();
+  S.zone = 'grid'; loadView();
+}
+function activate() {
+  if (S.zone === 'side') return goView(sideBtns[S.sideSel].dataset.view);
+  if (S.zone === 'bar') return barAct(barItems()[S.barSel || 0]);
+  if (S.zone === 'settings') return (S.setCol ? paneItems()[S.setSel || 0] : setItems()[S.setSec])?.click();
+  if (S.zone !== 'grid' || !S.rows.length) return;
+  const r = S.rows[S.sel];
+  if (S.kind === 'systems') { S.view = 'all'; S.sys = r.id; S.q = ''; loadView(); }
+  else openDetail(r[0]);
+}
+function barAct(b) {
+  if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'versions') { S.allVersions = !S.allVersions; api('pref', { allVersions: S.allVersions ? 1 : 0 }); loadView(); }
+  else if (a === 'sysSort') {
+    const k = b.dataset.k, id = S.rows[S.sel] && S.rows[S.sel].id; if (S.boot.state.sysSort === k) return;
+    S.boot.state.sysSort = k; api('pref', { sysSort: k });
+    loadView().then(() => { S.sel = 0; scroller.scrollTop = 0; S.zone = 'bar'; S.barSel = k === 'games' ? 1 : 0; renderTiles(); applyFocus(); }); // a new order starts from its top
+  }
+  else if (a === 'clear') { S.q = ''; S.zone = 'grid'; loadView(); }
+  else if (a === 'search') openSearch();
+  else if (a === 'letter') { S.sel = +b.dataset.i; S.zone = 'grid'; ensureVisible(true); applyFocus(); }
+}
+function back() {
+  if (S.zone === 'settings' && S.setCol) { S.setCol = 0; return applyFocus(); }
+  if (S.zone === 'bar') { S.zone = 'grid'; return applyFocus(); }
+  if (S.q) { S.q = ''; return loadView(); }
+  if (S.sys) { const id = S.sys; S.sys = ''; S.view = 'systems'; return loadView().then(() => { const i = S.rows.findIndex(r => r.id === id); if (i >= 0) { S.sel = i; applyFocus(); } }); }
+  if (S.zone !== 'side') { S.zone = 'side'; S.sideSel = Math.max(0, sideBtns.findIndex(b => b.dataset.view === S.view)); return applyFocus(); }
+  if (S.view !== 'all') return goView('all');
+}
+async function toggleFav() {
+  if (S.zone !== 'grid' || S.kind !== 'games' || !S.rows.length) return;
+  const r = S.rows[S.sel]; const g = await api('game', { id: r[0] });
+  await api('fav', { id: r[0], on: g.fav ? 0 : 1 });
+  toast(g.fav ? 'Removed from Favorites' : 'Added to Favorites');
+  if (S.view === 'fav') loadView(true);
+}
+
+/* ---------- overlays: a stack of focus-trapping screens ---------- */
+function pushOverlay(node, opts = {}) {
+  const o = { node, cols: opts.cols || 1, onBack: opts.onBack, onKey: opts.onKey, lock: opts.lock, name: opts.name, start: opts.start };
+  $('#overlays').append(node); S.stack.push(o);
+  document.querySelector('main').inert = true; side.inert = true;
+  select(o, opts.focus ? node.querySelector(opts.focus) : ovItems(o)[0]);
+  hints(); return o;
+}
+function popOverlay(o) {
+  const i = o ? S.stack.indexOf(o) : S.stack.length - 1; if (i < 0) return;
+  S.stack.splice(i, 1)[0].node.remove();
+  if (S.stack.length) { const t = S.stack[S.stack.length - 1]; select(t, t.cur && t.cur.isConnected ? t.cur : ovItems(t)[0]); }
+  else { document.querySelector('main').inert = false; side.inert = false; applyFocus(); }
+  hints();
+}
+const ovItems = o => [...o.node.querySelectorAll('button:not([disabled])')];
+// Selection is tracked here and drawn with a class: the window can lack keyboard focus when
+// only the control panel is in use, and :focus styles do not render then.
+function select(o, b) {
+  if (!b) return;
+  if (o.cur) o.cur.classList.remove('sel');
+  o.cur = b; o.last = b; b.classList.add('sel'); b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' });
+}
+function ovMove(o, dx, dy) {
+  const items = ovItems(o); if (!items.length) return;
+  let i = items.indexOf(o.cur); if (i < 0) { select(o, items[0]); return; }
+  let n = i;
+  if (o.cols > 1) {
+    const keys = items.filter(b => b.classList.contains('key'));
+    if (keys.includes(items[i])) {
+      // keyboard grid: honour wide keys by moving along rows using geometry
+      const r = items[i].getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      let best = null, bd = 1e9;
+      for (const k of keys) {
+        if (k === items[i]) continue; const q = k.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2;
+        const ddx = x - cx, ddy = y - cy;
+        if (dx && (Math.sign(ddx) !== dx || Math.abs(ddy) > r.height / 2)) continue;
+        if (dy && (Math.sign(ddy) !== dy || Math.abs(ddy) < r.height / 2)) continue;
+        const d = dx ? Math.abs(ddx) : Math.abs(ddy) * 3 + Math.abs(ddx);
+        if (d < bd) { bd = d; best = k; }
+      }
+      if (best) select(o, best); return;
+    }
+  }
+  const step = dy || (o.cols > 1 ? dx : 0); if (!step) return;
+  n = Math.max(0, Math.min(items.length - 1, i + step));
+  select(o, items[n]);
+}
+
+/* ---------- game detail ---------- */
+const playersText = p => p ? (p === '1' ? '1 player' : p + ' players') : '';
+async function openDetail(id) {
+  const d = await api('game', { id }); const g = d.game;
+  const node = el('div', 'ov detail'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-label', g.title);
+  if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}")`; node.append(bg); }
+  const left = el('div', 'd-left'), right = el('div', 'd-right');
+  const title = el('div', 'd-title');
+  if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
+  else title.append(el('h2', '', g.title));
+  left.append(title, el('p', 'd-tags', [d.sysName, g.tags].filter(Boolean).join(' · ')));
+  if (d.problem) left.append(el('p', 'problem', d.problem + '. See Settings for what this system needs.'));
+  const btns = el('div', 'btns');
+  const add = (label, small, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); return b; };
+  const auto = d.states.find(s => s.slot === 'auto'); const slots = d.states.filter(s => s.slot !== 'auto');
+  const play = mode => launch(id, g.title, mode);
+  if (auto) { add('Resume', 'left off ' + dtf.format(auto.time * 1000), () => play('resume'), 'primary'); add('Start Over', '', () => play('fresh')); }
+  else add('Play', '', () => play('fresh'), 'primary');
+  if (slots.length) add('Load a Save State', slots.length + ' saved', () => openSlots(id, g.title, slots, s => play('slot' + s)));
+  const favB = add(d.fav ? 'Remove from Favorites' : 'Add to Favorites', '', async () => { d.fav = !d.fav; await api('fav', { id, on: d.fav ? 1 : 0 }); favB.firstChild.textContent = d.fav ? 'Remove from Favorites' : 'Add to Favorites'; });
+  if (d.versions && d.versions.length) add('Other Versions', String(d.versions.length), () => openVersions(g.title, d.versions));
+  add('Go Back', '', () => popOverlay(o));
+  if (d.problem) btns.firstChild.disabled = true;
+  left.append(btns);
+  const media = el('div', 'media');
+  const still = () => { if (!d.hasImage) return media.replaceChildren(el('span', 'noart', g.title)); const im = new Image(); im.src = 'img?id=' + id; im.alt = ''; im.width = 640; im.height = 480; im.onerror = () => media.replaceChildren(el('span', 'noart', g.title)); media.replaceChildren(im); };
+  if (d.hasVideo && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const v = el('video'); v.src = `img?id=${id}&k=video`; v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('aria-hidden', 'true');
+    if (d.hasImage) v.poster = 'img?id=' + id; v.onerror = still; media.append(v);
+  } else still();
+  const facts = el('dl', 'facts');
+  const fact = (k, v) => { if (!v) return; const w = el('div'); w.append(el('dt', '', k), el('dd', '', v)); facts.append(w); };
+  fact('Year', g.year || ''); fact('Players', playersText(g.players)); fact('Genre', g.genre); fact('Made by', g.dev || g.pub);
+  fact('Rating', g.rating ? Math.round(g.rating * 10) + ' / 10' : ''); fact('Played', d.plays ? d.plays.n + (d.plays.n === 1 ? ' time' : ' times') : '');
+  right.append(media, facts); if (g.desc) right.append(el('p', 'desc', g.desc));
+  node.append(left, right);
+  const o = pushOverlay(node, { name: 'detail', onBack: () => popOverlay(o) });
+  if (d.problem) select(o, ovItems(o)[0]);
+}
+function openSlots(id, title, slots, pick, verb = 'Load') {
+  const dlg = el('div', 'dialog'); dlg.append(el('h2', '', verb + ' a Save State'), el('p', 'sub', title));
+  const btns = el('div', 'btns');
+  for (const s of slots) {
+    const b = el('button', 'btn slot');
+    if (s.thumb) { const im = new Image(); im.src = `img?id=${id}&k=state&slot=${s.slot}&t=${s.time}`; im.alt = ''; im.width = 102; im.height = 67; b.append(im); } else b.append(el('span', 'ph'));
+    b.append(el('span', 'lbl', 'Slot ' + s.slot), el('small', '', s.time ? dtf.format(s.time * 1000) : 'Empty'));
+    b.onclick = () => { popOverlay(o); pick(s.slot); }; btns.append(b);
+  }
+  const c = el('button', 'btn'); c.append(el('span', 'lbl', 'Cancel')); c.onclick = () => popOverlay(o); btns.append(c);
+  dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog');
+  const o = pushOverlay(wrap, { onBack: () => popOverlay(o) });
+}
+function openVersions(title, versions) {
+  const dlg = el('div', 'dialog'); dlg.append(el('h2', '', 'Other Versions'), el('p', 'sub', title));
+  const btns = el('div', 'btns');
+  for (const v of versions) { const b = el('button', 'btn'); b.append(el('span', 'lbl', v.title + (v.tags ? ' ' + v.tags : '')), el('small', '', v.sys)); b.onclick = () => { popOverlay(o); popOverlay(); openDetail(v.id); }; btns.append(b); }
+  const c = el('button', 'btn'); c.append(el('span', 'lbl', 'Cancel')); c.onclick = () => popOverlay(o); btns.append(c);
+  dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog');
+  const o = pushOverlay(wrap, { onBack: () => popOverlay(o) });
+}
+
+/* ---------- playing + pause menu ---------- */
+let playingOv = null, menuOv = null;
+async function launch(id, title, mode) {
+  showPlaying(title, 'Starting…');
+  const r = await api('launch', { id, mode });
+  if (!r.ok) { hidePlaying(); toast('Could not start ' + title + '.\n' + r.error, true); }
+}
+function showPlaying(title, sub, running) {
+  hidePlaying();
+  const n = el('div', 'ov playing'); n.append(el('h2', '', title), el('p', '', sub));
+  if (running) {
+    const btns = el('div', 'btns');
+    const mk = (label, cmd, after) => { const x = el('button', 'btn'); x.append(el('span', 'lbl', label)); x.onclick = () => { api('session', { cmd }); if (after) showPlaying(title, after); }; btns.append(x); };
+    mk('Return to Game', 'resume'); mk('Pause Menu', 'menu'); mk('Close Game', 'exit', S.session && S.session.emu === 'pc' ? 'Closing…' : 'Saving and closing…');
+    n.append(btns);
+  } else n.prepend(el('div', 'spinner'));
+  playingOv = pushOverlay(n, { lock: !running, cols: 3, name: 'playing' });
+}
+function hidePlaying() { if (playingOv) { popOverlay(playingOv); playingOv = null; } }
+function closeMenu() { if (menuOv) { popOverlay(menuOv); menuOv = null; } }
+function openMenu(sess, states) {
+  closeMenu();
+  const dlg = el('div', 'dialog'); dlg.append(el('h2', '', 'Paused'), el('p', 'sub', sess.title + ' · ' + sess.sys));
+  const btns = el('div', 'btns');
+  const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); };
+  const cmd = (c, slot) => api('session', { cmd: c, slot: slot || 0 }).then(r => { if (!r.ok) toast(r.error, true); });
+  add('Return to Game', '', () => cmd('resume'));
+  if (sess.emu === 'retroarch') {
+    const all = ['1', '2', '3', '4'].map(n => states.find(s => s.slot === n) || { slot: n, time: 0 });
+    add('Save State', '', () => openSlots(sess.id, sess.title, all, s => cmd('save', s), 'Save to'));
+    const have = all.filter(s => s.time);
+    add('Load State', have.length ? have.length + ' saved' : 'nothing saved yet', () => have.length ? openSlots(sess.id, sess.title, have, s => cmd('load', s)) : toast('Nothing saved yet. Use Save State first.'));
+    add('Restart Game', '', () => cmd('reset'));
+  }
+  const pc = sess.emu === 'pc';
+  add('Exit Game', pc ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
+  dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
+  menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });
+}
+
+/* ---------- search ---------- */
+function openSearch() {
+  let q = S.q || ''; let countT;
+  const dlg = el('div', 'dialog'); dlg.style.width = 'min(52rem,86vw)';
+  const scope = S.sys ? ' in ' + (S.sysName[S.sys] || S.sys) : '';
+  const h = el('h2', '', 'Search' + scope), box = el('div', 'query'), sub = el('p', 'sub', ' ');
+  sub.setAttribute('aria-live', 'polite');
+  const keys = el('div', 'keys');
+  const paint = () => {
+    box.replaceChildren(q ? document.createTextNode(q) : el('span', 'ph', 'Type a game name…'), el('span', 'caret'));
+    clearTimeout(countT);
+    countT = setTimeout(async () => { if (!q) return sub.textContent = ' '; const p = { q, all: S.allVersions ? 1 : 0 }; if (S.sys) p.sys = S.sys; const n = (await api('games', p)).rows.length; sub.textContent = n ? nf.format(n) + (n === 1 ? ' match' : ' matches') : 'No matches'; }, 140);
+  };
+  const type = ch => { if (q.length < 40) { q += ch; paint(); } };
+  const done = () => { popOverlay(o); S.q = q.trim(); S.view = 'all'; S.zone = 'grid'; loadView(); };
+  for (const ch of '1234567890QWERTYUIOPASDFGHJKL\'ZXCVBNM&-.') { const b = el('button', 'key', ch); b.onclick = () => type(ch.toLowerCase()); keys.append(b); }
+  const mk = (label, fn) => { const b = el('button', 'key wide', label); b.onclick = fn; keys.append(b); return b; };
+  mk('Space', () => type(' ')); mk('Delete', () => { q = q.slice(0, -1); paint(); }); mk('Clear', () => { q = ''; paint(); }); mk('Cancel', () => popOverlay(o)); const go = mk('Search', done);
+  go.style.background = 'var(--panel2)';
+  dlg.append(h, box, sub, keys); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Search');
+  const o = pushOverlay(wrap, {
+    cols: 10, name: 'search', onBack: () => { if (q) { q = q.slice(0, -1); paint(); } else popOverlay(o); },
+    onKey: e => {
+      if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { type(e.key.toLowerCase()); return true; }
+      if (e.key === 'Backspace') { q = q.slice(0, -1); paint(); return true; }
+      return false;
+    }, start: done,
+  });
+  paint();
+}
+
+
+/* ---------- dialogs, folder browser, first-run setup ---------- */
+function ask(title, sub, options, opts = {}) {
+  return new Promise(resolve => {
+    const dlg = el('div', 'dialog'); dlg.append(el('h2', '', title)); if (sub) dlg.append(el('p', 'sub', sub));
+    const btns = el('div', 'btns'); let o;
+    for (const [label, value, small] of options) {
+      const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small));
+      b.onclick = () => { popOverlay(o); resolve(value); }; btns.append(b);
+    }
+    dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', title);
+    o = pushOverlay(wrap, { onBack: opts.noBack ? null : () => { popOverlay(o); resolve(null); } });
+  });
+}
+function pickFolder(start) {
+  return new Promise(resolve => {
+    const dlg = el('div', 'dialog'); dlg.style.width = 'min(54rem,88vw)';
+    const h = el('h2', '', 'Choose Your ROM Folder'), sub = el('p', 'sub', ''), btns = el('div', 'btns');
+    sub.setAttribute('aria-live', 'polite');
+    dlg.append(h, sub, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Choose your ROM folder');
+    let o;
+    const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); return b; };
+    const show = async path => {
+      const d = await api('browse', { path }); btns.replaceChildren();
+      sub.textContent = path ? path + (d.systems ? ` · ${d.systems} game ${d.systems === 1 ? 'system' : 'systems'} found here` : ' · no system folders here yet') : 'Pick the folder that holds one subfolder per system (snes, nes, psx…).';
+      if (path) add('Use This Folder', d.systems ? d.systems + (d.systems === 1 ? ' system' : ' systems') : '', () => { popOverlay(o); resolve(path); });
+      if (path) add('Up One Level', '', () => show(d.parent || ''));
+      for (const name of d.dirs) add(name, '', () => show(path ? (path.endsWith('\\') || path.endsWith('/') ? path + name : path + (path.includes('/') ? '/' : '\\') + name) : name));
+      add('Cancel', '', () => { popOverlay(o); resolve(null); });
+      if (o) { o.cur = null; select(o, ovItems(o)[d.systems || !path ? 0 : Math.min(2, ovItems(o).length - 1)]); }
+    };
+    o = pushOverlay(wrap, { onBack: () => { popOverlay(o); resolve(null); } });
+    show(start || '');
+  });
+}
+async function runSetup() {
+  const b = S.boot;
+  if (b.canInstall) {
+    const where = await ask('Welcome to Jollycade', 'A fast game menu for your cabinet. First, where should it live?', [[`Install to ${b.installDir}`, 'install', 'recommended'], ['Run From This Folder', 'here', b.dir]], { noBack: true });
+    if (where === 'install') { const r = await api('install'); if (r.ok) { showPlaying('Installing…', 'Jollycade will restart from ' + b.installDir); return; } toast('Could not install there.\n' + r.error, true); }
+  }
+  let roots = b.romRoots;
+  if (!b.roms) {
+    await ask('Where Are Your Games?', 'Jollycade reads ROMs from one folder with a subfolder per system. Nothing in it is ever changed.', [['Choose Folder', 1]], { noBack: true });
+    const p = await pickFolder(roots[0] || ''); if (p) { await api('roms', { set: p }); roots = [p]; toast('Scanning ' + p + '…'); }
+  }
+  const emu = await ask('Download Emulators?', 'Gets current RetroArch, any missing cores, MAME and OpenBOR from their official sites. Your cabinet needs to be online.', [['Download Now', 1, 'a few hundred MB'], ['Later', 0, 'Settings > Update Emulators']], { noBack: true });
+  if (emu) api('update');
+  const art = await ask('Download Box Art?', 'For games that have no artwork next to them, fetch covers from the libretro thumbnail server as you browse.', [['Yes', 1], ['No', 0]], { noBack: true });
+  await api('pref', { art: art ? 1 : 0 });
+  const boot = await ask('Start Jollycade With Windows?', 'Jollycade opens at boot in place of Polycade. Settings can switch it back at any time.', [['Yes', 1], ['No', 0]], { noBack: true });
+  if (boot) await api('autostart', { on: 1 });
+  await api('setupdone');
+  await ask('All Set', 'Stick to move, A to select, B to go back, Exit to pause a game. Settings shows what each system still needs.', [['Start Playing', 1]], { noBack: true });
+  await loadBoot(); loadView();
+}
+async function assignFolders() {
+  const h = S.health; if (!h.unknownFolders.length) return;
+  const folder = await ask('Which Folder?', 'These folders were not recognised as a game system.', h.unknownFolders.map(f => [f, f]).concat([['Cancel', null]]));
+  if (!folder) return;
+  const sys = await ask('Which System Is It?', folder, S.boot.allSystems.map(([id, name]) => [name, id]).concat([['Cancel', null]]));
+  if (!sys) return;
+  await api('assign', { path: folder, sys }); toast('Scanning ' + folder + '…');
+}
+async function uninstall() {
+  const yes = await ask('Uninstall Jollycade?', 'Removes the Start menu shortcut and the startup entry, and puts Polycade back at boot. Your games, saves and the Jollycade folder stay where they are.', [['Cancel', 0], ['Uninstall', 1]]);
+  if (yes) { showPlaying('Uninstalling…', 'You can delete the Jollycade folder afterwards.'); api('uninstall'); }
+}
+
+/* ---------- settings ---------- */
+const SECTIONS = [['general', 'General'], ['savers', 'Screensavers'], ['games', 'Games'], ['emus', 'Emulators'], ['pad', 'Controller']];
+let prevT = 0, padT = 0, secTok = 0;
+async function showSettings(keep) {
+  S.zone = 'settings'; if (!keep) { S.setSec = 0; S.setCol = 0; S.setSel = 0; } S.kind = 'settings'; S.rows = []; S.lastKey = 'settings';
+  scroller.hidden = true; bar.hidden = true; $('#empty').hidden = true;
+  $('#viewTitle').textContent = 'Settings'; $('#viewCount').textContent = '';
+  sideBtns.forEach(b => b.classList.toggle('current', b.dataset.view === 'settings'));
+  const box = $('#settings'); box.hidden = false;
+  if (!$('.set-nav', box)) {
+    const nav = el('nav', 'set-nav'); nav.setAttribute('aria-label', 'Settings sections');
+    SECTIONS.forEach(([, name], i) => { const t = el('button', 'set-tab', name); t.onclick = () => { S.zone = 'settings'; S.setCol = 1; S.setSel = 0; if (S.setSec === i && S.secShown === i) applyFocus(); else { S.setSec = i; renderSection(); } }; nav.append(t); });
+    const pane = el('div', 'set-pane');
+    pane.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; const i = paneItems().indexOf(t); if (i >= 0) { S.zone = 'settings'; S.setCol = 1; S.setSel = i; } }, true);
+    box.replaceChildren(nav, pane);
+  }
+  await renderSection();
+}
+const paneItems = () => [...document.querySelectorAll('#settings .set-pane button:not([disabled])')];
+const SAVER_SRC = { folder: 'your own files', polycade: 'what Polycade has now', games: 'game previews', gallery: 'the one you picked' };
+async function renderSection() {
+  clearTimeout(prevT); S.onSetFocus = null; const tok = ++secTok;
+  const id = SECTIONS[S.setSec][0], pane = $('#settings .set-pane');
+  document.querySelectorAll('#settings .set-tab').forEach((t, i) => { t.classList.toggle('current', i === S.setSec); if (i === S.setSec) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current'); });
+  await loadBoot(); const b = S.boot;
+  const left = el('div', 'set-col'), right = el('div', 'set-col');
+  const group = title => { if (title) left.append(el('h2', '', title)); const g = el('div', 'btns'); left.append(g); return g; };
+  let btns = group('');
+  const add = (label, small, fn) => { const x = el('button', 'btn'); x.append(el('span', 'lbl', label)); if (small) x.append(el('small', '', small)); x.onclick = fn; btns.append(x); return x; };
+  const again = () => { if (S.view === 'settings') renderSection(); };
+  const open = what => async () => { const r = await api('open', { what }); if (!r.ok) toast(r.error, true); };
+  const reset = (what, title, sub) => async () => {
+    if (!(await ask(title, sub, [['Cancel', 0], ['Reset', 1]]))) return;
+    const r = await api('reset', { what }); if (r.ok) await ask('Done', r.msg, [['OK', 1]]); else toast(r.error, true); again();
+  };
+  const note = (to, text) => to.append(el('p', 'note', text));
+
+  if (id === 'general') {
+    add('Start With Windows', b.autostart ? 'on' : 'off', async () => { await api('autostart', { on: b.autostart ? 0 : 1 }); again(); });
+    add('Menu Sounds', b.state.sounds ? 'on' : 'off', async () => { await api('pref', { sounds: b.state.sounds ? 0 : 1 }); again(); });
+    btns = group('Windows');
+    add('Wi-Fi Settings', '', open('wifi')); add('Sound Settings', '', open('sound')); add('Display Settings', '', open('display')); add('Windows Update', '', open('update'));
+    btns = group('Power');
+    add('Restart Cabinet', '', async () => { if (await ask('Restart the cabinet?', 'Windows restarts in five seconds.', [['Cancel', 0], ['Restart', 1]])) api('power', { what: 'restart' }); });
+    add('Shut Down Cabinet', '', async () => { if (await ask('Shut the cabinet down?', 'Windows shuts down in five seconds.', [['Cancel', 0], ['Shut Down', 1]])) api('power', { what: 'off' }); });
+    add('Exit to Windows', '', () => api('quit'));
+    right.append(el('h2', '', 'About'));
+    note(right, `Jollycade ${b.version}, for Polycade cabinets. It reads Polycade's own screensavers, menu tune and platform logos in place and never changes Polycade's files.`);
+    note(right, 'The Windows pages open on top of Jollycade and need a mouse or keyboard. Close them to come back.');
+    const g2 = el('div', 'btns'); right.append(g2); btns = g2;
+    add('Open Jollycade Folder', '', open('arcade')); add('Open Backup Folder', '', open('backup')); add('Uninstall', '', uninstall);
+  }
+
+  else if (id === 'savers') {
+    const r = await api('savers').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
+    add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
+    add('Preview Now', '', () => startSaver(true));
+    btns = group('Choose a Screensaver');
+    const stage = el('div', 'prev-stage'), cap = el('div', 'prev-cap'); right.append(stage, cap);
+    const show = info => { clearTimeout(prevT); cap.replaceChildren(el('strong', '', info.title), el('span', '', info.text)); prevT = setTimeout(() => {
+      let m = null;
+      if (info.src) { m = el(info.kind === 'image' ? 'img' : 'video'); if (info.kind !== 'image') { m.muted = true; m.autoplay = true; m.loop = true; m.playsInline = true; } m.alt = ''; m.src = info.src; m.onerror = () => { stage.replaceChildren(el('span', 'prev-none', 'No preview for this one')); }; }
+      stage.replaceChildren(m || el('span', 'prev-none', info.none || 'No preview')); }, 320); };
+    const pick = (label, small, on, info, fn) => { const x = add(label, small, fn); if (on) { x.classList.add('on'); x.setAttribute('aria-pressed', 'true'); } x._info = info; return x; };
+    const setMode = mode => async () => { await api('saverpick', { mode }); armIdle(); again(); };
+    pick('Automatic', r.mode ? '' : SAVER_SRC[r.source] || '', !r.mode, { title: 'Automatic', text: 'Your own files if there are any, then whatever Polycade has downloaded, then game previews.', none: 'Picks for you' }, setMode(''));
+    pick('Game Previews', '', r.mode === 'games', { title: 'Game Previews', text: 'Videos and box art from your own library, shuffled.', none: 'Your games' }, setMode('games'));
+    pick('My Own Files', r.own ? r.own + (r.own === 1 ? ' file' : ' files') : 'none yet', r.mode === 'folder', { title: 'My Own Files', text: `Any videos or pictures you put in ${r.folder}.`, none: 'Your files' }, async () => {
+      if (r.own) return setMode('folder')();
+      if (await ask('No Files Yet', `Put videos or pictures in ${r.folder}, then choose this again.`, [['OK', 0], ['Open Folder', 1]])) open('screensaver')();
+    });
+    if (r.polycadeNow) pick('Polycade\'s Current One', '', r.mode === 'current', { title: 'Polycade\'s Current One', text: 'Whatever the Polycade app last downloaded to this cabinet.', none: 'From Polycade' }, setMode('current'));
+    for (const it of r.list) {
+      const on = r.mode === 'polycade' && r.id === it.id, many = it.count > 1 ? it.count + ' clips' : it.kind;
+      pick(it.title, it.have ? 'downloaded' : many, on, { title: it.title, text: (it.count > 1 ? it.count + ' clips' : it.kind === 'image' ? 'Picture' : 'Video') + ' from Polycade\'s gallery' + (it.have ? ', already on this cabinet.' : '. Downloads when you choose it.'), src: it.preview, kind: it.kind }, async () => {
+        const res = await api('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…');
+      });
+    }
+    if (r.error) note(left, r.error + ' The choices above still work.');
+    else if (!r.list.length) note(left, 'Polycade\'s gallery came back empty.');
+    S.onSetFocus = x => { if (x && x._info) show(x._info); };
+    show({ title: r.mode === 'polycade' ? r.title : 'Screensavers', text: r.list.length ? `${r.list.length} from Polycade's gallery, plus your own.` : '', none: 'Move down the list to preview' });
+  }
+
+  else if (id === 'games') {
+    const h = await api('health'); if (tok !== secTok) return;
+    add('ROM Folder', b.romRoots[0] || 'not set', async () => { const p = await pickFolder(b.romRoots[0] || ''); if (p) { await api('roms', { set: p }); toast('Scanning ' + p + '…'); } });
+    add('Scan for Games', nf.format(b.total) + ' files', async () => { await api('rescan'); toast('Scanning ' + b.romRoots.join(', ') + '…'); });
+    if (h.unknownFolders.length) add('Assign Folders', h.unknownFolders.length + ' not recognised', assignFolders);
+    add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
+    add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
+    if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
+    right.append(el('h2', '', 'How to Add Games'));
+    note(right, `Drop the files into the matching system folder under ${b.romRoots.join(', ') || 'your ROM folder'}, then choose Scan for Games. A folder Jollycade does not recognise shows up under Assign Folders.`);
+    note(right, 'Nothing is ever deleted. Extra regional copies of a game are hidden, and Show All Versions brings them back.');
+    note(right, 'Steam, Xbox and GOG games installed on this PC are listed automatically.');
+    if (h.unknownFolders.length) note(right, 'Folders not recognised: ' + h.unknownFolders.join(', ') + '.');
+  }
+
+  else if (id === 'emus') {
+    const h = await api('health'); if (tok !== secTok) return; S.health = h;
+    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : 'RetroArch, cores, OpenBOR', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
+    btns = group('Reset');
+    const kept = ' Nothing is deleted. The current files move to the backup folder.';
+    add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' + kept));
+    add('Reset MAME', '', reset('mame', 'Reset MAME?', 'Clears MAME\'s button settings, DIP switches and high scores.' + kept));
+    add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', 'Puts the per-game and per-system button maps back to Polycade\'s. Custom maps go with them.' + kept));
+    add('Reset Save States', '', reset('states', 'Reset Save States?', 'Clears every save slot for every game.' + kept));
+    right.append(el('h2', '', `Systems Ready to Play: ${h.ready} of ${h.total}`));
+    const list = el('div', 'health');
+    for (const sy of h.systems) {
+      const r = el('div', 'h-row ' + (sy.ok ? 'ok' : 'bad'));
+      const why = sy.ok ? (sy.core || '') : sy.problem ? sy.problem.replace(/^No emulator core installed for .*\(needs (.*)\)$/, 'needs core: $1') : 'needs BIOS: ' + sy.bios.join(', ');
+      r.append(el('span', 'k', sy.ok ? 'Ready' : 'Setup'), el('span', 'n', sy.name), el('span', 'w', why)); list.append(r);
+    }
+    right.append(list);
+    if (h.systems.some(sy => sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
+    note(right, 'RetroArch is in ' + h.retroarchDir + '.');
+  }
+
+  else if (id === 'pad') {
+    const h = await api('health'); if (tok !== secTok) return;
+    add('Test the Controls', h.pads ? h.pads + ' connected' : 'none connected', padTest);
+    add('Connect a Controller', 'Bluetooth', open('bluetooth'));
+    add('Game Controllers', 'Windows', open('controllers'));
+    btns = group('Layout');
+    add('Edit Button Layout', 'RetroArch menu', async () => { const r = await api('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });
+    add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', 'Puts the per-game and per-system button maps back to Polycade\'s. Custom maps go with them. Nothing is deleted. The current files move to the backup folder.'));
+    right.append(el('h2', '', 'Connecting'));
+    note(right, 'The control panel plugs in over USB and shows up as an Xbox controller. If Test the Controls shows nothing, check that cable first.');
+    note(right, 'For a wireless pad, put it in pairing mode, choose Connect a Controller and add it in the Bluetooth page. Game Controllers is the Windows panel for checking and calibrating one. That page needs a mouse or keyboard.');
+    right.append(el('h2', '', 'Changing a Layout'));
+    note(right, 'Edit Button Layout opens RetroArch on its own menu. Go to Settings, Input, RetroPad Binds, Port 1 Controls. What you change there is saved. Press Exit to come back.');
+    note(right, 'To change one game only, start it, open RetroArch\'s Quick Menu, Controls, then Manage Remap Files.');
+  }
+
+  if (tok !== secTok) return;
+  S.secShown = S.setSec; pane.dataset.sec = id; pane.replaceChildren(left, right); pane.scrollTop = 0; applyFocus(); hints();
+}
+
+/* the control panel, lit up as it is pressed */
+const PAD_BTNS = [['A', 0x1000, 'g'], ['B', 0x2000, 'r'], ['X', 0x4000, 'b'], ['Y', 0x8000, 'y'], ['LB', 0x0100, 'o'], ['RB', 0x0200, 'p'], ['LT', 'lt', 'w'], ['RT', 'rt', 'w'], ['Select', 0x0020, ''], ['Start', 0x0010, ''], ['Exit', 0x0400, '']];
+function padTest() {
+  const dlg = el('div', 'dialog padtest'); dlg.append(el('h2', '', 'Test the Controls'), el('p', 'sub', 'Press anything. It lights up here when Windows sees it.'));
+  const rows = el('div', 'pads'); dlg.append(rows, el('p', 'sub', 'Press Exit, or hold Select and Start, to finish.'));
+  const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Test the Controls');
+  const views = [];
+  for (let i = 0; i < 4; i++) {
+    const row = el('div', 'pad'); row.hidden = true; row.append(el('strong', '', 'Player ' + (i + 1)));
+    const stick = el('div', 'stick'); const dirs = {}; for (const d of ['up', 'left', 'right', 'down']) { dirs[d] = el('span', 'd ' + d, { up: '▲', left: '◀', right: '▶', down: '▼' }[d]); stick.append(dirs[d]); }
+    const keys = el('div', 'keys'); const chips = PAD_BTNS.map(([name, , c]) => { const k = el('span', 'key ' + c, name); keys.append(k); return k; });
+    row.append(stick, keys); rows.append(row); views.push({ row, dirs, chips });
+  }
+  const none = el('p', 'pad-none', 'No controller found. Check the control panel\'s USB cable.'); rows.append(none);
+  let o; const close = () => { clearInterval(padT); padT = 0; popOverlay(o); };
+  o = pushOverlay(wrap, { name: 'padtest', onKey: e => { if (e.key === 'Escape') { close(); return true; } return false; } }); o.onExit = close;
+  const tick = async () => {
+    const r = await api('pads').catch(() => null); if (!r || !o.node.isConnected) return;
+    let any = false;
+    r.pads.forEach((p, i) => {
+      const v = views[i]; v.row.hidden = !p.on; if (!p.on) return; any = true;
+      const d = { up: p.buttons & 1 || p.ly > 18000, down: p.buttons & 2 || p.ly < -18000, left: p.buttons & 4 || p.lx < -18000, right: p.buttons & 8 || p.lx > 18000 };
+      for (const k in d) v.dirs[k].classList.toggle('lit', !!d[k]);
+      PAD_BTNS.forEach(([, bit], j) => v.chips[j].classList.toggle('lit', typeof bit === 'string' ? p[bit] > 80 : !!(p.buttons & bit)));
+    });
+    none.hidden = any;
+  };
+  tick(); padT = setInterval(tick, 80);
+}
+
+/* ---------- stand-in drawings for systems that have no picture ---------- */
+const svg = body => `<svg viewBox="0 0 64 48" aria-hidden="true">${body}</svg>`;
+const GLYPH = {
+  arcade: svg('<rect x="9" y="31" width="46" height="11" rx="4"/><path d="M23 31V17"/><circle cx="23" cy="11.5" r="5.5"/><path d="M35 31v-1.5a3.2 3.2 0 0 1 6.4 0V31M44.6 31v-1.5a3.2 3.2 0 0 1 6.4 0V31"/>'),
+  console: svg('<path d="M18 13h28a12 12 0 0 1 11.6 15l-1.9 7.4a5.6 5.6 0 0 1-9.8 2.2L42 33H22l-3.9 4.6a5.6 5.6 0 0 1-9.8-2.2L6.4 28A12 12 0 0 1 18 13z"/><path d="M20 19.5v8M16 23.5h8"/><circle cx="42" cy="21" r="1.9"/><circle cx="47.5" cy="25.5" r="1.9"/>'),
+  handheld: svg('<rect x="19" y="3" width="26" height="42" rx="4.5"/><rect x="23.5" y="8" width="17" height="13" rx="1.5"/><path d="M28 28v7M24.5 31.5h7"/><circle cx="39" cy="29" r="1.7"/><circle cx="36.5" cy="34.5" r="1.7"/>'),
+  computer: svg('<rect x="12" y="5" width="40" height="26" rx="3"/><path d="M19 13l5 4-5 4M28 21h8"/><path d="M27 31v6M37 31v6M18 41.5h28"/>'),
+  pc: svg('<rect x="9" y="7" width="46" height="34" rx="4"/><path d="M9 15.5h46"/><path d="M27.5 22.5v11l9.5-5.5z"/>'),
+};
+
+/* ---------- menu tones: one note of a tune per move, the way Polycade does it ---------- */
+const BUILTIN_TUNE = 'C4 E4 G4 A4 G4 E4 D4 G4 A4 C5 A4 G4 E4 D4 C4 G3 A3 C4 D4 E4 G4 E4 D4 C4 A3 G3 A3 C4 E4 D4 C4 G3'.split(' ').map(note => ({ note, dur: 200 }));
+const SEMI = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+let AC = null, tune = [], tuneI = -1, lastTone = 0;
+function noteHz(n) {
+  const m = /^([a-g])([#b]?)(-?\d)$/i.exec(n || ''); if (!m) return 0;
+  const midi = SEMI[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12 * (+m[3] + 1);
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+function tone() {
+  if (!S.boot || !S.boot.state.sounds) return;
+  const now = performance.now(); if (now - lastTone < 70) return; lastTone = now;
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch { return; }
+  const list = tune.length ? tune : BUILTIN_TUNE; tuneI = (tuneI + 1) % list.length;
+  const n = list[tuneI], hz = noteHz(n.note); if (!hz) return;
+  const t = AC.currentTime + 0.005, hold = Math.max(0.11, (n.dur || 200) / 1000), peak = 0.2;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'triangle'; o.frequency.value = hz;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.005); g.gain.exponentialRampToValueAtTime(peak * 0.3, t + 0.105);
+  g.gain.setValueAtTime(peak * 0.3, t + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + hold + 0.5);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + hold + 0.55);
+}
+
+/* ---------- screensaver ---------- */
+let idleT = 0, saver = null;
+function armIdle() { clearTimeout(idleT); const m = S.boot ? S.boot.state.saver : 0; if (m) idleT = setTimeout(startSaver, m * 60000); }
+function poke(why) { if (saver) { stopSaver(why); return true; } armIdle(); return false; }
+async function startSaver() {
+  if (saver || S.session || S.tool || S.stack.some(o => o.lock)) { armIdle(); return; }
+  const r = await api('saver').catch(() => null);
+  if (!r || !r.items.length || saver || S.session) { armIdle(); return; }
+  const node = el('div', 'saver'); node.setAttribute('aria-hidden', 'true'); document.body.append(node);
+  saver = { node, items: r.items, i: -1, t: 0, own: r.source !== 'games', at: Date.now() };
+  api('log', { m: `screensaver started (${r.source}, ${r.items.length} ${r.items.length === 1 ? 'item' : 'items'})` }).catch(() => {});
+  nextSaver();
+}
+function nextSaver() {
+  const s = saver; if (!s) return; clearTimeout(s.t);
+  s.i = (s.i + 1) % s.items.length; const it = s.items[s.i], one = s.items.length === 1;
+  const frame = el('div', 'saver-frame' + (s.own ? '' : ' game'));
+  let m;
+  if (it.kind === 'video') {
+    m = el('video'); m.muted = true; m.autoplay = true; m.playsInline = true; m.loop = one; m.src = it.src;
+    m.onended = () => { if (saver === s) nextSaver(); };
+    if (!one) s.t = setTimeout(nextSaver, s.own ? 600000 : 45000);
+  } else { m = new Image(); m.alt = ''; m.src = it.src; if (!one) s.t = setTimeout(nextSaver, 12000); }
+  m.onerror = () => { if (saver === s && !one) nextSaver(); };
+  frame.append(m);
+  if (it.title) { const cap = el('div', 'saver-cap'); cap.append(el('strong', '', it.title), el('span', '', it.sys)); frame.append(cap); }
+  s.node.replaceChildren(frame);
+}
+function stopSaver(why) {
+  if (!saver) return;
+  api('log', { m: `screensaver ended after ${Math.round((Date.now() - saver.at) / 1000)}s by ${why || 'a game starting'}` }).catch(() => {});
+  clearTimeout(saver.t); saver.node.remove(); saver = null; armIdle();
+}
+
+/* ---------- hints ---------- */
+function hints() {
+  const top = S.stack[S.stack.length - 1]; let h = [];
+  if (top && top.lock) h = [];
+  else if (top && top.name === 'search') h = [['A', 'Type'], ['B', 'Delete'], ['Start', 'Search']];
+  else if (top) h = [['A', 'Select'], ['B', 'Back']];
+  else if (S.view === 'settings') h = [['A', 'Select'], ['B', 'Back']];
+  else if (S.kind === 'systems') h = [['A', 'Open'], ['B', 'Back'], ['X', 'Search']];
+  else h = [['A', 'Select'], ['B', 'Back'], ['Y', 'Favorite'], ['X', 'Search'], ['LB RB', 'Jump letter'], ['LT RT', 'Page'], ['Exit', 'Pause a running game']];
+  $('#hints').replaceChildren(...h.map(([k, t]) => { const s = el('span'); s.append(el('b', '', k), document.createTextNode(t)); return s; }));
+}
+
+/* ---------- input: one dispatcher for keyboard and gamepad ---------- */
+const MOVES = { up: 1, down: 1, left: 1, right: 1 };
+function act(a) {
+  if (poke('the controls')) return; // the first press only wakes the screensaver
+  const top = S.stack[S.stack.length - 1];
+  if (top) {
+    if (top.lock) return;
+    if (MOVES[a]) tone();
+    if (a === 'up') ovMove(top, 0, -1); else if (a === 'down') ovMove(top, 0, 1);
+    else if (a === 'left') ovMove(top, -1, 0); else if (a === 'right') ovMove(top, 1, 0);
+    else if (a === 'ok') (top.cur && top.cur.isConnected ? top.cur : document.activeElement)?.click?.();
+    else if (a === 'back') top.onBack?.();
+    else if (a === 'exit') top.onExit?.();
+    else if (a === 'start') top.start?.();
+    return;
+  }
+  if (MOVES[a]) tone();
+  switch (a) {
+    case 'up': move(0, -1); break; case 'down': move(0, 1); break;
+    case 'left': move(-1, 0); break; case 'right': move(1, 0); break;
+    case 'ok': activate(); break; case 'back': back(); break;
+    case 'fav': toggleFav(); break; case 'search': openSearch(); break;
+    case 'prev': jumpLetter(-1); break; case 'next': jumpLetter(1); break;
+    case 'pgup': page(-1); break; case 'pgdn': page(1); break;
+    case 'start': goView('settings'); break;
+    case 'exit': break;
+  }
+}
+const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', PageUp: 'pgup', PageDown: 'pgdn', '[': 'prev', ']': 'next', F1: 'start' };
+window.addEventListener('keydown', e => {
+  if (saver) { stopSaver('the keyboard'); e.preventDefault(); return; }
+  armIdle();
+  const top = S.stack[S.stack.length - 1];
+  if (top && top.onKey && top.onKey(e)) { e.preventDefault(); return; }
+  let a = KEYS[e.key];
+  if (!a && !top) { if (e.key === 'f') a = 'fav'; else if (e.key === '/') a = 'search'; else if (e.key === 'Backspace') a = 'back'; }
+  if (!a) return;
+  e.preventDefault(); document.body.classList.remove('mouse'); act(a);
+});
+// The browser engine sends a made-up mousemove whenever what is under a still cursor changes (a new overlay,
+// a redrawn grid). Only a cursor that really travelled counts as the mouse being used.
+let mouseX = null, mouseY = null;
+window.addEventListener('mousemove', e => {
+  if (mouseX === null) { mouseX = e.screenX; mouseY = e.screenY; return; }
+  if (Math.abs(e.screenX - mouseX) + Math.abs(e.screenY - mouseY) < 4) return;
+  mouseX = e.screenX; mouseY = e.screenY;
+  document.body.classList.add('mouse'); poke('the mouse moving');
+}, { passive: true });
+window.addEventListener('mousedown', e => { if (saver) { stopSaver('a mouse click'); e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener('click', e => {
+  if (S.stack.length) return; // overlay buttons carry their own handlers
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.classList.contains('tile')) { S.zone = 'grid'; S.sel = +t.dataset.i; applyFocus(); activate(); }
+  else if (t.parentElement === side) { S.zone = 'side'; S.sideSel = sideBtns.indexOf(t); goView(t.dataset.view); }
+  else if (bar.contains(t)) { S.zone = 'bar'; S.barSel = barItems().indexOf(t); barAct(t); }
+});
+
+/* ---------- server events ---------- */
+function listen() {
+  const es = new EventSource('api/events');
+  es.onmessage = async m => {
+    const { type, data } = JSON.parse(m.data);
+    if (type === 'scan') { S.boot.scanning = true; S.boot.scanMsg = data.msg; setStatus(); if (!S.rows.length && S.kind === 'games') showEmpty(); }
+    else if (type === 'setup') { S.boot.setupMsg = data.msg; setStatus(); }
+    else if (type === 'library') { await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true); }
+    else if (type === 'cores') { S.coreMsg = data.msg; setStatus(); if (data.done) { const pr = data.problems || []; toast(pr.length ? 'Finished with problems:\n' + pr.join('\n') : `Emulators are up to date (${data.installed} of ${data.wanted} cores installed)`, pr.length > 0 || data.installed < data.wanted); if (S.view === 'settings') showSettings(true); } }
+    else if (type === 'session') {
+      if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); setTimeout(() => { if (S.session && !menuOv) showPlaying(data.session.title, 'Now playing. Press Exit for the pause menu.', true); }, 2500); }
+      else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } }
+    }
+    else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
+    else if (type === 'state') toast(data.msg, !data.ok);
+    else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }
+    else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
+    else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, 'Now playing. Press Exit for the pause menu.', true); } }
+  };
+}
+function lastLine(log) { const l = (log || '').trim().split(/\r?\n/).filter(Boolean); return (l[l.length - 1] || 'See data\\last-run.log for details.').slice(0, 160); }
+
+(async function start() {
+  await loadBoot(); listen(); armIdle();
+  api('tune').then(r => { tune = r.sounds || []; S.tuneSource = r.source; }).catch(() => {});
+  if (S.boot.session) { S.session = S.boot.session; showPlaying(S.boot.session.title, 'Now playing. Press Exit for the pause menu.', true); }
+  await loadView();
+  if (S.boot.state.setup) runSetup();
+})();

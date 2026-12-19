@@ -1,0 +1,184 @@
+package main
+
+// Menu tones and the idle screensaver.
+
+import (
+	"encoding/json"
+	"math/rand"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// polycadeData is where the Polycade app keeps its own settings and media, when it is installed.
+func polycadeData() string {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "polycade")
+}
+
+type tuneNote struct {
+	Note string `json:"note"`
+	Dur  int    `json:"dur"`
+}
+
+// tune returns the note list the menu steps through, one note per move. A sounds.json of the user's own wins;
+// on a Polycade the list Polycade itself uses is read in place; otherwise the UI plays its built-in pattern.
+func (a *App) tune() (notes []tuneNote, source string) {
+	cands := [][2]string{{a.p("data", "sounds.json"), "custom"}}
+	if d := polycadeData(); d != "" {
+		cands = append(cands, [2]string{filepath.Join(d, "config", "sounds.json"), "polycade"}, [2]string{filepath.Join(d, "config", "sounds.default.json"), "polycade"})
+	}
+	for _, c := range cands {
+		b, err := os.ReadFile(c[0])
+		if err != nil {
+			continue
+		}
+		var f struct {
+			Sounds []tuneNote `json:"sounds"`
+		}
+		if json.Unmarshal(b, &f) == nil && len(f.Sounds) > 0 {
+			if len(f.Sounds) > 2000 {
+				f.Sounds = f.Sounds[:2000]
+			}
+			return f.Sounds, c[1]
+		}
+	}
+	return nil, "builtin"
+}
+
+// mediaKind sniffs a file: "video", "image" or "". Polycade stores its media without usable extensions.
+func mediaKind(p string) string {
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, 512)
+	n, _ := f.Read(buf)
+	ct := http.DetectContentType(buf[:n])
+	switch {
+	case strings.HasPrefix(ct, "video/"):
+		return "video"
+	case strings.HasPrefix(ct, "image/"):
+		return "image"
+	}
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".mp4", ".webm", ".m4v", ".mov":
+		return "video"
+	}
+	return ""
+}
+
+type saverFile struct{ path, kind string }
+
+// saverFiles: the user's own files in the "screensaver" folder, else the attract-mode media Polycade downloaded.
+func (a *App) saverFiles() (files []saverFile, source string) {
+	a.stMu.Lock()
+	mode, id := a.st.SaverMode, a.st.SaverID
+	a.stMu.Unlock()
+	own := func() []saverFile { return mediaIn(a.p("screensaver")) }
+	poly := func() []saverFile {
+		if d := polycadeData(); d != "" {
+			return mediaIn(filepath.Join(d, "media"))
+		}
+		return nil
+	}
+	switch mode {
+	case "games":
+		return nil, "games"
+	case "polycade":
+		if f := mediaIn(a.saverDir(id)); len(f) > 0 {
+			return f, "gallery"
+		}
+	case "folder":
+		if f := own(); len(f) > 0 {
+			return f, "folder"
+		}
+	case "current":
+		if f := poly(); len(f) > 0 {
+			return f, "polycade"
+		}
+	}
+	// automatic, and the fallback when the chosen one has gone missing
+	if f := own(); len(f) > 0 {
+		return f, "folder"
+	}
+	if f := poly(); len(f) > 0 {
+		return f, "polycade"
+	}
+	return nil, "games"
+}
+
+func (a *App) saverMinutes() int {
+	switch {
+	case a.st.Saver < 0:
+		return 0
+	case a.st.Saver == 0:
+		return 3 // the same wait Polycade uses
+	}
+	return a.st.Saver
+}
+
+func (a *App) extraRoutes(h func(string, http.HandlerFunc)) {
+	h("/api/log", func(w http.ResponseWriter, r *http.Request) { // lets the screen side leave a line in arcade.log
+		m := r.URL.Query().Get("m")
+		if len(m) > 200 {
+			m = m[:200]
+		}
+		logf("ui: %s", m)
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	h("/api/tune", func(w http.ResponseWriter, r *http.Request) {
+		n, src := a.tune()
+		if n == nil {
+			n = []tuneNote{}
+		}
+		writeJSON(w, map[string]any{"sounds": n, "source": src})
+	})
+	h("/api/saver", func(w http.ResponseWriter, r *http.Request) {
+		files, src := a.saverFiles()
+		items := []map[string]any{}
+		for i, f := range files {
+			items = append(items, map[string]any{"src": "saver?i=" + strconv.Itoa(i), "kind": f.kind})
+		}
+		if len(items) == 0 { // nothing to loop: show off the library instead
+			a.mu.RLock()
+			var pool []*Game
+			for _, g := range a.games {
+				if g.PrimAll && !g.Hidden && (g.Video != "" || g.Image != "") {
+					pool = append(pool, g)
+				}
+			}
+			a.mu.RUnlock()
+			rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+			sort.SliceStable(pool, func(i, j int) bool { return (pool[i].Video != "") && (pool[j].Video == "") })
+			if len(pool) > 40 {
+				pool = pool[:40]
+			}
+			rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+			for _, g := range pool {
+				it := map[string]any{"src": "img?id=" + g.ID, "kind": "image", "title": g.Title, "sys": systemByID[g.Sys].Name}
+				if g.Video != "" {
+					it["src"], it["kind"] = "img?id="+g.ID+"&k=video", "video"
+				}
+				items = append(items, it)
+			}
+		}
+		writeJSON(w, map[string]any{"items": items, "source": src})
+	})
+	h("/saver", func(w http.ResponseWriter, r *http.Request) {
+		files, _ := a.saverFiles()
+		i, err := strconv.Atoi(r.URL.Query().Get("i"))
+		if err != nil || i < 0 || i >= len(files) {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, files[i].path)
+	})
+}

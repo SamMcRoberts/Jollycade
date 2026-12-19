@@ -1,0 +1,45 @@
+# Jollycade
+
+A fast replacement game menu for **Polycade** arcade cabinets running Windows. It is a single program, `Jollycade.exe`. It keeps the Polycade look, starts in seconds, and is driven entirely from the control panel.
+
+Not affiliated with, endorsed by, or supported by Polycade. Use it at your own risk.
+
+## What it does
+
+- Plays the ROMs you already have through RetroArch, MAME and OpenBOR, plus installed Steam, Xbox app and GOG games
+- Save states that work: 4 slots per game, resume on exit, load from the game page
+- Hides duplicate ROMs (regional copies, revisions, betas) without deleting anything
+- Menus, search, favorites, recents and settings all work from the stick and buttons
+- Polycade's screensaver gallery with live preview, your own screensaver files, or game previews
+- Menu tones, system pictures, control panel tester, button layout editing, emulator resets
+- One exe, no installer, no account, no telemetry
+
+It ships with **no games, no BIOS files and no emulators**.
+
+## Install
+
+1. Download the zip from `release/`, unzip it, run `Jollycade.exe`. The exe is not code-signed, so Windows SmartScreen will warn: "More info", then "Run anyway".
+2. Follow the setup screens with the stick and the A button.
+
+On a Polycade, Jollycade copies the RetroArch and MAME that Polycade already installed, so it works before anything is downloaded. Polycade's own software is not modified and keeps working. Full user guide: [README.txt](README.txt).
+
+## Build
+
+See [docs/BUILDING.md](docs/BUILDING.md). Short version, from any OS with Go 1.24 or newer:
+
+```
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui -s -w" -o Jollycade.exe .
+```
+
+## Caveats
+
+Read [docs/CAVEATS.md](docs/CAVEATS.md) before relying on this. The big ones:
+
+- Built and tested on **one** Polycade cabinet. Nothing else.
+- Several features have only been tested against simulations, not real hardware. The caveats file lists which.
+- The screensaver gallery depends on a Polycade server that could change or disappear.
+- BIOS files are yours to supply.
+
+## Licence
+
+MIT. See [LICENSE.txt](LICENSE.txt), which also lists the third-party components compiled into the exe.

@@ -1,0 +1,434 @@
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"hash/fnv"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Game is one launchable file.
+type Game struct {
+	ID      string   `json:"id"`
+	Sys     string   `json:"sys"`
+	Path    string   `json:"path"`
+	Title   string   `json:"title"`
+	Tags    string   `json:"tags,omitempty"` // "(USA) (Rev 1)"
+	Sort    string   `json:"-"`
+	Key     string   `json:"-"` // de-dupe key inside the system
+	Score   int      `json:"-"`
+	PrimSys bool     `json:"-"` // best version inside its system
+	PrimAll bool     `json:"-"` // best version inside its family
+	Hidden  bool     `json:"hidden,omitempty"`
+	Desc    string   `json:"desc,omitempty"`
+	Genre   string   `json:"genre,omitempty"`
+	Players string   `json:"players,omitempty"`
+	Dev     string   `json:"dev,omitempty"`
+	Pub     string   `json:"pub,omitempty"`
+	Year    int      `json:"year,omitempty"`
+	Rating  float64  `json:"rating,omitempty"`
+	Image   string   `json:"-"`
+	Marquee string   `json:"-"`
+	Video   string   `json:"-"`
+	Size    int64    `json:"size,omitempty"`
+	Dirs    []string `json:"-"` // PC store games: install folders, used to tell when the game is running
+	Exe     string   `json:"-"`
+	Args    string   `json:"-"`
+	Work    string   `json:"-"`
+}
+
+type glGame struct {
+	Path      string `xml:"path"`
+	Name      string `xml:"name"`
+	Desc      string `xml:"desc"`
+	Image     string `xml:"image"`
+	Thumb     string `xml:"thumbnail"`
+	Mix       string `xml:"mix"`
+	Marquee   string `xml:"marquee"`
+	Video     string `xml:"video"`
+	Rating    string `xml:"rating"`
+	Date      string `xml:"releasedate"`
+	Developer string `xml:"developer"`
+	Publisher string `xml:"publisher"`
+	Genre     string `xml:"genre"`
+	Players   string `xml:"players"`
+	Hidden    string `xml:"hidden"`
+}
+
+func gameID(path string) string {
+	h := fnv.New64a()
+	h.Write([]byte(strings.ToLower(filepath.ToSlash(path))))
+	return strconv.FormatUint(h.Sum64(), 36)
+}
+
+var (
+	reTags    = regexp.MustCompile(`\s*[\(\[][^\)\]]*[\)\]]`)
+	reNonAN   = regexp.MustCompile(`[^a-z0-9]+`)
+	reRev     = regexp.MustCompile(`(?i)\(rev ?([0-9a-z]+)\)`)
+	reVer     = regexp.MustCompile(`(?i)\(v([0-9]+)\.([0-9]+)`)
+	reDisc    = regexp.MustCompile(`(?i)\((disc|disk|side) ?([0-9a-z]+)[^\)]*\)`)
+	reBad     = regexp.MustCompile(`(?i)\((beta|proto|prototype|demo|sample|kiosk|pirate|unl|hack|alpha|debug|program|test)[^\)]*\)|\[(b|h|p|t|o|a|f)[0-9a-z ]*\]`)
+	reArticle = regexp.MustCompile(`(?i)^(.*), (the|a|an|le|la|les|der|die|das|el|los)( - .*)?$`)
+	reLead    = regexp.MustCompile(`^[0-9]{3,5} `)
+	mediaDirs = map[string]bool{"images": true, "downloaded_images": true, "downloaded_wheels": true, "downloaded_videos": true, "videos": true, "wheel": true, "snap": true, "manuals": true, "boxart": true, "marquee": true, "media": true, "screenshots": true, "covers": true, "thumbnails": true}
+)
+
+func splitTitle(base string) (title, tags string) {
+	loc := reTags.FindStringIndex(base)
+	title = base
+	if loc != nil && loc[0] > 0 {
+		title = base[:loc[0]]
+		tags = strings.TrimSpace(base[loc[0]:])
+	}
+	title = strings.TrimSpace(strings.ReplaceAll(title, "_", " "))
+	if m := reArticle.FindStringSubmatch(title); m != nil {
+		title = m[2] + " " + m[1] + m[3]
+	}
+	return
+}
+
+func normKey(s string) string {
+	s = strings.ToLower(s)
+	s = strings.NewReplacer("&", "and", "'", "", "’", "").Replace(s)
+	s = reNonAN.ReplaceAllString(s, " ")
+	f := strings.Fields(s)
+	out := f[:0]
+	for _, w := range f {
+		if w == "the" || w == "a" || w == "an" {
+			continue
+		}
+		out = append(out, w)
+	}
+	return strings.Join(out, "")
+}
+
+func regionScore(tags string) int {
+	t := strings.ToLower(tags)
+	s := 30
+	switch {
+	case strings.Contains(t, "usa") || strings.Contains(t, "(u)") || strings.Contains(t, "us "):
+		s = 100
+	case strings.Contains(t, "world") || strings.Contains(t, "(w)") || strings.Contains(t, "(ju)") || strings.Contains(t, "(ue)"):
+		s = 90
+	case strings.Contains(t, "europe") || strings.Contains(t, "(e)") || strings.Contains(t, "(uk)") || strings.Contains(t, "euro"):
+		s = 70
+	case strings.Contains(t, "japan") || strings.Contains(t, "(j)") || strings.Contains(t, "asia") || strings.Contains(t, "korea"):
+		s = 40
+	case tags == "":
+		s = 80
+	}
+	if strings.Contains(t, "(en") || strings.Contains(t, ",en") || strings.Contains(t, "[t+eng") || strings.Contains(t, "[t-eng") {
+		s += 8
+	}
+	if reBad.MatchString(tags) {
+		s -= 60
+	}
+	if strings.Contains(t, "[!]") {
+		s += 5
+	}
+	if m := reRev.FindStringSubmatch(tags); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			s += n
+		} else {
+			s += int(strings.ToLower(m[1])[0]-'a') + 1
+		}
+	}
+	if m := reVer.FindStringSubmatch(tags); m != nil {
+		a, _ := strconv.Atoi(m[1])
+		b, _ := strconv.Atoi(m[2])
+		s += a*2 + b
+	}
+	if m := reDisc.FindStringSubmatch(tags); m != nil { // disc 1 wins over disc 2
+		if n, err := strconv.Atoi(m[2]); err == nil {
+			s -= n - 1
+		} else {
+			s -= int(strings.ToLower(m[2])[0] - 'a')
+		}
+	}
+	return s
+}
+
+type scanProgress func(sys string, done, total int)
+
+// scanRoots walks every ROM root and returns all games found plus folders that were not recognised.
+func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, unknown []string) {
+	type job struct {
+		dir string
+		sys *System
+	}
+	var jobs []job
+	for _, root := range roots {
+		ents, err := os.ReadDir(root)
+		if err != nil {
+			logf("scan: cannot read %s: %v", root, err)
+			continue
+		}
+		for _, e := range ents {
+			if !e.IsDir() {
+				continue
+			}
+			if mediaDirs[strings.ToLower(e.Name())] {
+				continue
+			}
+			if s := a.resolveFolder(filepath.Join(root, e.Name())); s != nil {
+				jobs = append(jobs, job{filepath.Join(root, e.Name()), s})
+			} else {
+				unknown = append(unknown, filepath.Join(root, e.Name()))
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for i, j := range jobs {
+		if progress != nil {
+			progress(j.sys.Name, i, len(jobs))
+		}
+		for _, g := range scanSystem(j.dir, j.sys) {
+			if !seen[g.ID] {
+				seen[g.ID] = true
+				games = append(games, g)
+			}
+		}
+	}
+	markPrimaries(games)
+	sort.SliceStable(games, func(a, b int) bool { return games[a].Sort < games[b].Sort })
+	return
+}
+
+func scanSystem(dir string, sys *System) []*Game {
+	ext := map[string]bool{}
+	for _, e := range sys.Ext {
+		ext[e] = true
+	}
+	// 1. metadata from gamelist.xml, keyed by lower-case relative path
+	meta := map[string]*glGame{}
+	if f, err := os.Open(filepath.Join(dir, "gamelist.xml")); err == nil {
+		dec := xml.NewDecoder(f)
+		dec.Strict = false
+		for {
+			tok, err := dec.Token()
+			if err != nil {
+				break
+			}
+			if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "game" {
+				var g glGame
+				if dec.DecodeElement(&g, &se) == nil && g.Path != "" {
+					rel := strings.ToLower(filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(g.Path, "./"), "/")))
+					gg := g
+					meta[rel] = &gg
+				}
+			}
+		}
+		f.Close()
+	}
+	// 2. media index: lower-case file stem -> path, per media folder
+	media := map[string]string{}
+	var files []string
+	var walk func(d string, depth int, inMedia bool)
+	walk = func(d string, depth int, inMedia bool) {
+		ents, err := os.ReadDir(d)
+		if err != nil {
+			return
+		}
+		for _, e := range ents {
+			name := e.Name()
+			p := filepath.Join(d, name)
+			if e.IsDir() {
+				m := inMedia || mediaDirs[strings.ToLower(name)]
+				if m && depth < 3 {
+					walk(p, depth+1, true)
+				} else if !m && depth < sys.Depth {
+					walk(p, depth+1, false)
+				}
+				continue
+			}
+			x := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+			if inMedia {
+				if x == "png" || x == "jpg" || x == "jpeg" || x == "webp" || x == "gif" || x == "mp4" || x == "webm" {
+					stem := strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
+					key := strings.ToLower(filepath.Base(d)) + "/" + stem
+					if x == "mp4" || x == "webm" {
+						key = "video/" + stem
+					}
+					if _, dup := media[key]; !dup {
+						media[key] = p
+					}
+				}
+				continue
+			}
+			if ext[x] {
+				files = append(files, p)
+			}
+		}
+	}
+	walk(dir, 1, false)
+
+	find := func(keys ...string) string {
+		for _, k := range keys {
+			if p, ok := media[k]; ok {
+				return p
+			}
+		}
+		return ""
+	}
+	fromList := func(rel string) string {
+		if rel == "" || !strings.HasPrefix(rel, "./") {
+			return ""
+		}
+		p := filepath.Join(dir, filepath.FromSlash(rel[2:]))
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+		return ""
+	}
+
+	var out []*Game
+	for _, p := range files {
+		rel, _ := filepath.Rel(dir, p)
+		relKey := strings.ToLower(filepath.ToSlash(rel))
+		name := filepath.Base(p)
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		ls := strings.ToLower(stem)
+		g := &Game{ID: gameID(p), Sys: sys.ID, Path: p}
+		if st, err := os.Stat(p); err == nil {
+			g.Size = st.Size()
+		}
+		m := meta[relKey]
+		if sys.Arcade {
+			g.Title = stem
+			if m != nil && strings.TrimSpace(m.Name) != "" && !strings.EqualFold(m.Name, stem) {
+				g.Title, g.Tags = splitTitle(strings.TrimSpace(m.Name))
+			}
+			if (g.Title == strings.ToUpper(g.Title) || g.Title == strings.ToLower(g.Title)) && len(g.Title) > 4 {
+				g.Title = titleCase(g.Title)
+			}
+			if arcadeBIOS[ls] {
+				g.Hidden = true
+			}
+			g.Key = normKey(g.Title)
+			g.Score = regionScore(g.Tags) - len(stem) // parents usually have the shortest set name
+		} else {
+			g.Title, g.Tags = splitTitle(stem)
+			g.Key = normKey(g.Title)
+			g.Score = regionScore(g.Tags)
+		}
+		if g.Key == "" {
+			g.Key = ls
+		}
+		if m != nil {
+			if m.Hidden == "true" || strings.HasPrefix(m.Name, "ZZZ(") {
+				g.Hidden = true
+			}
+			g.Desc = strings.TrimSpace(m.Desc)
+			g.Genre = cleanGenre(m.Genre)
+			g.Players = strings.TrimSpace(m.Players)
+			g.Dev = strings.TrimSpace(m.Developer)
+			g.Pub = strings.TrimSpace(m.Publisher)
+			if len(m.Date) >= 4 {
+				g.Year, _ = strconv.Atoi(m.Date[:4])
+			}
+			if r, err := strconv.ParseFloat(strings.TrimSpace(m.Rating), 64); err == nil && r > 0 && r <= 1 {
+				g.Rating = r
+			}
+			g.Image = firstNonEmpty(fromList(m.Image), fromList(m.Mix), fromList(m.Thumb))
+			g.Marquee = fromList(m.Marquee)
+			g.Video = fromList(m.Video)
+		}
+		if g.Image == "" {
+			g.Image = find("images/"+ls+"-image", "downloaded_images/"+ls+"-mix", "downloaded_images/"+ls, "images/"+ls, "downloaded_images/"+ls+"-boxart", "images/"+ls+"-thumb", "boxart/"+ls, "covers/"+ls, "downloaded_images/"+ls+"-screenshot", "snap/"+ls)
+		}
+		if g.Marquee == "" {
+			g.Marquee = find("images/"+ls+"-marquee", "downloaded_wheels/"+ls+"-wheel", "downloaded_wheels/"+ls, "wheel/"+ls, "marquee/"+ls)
+		}
+		if g.Video == "" {
+			g.Video = find("video/"+ls, "video/"+ls+"-video")
+		}
+		if g.Hidden {
+			g.Score -= 200
+		}
+		g.Sort = normKey(g.Title) + " " + fmt.Sprintf("%04d", 5000-g.Score)
+		out = append(out, g)
+	}
+	return out
+}
+
+func markPrimaries(games []*Game) {
+	bestSys := map[string]*Game{}
+	bestAll := map[string]*Game{}
+	rank := func(g *Game) int { return g.Score*10 + systemByID[g.Sys].Rank }
+	for _, g := range games {
+		g.PrimSys, g.PrimAll = false, false
+		if g.Hidden {
+			continue
+		}
+		ks := g.Sys + "|" + g.Key
+		if b := bestSys[ks]; b == nil || g.Score > b.Score || (g.Score == b.Score && g.Path < b.Path) {
+			bestSys[ks] = g
+		}
+		ka := systemByID[g.Sys].Family + "|" + g.Key
+		if b := bestAll[ka]; b == nil || rank(g) > rank(b) || (rank(g) == rank(b) && g.Path < b.Path) {
+			bestAll[ka] = g
+		}
+	}
+	for _, g := range bestSys {
+		g.PrimSys = true
+	}
+	for _, g := range bestAll {
+		g.PrimAll = true
+	}
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func titleCase(s string) string {
+	w := strings.Fields(strings.ToLower(s))
+	for i, x := range w {
+		if len(x) > 0 && (i == 0 || len(x) > 3 || !strings.Contains(" of the and a an in on to vs ", " "+x+" ")) {
+			if isRoman(x) {
+				w[i] = strings.ToUpper(x)
+			} else {
+				w[i] = strings.ToUpper(x[:1]) + x[1:]
+			}
+		}
+	}
+	return strings.Join(w, " ")
+}
+
+func isRoman(s string) bool {
+	if len(s) < 2 || len(s) > 4 {
+		return false
+	}
+	for _, c := range s {
+		if c != 'i' && c != 'v' && c != 'x' {
+			return false
+		}
+	}
+	return true
+}
+
+func cleanGenre(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, ",/"); i > 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if i := strings.Index(s, "-"); i > 0 && i < len(s)-1 && !strings.Contains(s[:i], " ") && strings.Contains(s[i+1:], s[:i]) {
+		s = s[:i]
+	}
+	if len(s) > 28 {
+		s = s[:28]
+	}
+	return s
+}
+
+var _ = reLead

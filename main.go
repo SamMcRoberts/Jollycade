@@ -1,0 +1,680 @@
+package main
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/gob"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed ui
+var uiFS embed.FS
+
+const version = "1.6.0"
+
+type Config struct {
+	RomRoots     []string          `json:"romRoots"`
+	RetroArchDir string            `json:"retroarchDir"`
+	MameDir      string            `json:"mameDir"`
+	OpenBORExe   string            `json:"openborExe"`
+	ImportFrom   string            `json:"importEmulatorsFrom"`
+	PolycadeAPI  string            `json:"polycadeApi,omitempty"`
+	Fullscreen   bool              `json:"fullscreen"`
+	CoreURL      string            `json:"coreDownloadUrl"`
+	RetroArchURL string            `json:"retroarchDownloadUrl"`
+	FolderMap    map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
+	NoPC         bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
+}
+
+type PlayStat struct {
+	N    int   `json:"n"`
+	Last int64 `json:"last"`
+}
+
+type State struct {
+	Fav      map[string]bool      `json:"fav"`
+	Plays    map[string]*PlayStat `json:"plays"`
+	AllVers  bool                 `json:"allVersions"`
+	LastView string               `json:"lastView"`
+	Setup    bool                 `json:"setupDone"`
+	Art      bool                 `json:"downloadArt"`
+	Mute     bool                 `json:"muteSounds"`
+	SysSort  string               `json:"systemSort"`   // "" or "name" = A to Z, "games" = most games first
+	Saver    int                  `json:"saverMinutes"` // 0 = default, -1 = off
+	// which screensaver: "" = automatic, "polycade" = one from Polycade's gallery (SaverID),
+	// "current" = what Polycade itself has now, "folder" = the user's own files, "games" = game previews
+	SaverMode  string `json:"saverMode,omitempty"`
+	SaverID    int    `json:"saverId,omitempty"`
+	SaverTitle string `json:"saverTitle,omitempty"`
+}
+
+type App struct {
+	dir   string
+	cfg   Config
+	mu    sync.RWMutex
+	games []*Game
+	byID  map[string]*Game
+	unk   []string
+	st    State
+	stMu  sync.Mutex
+
+	scanning bool
+	scanMsg  string
+	setupMsg string
+
+	subsMu sync.Mutex
+	subs   map[chan string]bool
+
+	sess *Session
+	tool *exec.Cmd // RetroArch opened on its own menu from Settings
+	seMu sync.Mutex
+	pcMu sync.Mutex
+}
+
+var app *App
+var logFile *os.File
+var logMu sync.Mutex
+
+func logf(format string, a ...any) {
+	logMu.Lock()
+	defer logMu.Unlock()
+	line := time.Now().Format("2006-01-02 15:04:05 ") + fmt.Sprintf(format, a...) + "\n"
+	if logFile != nil {
+		logFile.WriteString(line)
+	} else {
+		os.Stderr.WriteString(line)
+	}
+}
+
+func main() {
+	dev := flag.Bool("dev", false, "serve the UI on a fixed port without a window")
+	dirFlag := flag.String("dir", "", "data directory (default: folder of the executable)")
+	flag.Parse()
+
+	exe, _ := os.Executable()
+	dir := filepath.Dir(exe)
+	if *dirFlag != "" {
+		dir = *dirFlag
+	}
+	os.MkdirAll(filepath.Join(dir, "data"), 0o755)
+	lp := filepath.Join(dir, "data", "arcade.log")
+	if st, err := os.Stat(lp); err == nil && st.Size() > 1<<20 {
+		os.Rename(lp, lp+".old")
+	}
+	logFile, _ = os.OpenFile(lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	logf("---- arcade %s starting in %s", version, dir)
+
+	app = &App{dir: dir, byID: map[string]*Game{}, subs: map[chan string]bool{}}
+	app.loadConfig()
+	app.loadState()
+	app.loadCache()
+	if !app.st.Setup && len(app.games) > 0 { // an install from before the setup screens existed
+		app.st.Setup = true
+		app.saveState()
+	}
+
+	token := "dev"
+	addr := "127.0.0.1:8777"
+	if !*dev {
+		b := make([]byte, 12)
+		rand.Read(b)
+		token = hex.EncodeToString(b)
+		addr = "127.0.0.1:0"
+	}
+	inst := filepath.Join(dir, "data", "instance.txt")
+	if old, err := os.ReadFile(inst); err == nil && !*dev { // ask an already-running copy to step aside
+		cl := http.Client{Timeout: 2 * time.Second}
+		if resp, err := cl.Get(strings.TrimSpace(string(old)) + "api/quit"); err == nil {
+			resp.Body.Close()
+			time.Sleep(1500 * time.Millisecond)
+		}
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		logf("listen: %v", err)
+		os.Exit(1)
+	}
+	mux := http.NewServeMux()
+	app.routes(mux, "/"+token)
+	go http.Serve(ln, mux)
+	url := fmt.Sprintf("http://%s/%s/", ln.Addr().String(), token)
+	logf("ui at %s", url)
+	os.WriteFile(inst, []byte(url), 0o644)
+
+	if n, src := app.tune(); true {
+		logf("menu tones: %s (%d notes), sounds on: %v", src, len(n), !app.st.Mute)
+	}
+	if f, src := app.saverFiles(); true {
+		logf("screensaver: %s (%d files), after %d min", src, len(f), app.saverMinutes())
+	}
+	go app.setupEmulators()
+	go func() {
+		app.refreshPC() // store games show up at once; the ROM folders take a few seconds longer
+		app.rescan()
+	}()
+	go padWatcher(app.onPad)
+	if app.st.Setup {
+		go ensureShortcut()
+	}
+
+	if *dev {
+		fmt.Println(url)
+		select {}
+	}
+	runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
+	if s := app.sess; s != nil && !s.pc { // an emulator is closed with Jollycade; a store game is left running
+		app.exitGame()
+	}
+	logf("bye")
+}
+
+// ---------- config / state / cache ----------
+
+func (a *App) p(parts ...string) string { return filepath.Join(append([]string{a.dir}, parts...)...) }
+
+func (a *App) loadConfig() {
+	a.cfg = Config{
+		RomRoots:     defaultRoots(),
+		RetroArchDir: a.p("emulators", "retroarch"),
+		MameDir:      a.p("emulators", "mame"),
+		OpenBORExe:   a.p("emulators", "openbor", "OpenBOR.exe"),
+		ImportFrom:   defaultImportFrom(),
+		Fullscreen:   true,
+		CoreURL:      "https://buildbot.libretro.com/nightly/windows/x86_64/latest/",
+		RetroArchURL: "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch.7z",
+	}
+	path := a.p("config.json")
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &a.cfg); err != nil {
+			logf("config.json is invalid (%v), using defaults", err)
+		}
+	}
+	a.saveConfig() // also adds settings introduced by newer versions
+}
+
+func (a *App) loadState() {
+	if b, err := os.ReadFile(a.p("data", "state.json")); err == nil {
+		json.Unmarshal(b, &a.st)
+	}
+	if a.st.Fav == nil {
+		a.st.Fav = map[string]bool{}
+	}
+	if a.st.Plays == nil {
+		a.st.Plays = map[string]*PlayStat{}
+	}
+}
+
+// saveState writes the small user-state file atomically. Caller holds stMu.
+func (a *App) saveState() {
+	b, _ := json.Marshal(a.st)
+	tmp := a.p("data", "state.json.tmp")
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		os.Rename(tmp, a.p("data", "state.json"))
+	}
+}
+
+type cacheFile struct {
+	Games   []*Game
+	Extra   []gameExtra
+	Unknown []string
+}
+type gameExtra struct {
+	Sort, Key, Image, Marquee, Video string
+	Score                            int
+	PrimSys, PrimAll                 bool
+}
+
+func (a *App) loadCache() {
+	f, err := os.Open(a.p("data", "library.gob"))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	var c cacheFile
+	if gob.NewDecoder(f).Decode(&c) != nil || len(c.Extra) != len(c.Games) {
+		return
+	}
+	for i, g := range c.Games {
+		e := c.Extra[i]
+		g.Sort, g.Key, g.Image, g.Marquee, g.Video, g.Score, g.PrimSys, g.PrimAll = e.Sort, e.Key, e.Image, e.Marquee, e.Video, e.Score, e.PrimSys, e.PrimAll
+	}
+	a.setGames(c.Games, c.Unknown)
+	logf("cache: %d games", len(c.Games))
+}
+
+func (a *App) saveCache() {
+	a.mu.RLock()
+	c := cacheFile{Unknown: a.unk}
+	for _, g := range a.games {
+		if isPC(g) { // store games are read fresh at every start
+			continue
+		}
+		c.Games = append(c.Games, g)
+		c.Extra = append(c.Extra, gameExtra{g.Sort, g.Key, g.Image, g.Marquee, g.Video, g.Score, g.PrimSys, g.PrimAll})
+	}
+	a.mu.RUnlock()
+	tmp := a.p("data", "library.gob.tmp")
+	f, err := os.Create(tmp)
+	if err != nil {
+		return
+	}
+	err = gob.NewEncoder(f).Encode(&c)
+	f.Close()
+	if err == nil {
+		os.Rename(tmp, a.p("data", "library.gob"))
+	}
+}
+
+func (a *App) setGames(games []*Game, unk []string) {
+	m := make(map[string]*Game, len(games))
+	for _, g := range games {
+		m[g.ID] = g
+	}
+	a.mu.Lock()
+	a.games, a.byID, a.unk = games, m, unk
+	a.mu.Unlock()
+}
+
+func (a *App) rescan() {
+	a.mu.Lock()
+	if a.scanning {
+		a.mu.Unlock()
+		return
+	}
+	a.scanning = true
+	a.mu.Unlock()
+	t0 := time.Now()
+	games, unk := a.scanRoots(a.cfg.RomRoots, func(sys string, done, total int) {
+		a.mu.Lock()
+		a.scanMsg = fmt.Sprintf("Scanning %s (%d of %d)", sys, done+1, total)
+		a.mu.Unlock()
+		a.emit("scan", map[string]any{"msg": a.scanMsg})
+	})
+	a.pcMu.Lock()
+	a.setGames(a.withPC(games), unk)
+	a.pcMu.Unlock()
+	a.mu.Lock()
+	a.scanning, a.scanMsg = false, ""
+	a.mu.Unlock()
+	logf("scan: %d games in %s (%d unknown folders)", len(games), time.Since(t0).Round(time.Millisecond), len(unk))
+	a.saveCache()
+	a.emit("library", map[string]any{"count": len(games)})
+}
+
+// ---------- events ----------
+
+func (a *App) emit(typ string, data any) {
+	b, _ := json.Marshal(map[string]any{"type": typ, "data": data})
+	a.subsMu.Lock()
+	for ch := range a.subs {
+		select {
+		case ch <- string(b):
+		default:
+		}
+	}
+	a.subsMu.Unlock()
+}
+
+// ---------- http ----------
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(v)
+}
+
+func (a *App) routes(mux *http.ServeMux, pre string) {
+	sub, _ := fs.Sub(uiFS, "ui")
+	mux.Handle(pre+"/", http.StripPrefix(pre+"/", http.FileServer(http.FS(sub))))
+	h := func(path string, f http.HandlerFunc) { mux.HandleFunc(pre+path, f) }
+
+	a.setupRoutes(h)
+	a.extraRoutes(h)
+	a.cabinetRoutes(h)
+	h("/sysimg", a.hSysImg)
+	h("/api/boot", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.boot()) })
+	h("/api/games", a.hGames)
+	h("/api/game", a.hGame)
+	h("/api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.health()) })
+	h("/img", a.hImg)
+	h("/api/events", a.hEvents)
+	h("/api/fav", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		on := r.URL.Query().Get("on") == "1"
+		a.stMu.Lock()
+		if on {
+			a.st.Fav[id] = true
+		} else {
+			delete(a.st.Fav, id)
+		}
+		a.saveState()
+		a.stMu.Unlock()
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	h("/api/pref", func(w http.ResponseWriter, r *http.Request) {
+		a.stMu.Lock()
+		if v := r.URL.Query().Get("allVersions"); v != "" {
+			a.st.AllVers = v == "1"
+		}
+		if v := r.URL.Query().Get("art"); v != "" {
+			a.st.Art = v == "1"
+		}
+		if v := r.URL.Query().Get("sysSort"); v == "name" || v == "games" {
+			a.st.SysSort = v
+		}
+		if v := r.URL.Query().Get("sounds"); v != "" {
+			a.st.Mute = v != "1"
+		}
+		if v := r.URL.Query().Get("saver"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 120 {
+				a.st.Saver = n
+				if n == 0 {
+					a.st.Saver = -1
+				}
+			}
+		}
+		a.saveState()
+		a.stMu.Unlock()
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	h("/api/launch", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		err := a.launch(q.Get("id"), q.Get("mode"))
+		res := map[string]any{"ok": err == nil}
+		if err != nil {
+			res["error"] = err.Error()
+			logf("launch %s: %v", q.Get("id"), err)
+		}
+		writeJSON(w, res)
+	})
+	h("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		slot, _ := strconv.Atoi(q.Get("slot"))
+		err := a.sessionCmd(q.Get("cmd"), slot)
+		res := map[string]any{"ok": err == nil}
+		if err != nil {
+			res["error"] = err.Error()
+		}
+		writeJSON(w, res)
+	})
+	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
+	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
+		go a.updateEverything()
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	h("/api/cores/install", func(w http.ResponseWriter, r *http.Request) {
+		go a.installMissingCores()
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	h("/api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		err := setAutostart(r.URL.Query().Get("on") == "1")
+		writeJSON(w, map[string]any{"ok": err == nil, "on": autostartOn()})
+	})
+	h("/api/quit", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"ok": true})
+		go func() { time.Sleep(150 * time.Millisecond); quitUI() }()
+	})
+}
+
+func (a *App) boot() map[string]any {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	counts := map[string][2]int{}
+	total, uniq, roms := 0, 0, 0
+	for _, g := range a.games {
+		if g.Hidden {
+			continue
+		}
+		if !isPC(g) {
+			roms++
+		}
+		c := counts[g.Sys]
+		c[0]++
+		if g.PrimSys {
+			c[1]++
+		}
+		counts[g.Sys] = c
+		total++
+		if g.PrimAll {
+			uniq++
+		}
+	}
+	sys := []map[string]any{}
+	for _, s := range systems {
+		if c, ok := counts[s.ID]; ok {
+			sys = append(sys, map[string]any{"id": s.ID, "name": s.Name, "files": c[0], "games": c[1], "kind": sysKind(&s), "img": a.sysImage(s.ID) != ""})
+		}
+	}
+	a.stMu.Lock()
+	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutes(), "sysSort": a.st.SysSort}
+	var all [][2]string
+	for _, s := range systems {
+		if s.Emu != "pc" {
+			all = append(all, [2]string{s.ID, s.Name})
+		}
+	}
+	a.stMu.Unlock()
+	a.seMu.Lock()
+	var sess any
+	if a.sess != nil {
+		sess = a.sess.info()
+	}
+	a.seMu.Unlock()
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
+}
+
+// hGames returns a compact list: rows of [id, title, tags, sys, hasImage].
+func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	sys, view, all := q.Get("sys"), q.Get("view"), q.Get("all") == "1"
+	terms := strings.Fields(strings.ToLower(q.Get("q")))
+	a.stMu.Lock()
+	fav := make(map[string]bool, len(a.st.Fav))
+	for k := range a.st.Fav {
+		fav[k] = true
+	}
+	plays := make(map[string]int64, len(a.st.Plays))
+	for k, v := range a.st.Plays {
+		plays[k] = v.Last
+	}
+	a.stMu.Unlock()
+
+	a.mu.RLock()
+	var list []*Game
+	for _, g := range a.games {
+		if sys != "" && g.Sys != sys {
+			continue
+		}
+		switch view {
+		case "fav":
+			if !fav[g.ID] {
+				continue
+			}
+		case "recent":
+			if plays[g.ID] == 0 {
+				continue
+			}
+		default:
+			if g.Hidden && !all {
+				continue
+			}
+			if !all {
+				if sys != "" && !g.PrimSys {
+					continue
+				}
+				if sys == "" && !g.PrimAll {
+					continue
+				}
+			}
+		}
+		if len(terms) > 0 {
+			t := strings.ToLower(g.Title + " " + g.Tags)
+			ok := true
+			for _, x := range terms {
+				if !strings.Contains(t, x) {
+					ok = false
+					break
+				}
+			}
+			if !ok {
+				continue
+			}
+		}
+		list = append(list, g)
+	}
+	a.mu.RUnlock()
+	if view == "recent" {
+		sort.SliceStable(list, func(i, j int) bool { return plays[list[i].ID] > plays[list[j].ID] })
+		if len(list) > 60 {
+			list = list[:60]
+		}
+	}
+	rows := make([][5]any, len(list))
+	for i, g := range list {
+		img := 0
+		if g.Image != "" {
+			img = 1
+		} else if a.artWanted(g) {
+			img = 2
+		}
+		rows[i] = [5]any{g.ID, g.Title, g.Tags, g.Sys, img}
+	}
+	writeJSON(w, map[string]any{"rows": rows})
+}
+
+func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	a.mu.RLock()
+	g := a.byID[id]
+	var vers []map[string]any
+	if g != nil {
+		fam := systemByID[g.Sys].Family
+		for _, o := range a.games {
+			if o.Key == g.Key && systemByID[o.Sys].Family == fam && o.ID != g.ID {
+				vers = append(vers, map[string]any{"id": o.ID, "title": o.Title, "tags": o.Tags, "sys": systemByID[o.Sys].Name})
+			}
+		}
+	}
+	a.mu.RUnlock()
+	if g == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s := systemByID[g.Sys]
+	a.stMu.Lock()
+	fav := a.st.Fav[id]
+	ps := a.st.Plays[id]
+	a.stMu.Unlock()
+	core, emuErr := a.emuFor(s)
+	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
+		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "", "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch"}
+	if emuErr != nil {
+		res["problem"] = emuErr.Error()
+	} else if miss := a.missingBIOS(s); len(miss) > 0 {
+		res["problem"] = "Missing BIOS: " + strings.Join(miss, ", ")
+	}
+	writeJSON(w, res)
+}
+
+func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	a.mu.RLock()
+	g := a.byID[q.Get("id")]
+	a.mu.RUnlock()
+	if g == nil {
+		http.NotFound(w, r)
+		return
+	}
+	p := g.Image
+	switch q.Get("k") {
+	case "marquee":
+		p = g.Marquee
+	case "video":
+		p = g.Video
+	case "state":
+		p = a.slotRead(g, q.Get("slot")) + ".png"
+	}
+	if p == "" && q.Get("k") == "" && a.artWanted(g) {
+		p = a.fetchArt(g)
+	}
+	if p == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if q.Get("k") != "state" {
+		w.Header().Set("Cache-Control", "max-age=86400")
+	}
+	http.ServeFile(w, r, p)
+}
+
+func (a *App) hEvents(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	ch := make(chan string, 64)
+	a.subsMu.Lock()
+	a.subs[ch] = true
+	a.subsMu.Unlock()
+	defer func() { a.subsMu.Lock(); delete(a.subs, ch); a.subsMu.Unlock() }()
+	fmt.Fprint(w, ": hi\n\n")
+	fl.Flush()
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case m := <-ch:
+			fmt.Fprintf(w, "data: %s\n\n", m)
+			fl.Flush()
+		case <-tick.C:
+			fmt.Fprint(w, ": ping\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	os.MkdirAll(filepath.Dir(dst), 0o755)
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	return err
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func defaultRoots() []string {
+	if exists(`C:\ROMs`) {
+		return []string{`C:\ROMs`}
+	}
+	return []string{}
+}

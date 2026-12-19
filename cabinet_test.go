@@ -1,0 +1,118 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var png1 = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
+
+func fakePolycade(t *testing.T) *httptest.Server {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/v2/playlist"):
+			fmt.Fprintf(w, `{"success":true,"data":{"count":3,"rows":[
+			 {"id":26,"title":"Pixelart - Lake","content":[{"playlistIndex":0,"url":"%[1]s/m/a.png?sig=1","mediaItem":{"id":1,"mediaType":{"id":4,"mediaCategory":{"id":2,"name":"Image"}}}}]},
+			 {"id":68,"title":"Commercials","content":[{"playlistIndex":1,"url":"%[1]s/m/c.png","mediaItem":{"mediaType":{"mediaCategory":{"name":"Image"}}}},{"playlistIndex":0,"url":"%[1]s/m/b.png","mediaItem":{"mediaType":{"mediaCategory":{"name":"Image"}}}}]},
+			 {"id":70,"title":"Broken","content":[{"playlistIndex":0,"url":"javascript:alert(1)"}]}]}}`, srv.URL)
+		case strings.HasPrefix(r.URL.Path, "/m/"):
+			w.Write(append(append([]byte{}, png1...), make([]byte, 4096)...))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	return srv
+}
+
+func TestScreensaverGallery(t *testing.T) {
+	srv := fakePolycade(t)
+	defer srv.Close()
+	catList = nil
+	a := &App{dir: t.TempDir(), subs: map[chan string]bool{}}
+	a.cfg.PolycadeAPI = srv.URL + "/api/v2"
+	os.MkdirAll(a.p("data"), 0o755)
+	cat, err := a.catalog()
+	if err != nil || len(cat) != 2 {
+		t.Fatalf("catalog: %v %+v", err, cat)
+	}
+	if cat[0].Title != "Commercials" || len(cat[0].Items) != 2 || !strings.HasSuffix(cat[0].Items[0].URL, "b.png") {
+		t.Fatalf("order wrong: %+v", cat[0])
+	}
+	if f, src := a.saverFiles(); len(f) != 0 || src != "games" {
+		t.Fatalf("empty store should fall back to games, got %v %s", f, src)
+	}
+	if err := a.fetchSaver(cat[0]); err != nil {
+		t.Fatal(err)
+	}
+	if exists(a.saverDir(68) + ".part") {
+		t.Fatal("part folder left behind")
+	}
+	a.st.SaverMode, a.st.SaverID = "polycade", 68
+	if f, src := a.saverFiles(); len(f) != 2 || src != "gallery" {
+		t.Fatalf("picked saver not used: %v %s", f, src)
+	}
+	if err := a.fetchSaver(cat[0]); err != nil { // second time: nothing to do
+		t.Fatal(err)
+	}
+	a.st.SaverID = 26 // picked but never downloaded: falls back without failing
+	if _, src := a.saverFiles(); src != "games" {
+		t.Fatalf("missing pick should fall back, got %s", src)
+	}
+	os.WriteFile(a.p("screensaver", "mine.png"), png1, 0o644)
+	a.st.SaverMode = "games"
+	if _, src := a.saverFiles(); src != "games" {
+		t.Fatal("games mode must ignore own files")
+	}
+	a.st.SaverMode = "folder"
+	if f, src := a.saverFiles(); len(f) != 1 || src != "folder" {
+		t.Fatalf("own files: %v %s", f, src)
+	}
+}
+
+func TestResetMovesNotDeletes(t *testing.T) {
+	a := &App{dir: t.TempDir(), subs: map[chan string]bool{}}
+	ra, poly := a.p("emulators", "ra"), a.p("polycade")
+	a.cfg.RetroArchDir, a.cfg.MameDir, a.cfg.ImportFrom = ra, a.p("emulators", "mame"), poly
+	w := func(p, s string) { os.MkdirAll(filepath.Dir(p), 0o755); os.WriteFile(p, []byte(s), 0o644) }
+	w(filepath.Join(ra, "config", "remaps", "Snes9x", "Pinball.rmp"), "mine")
+	w(filepath.Join(ra, "retroarch.cfg"), "mine")
+	w(filepath.Join(poly, "retroarch", "config", "remaps", "Nestopia", "Nestopia.rmp"), "polycade")
+	w(a.p("saves", "states", "nes", "x.slot1.state"), "save")
+	msg, err := a.resetThing("maps")
+	if err != nil || !strings.Contains(msg, "back to Polycade") {
+		t.Fatalf("%q %v", msg, err)
+	}
+	if exists(filepath.Join(ra, "config", "remaps", "Snes9x", "Pinball.rmp")) || !exists(filepath.Join(ra, "config", "remaps", "Nestopia", "Nestopia.rmp")) {
+		t.Fatal("maps not swapped")
+	}
+	found, _ := filepath.Glob(a.p("backup", "controller-maps-*", "config", "remaps", "Snes9x", "Pinball.rmp"))
+	if len(found) != 1 {
+		t.Fatal("old map was not kept in backup")
+	}
+	if b, _ := os.ReadFile(filepath.Join(ra, "retroarch.cfg")); string(b) != "mine" {
+		t.Fatal("maps reset touched retroarch.cfg")
+	}
+	if msg, err = a.resetThing("states"); err != nil {
+		t.Fatal(err)
+	}
+	found, _ = filepath.Glob(a.p("backup", "save-states-*", "states", "nes", "x.slot1.state"))
+	if len(found) != 1 || exists(a.p("saves", "states")) {
+		t.Fatalf("states: %q %v", msg, found)
+	}
+	if msg, _ = a.resetThing("states"); !strings.Contains(msg, "no save states") {
+		t.Fatalf("second reset: %q", msg)
+	}
+	if msg, err = a.resetThing("retroarch"); err != nil || exists(filepath.Join(ra, "retroarch.cfg")) {
+		t.Fatalf("retroarch: %q %v", msg, err)
+	}
+	a.sess = &Session{}
+	if _, err = a.resetThing("mame"); err == nil {
+		t.Fatal("reset must refuse while a game runs")
+	}
+}

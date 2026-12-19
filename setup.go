@@ -1,0 +1,352 @@
+package main
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// ---------- folder names ----------
+
+var reAN = regexp.MustCompile(`[^a-z0-9]+`)
+
+func normName(s string) string { return reAN.ReplaceAllString(strings.ToLower(s), "") }
+
+// other names people give their ROM folders
+var folderAliases = map[string]string{
+	"arcade": "mame", "mame2003": "mame", "mame2003plus": "mame", "mame2010": "mame", "fba": "fbneo", "fbn": "fbneo", "finalburnneo": "fbneo", "finalburn": "fbneo",
+	"cps": "cps1", "capcom": "cps1", "neogeoaes": "neogeo", "neogeomvs": "neogeo", "famicom": "nes", "nintendo": "nes", "nintendoentertainmentsystem": "nes",
+	"sfc": "snes", "superfamicom": "snes", "supernintendo": "snes", "supernes": "snes", "nintendo64": "n64", "gameboy": "gb", "gameboycolor": "gbc",
+	"gameboyadvance": "gba", "gbadvance": "gba", "nintendods": "nds", "ds": "nds", "vb": "virtualboy", "gw": "gameandwatch", "famicomdisksystem": "fds",
+	"segagenesis": "genesis", "md": "megadrive", "segamegadrive": "megadrive", "sms": "mastersystem", "segamastersystem": "mastersystem", "gg": "gamegear",
+	"segagamegear": "gamegear", "sg1000": "sg-1000", "32x": "sega32x", "sega32": "sega32x", "megacd": "segacd", "segamegacd": "segacd", "scd": "segacd",
+	"dc": "dreamcast", "segadreamcast": "dreamcast", "playstation": "psx", "ps1": "psx", "psone": "psx", "playstation1": "psx", "playstationportable": "psp",
+	"pce": "pcengine", "turbografx16": "tg16", "turbografx": "tg16", "tgfx16": "tg16", "supergrafx": "sgfx", "neogeocd": "neocd", "neogeopocket": "ngp",
+	"neogeopocketcolor": "ngpc", "ngc": "ngpc", "panasonic3do": "3do", "a2600": "atari2600", "2600": "atari2600", "vcs": "atari2600", "a5200": "atari5200",
+	"5200": "atari5200", "a7800": "atari7800", "7800": "atari7800", "atari8bit": "atari800", "atarixl": "atari800", "lynx": "atarilynx", "st": "atarist",
+	"commodoreamiga": "amiga", "cd32": "amigacd32", "commodore64": "c64", "cpc": "amstradcpc", "gx4000": "amstradgx4000", "spectrum": "zxspectrum", "zx": "zxspectrum",
+	"msx1": "msx", "colecovision": "coleco", "intv": "intellivision", "odyssey2": "odyssey", "o2em": "odyssey", "videopac": "odyssey", "bor": "openbor",
+}
+
+func (a *App) resolveFolder(full string) *System {
+	if id, ok := a.cfg.FolderMap[strings.ToLower(full)]; ok && systemByID[id] != nil && systemByID[id].Emu != "pc" {
+		return systemByID[id]
+	}
+	name := filepath.Base(full)
+	if s := systemByID[strings.ToLower(name)]; s != nil && s.Emu != "pc" {
+		return s
+	}
+	n := normName(name)
+	if id, ok := folderAliases[n]; ok {
+		return systemByID[id]
+	}
+	for i := range systems {
+		if systems[i].Emu == "pc" { // store libraries are read from the stores, never from a ROM folder
+			continue
+		}
+		if normName(systems[i].ID) == n || normName(systems[i].Name) == n {
+			return &systems[i]
+		}
+	}
+	return nil
+}
+
+// ---------- folder browser (for picking the ROM folder with the stick) ----------
+
+func (a *App) hBrowse(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	res := map[string]any{"path": p}
+	dirs := []string{}
+	if p == "" {
+		for c := 'A'; c <= 'Z'; c++ {
+			d := string(c) + `:\`
+			if _, err := os.Stat(d); err == nil {
+				dirs = append(dirs, d)
+			}
+		}
+		if len(dirs) == 0 {
+			dirs = append(dirs, "/")
+		}
+		res["dirs"] = dirs
+		writeJSON(w, res)
+		return
+	}
+	ents, _ := os.ReadDir(p)
+	found := 0
+	for _, e := range ents {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "$") {
+			dirs = append(dirs, e.Name())
+			if full := filepath.Join(p, e.Name()); !strings.EqualFold(full, a.dir) && a.resolveFolder(full) != nil { // Jollycade's own folder is not a game system
+				found++
+			}
+		}
+	}
+	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i]) < strings.ToLower(dirs[j]) })
+	parent := filepath.Dir(p)
+	if parent == p {
+		parent = ""
+	}
+	res["dirs"], res["parent"], res["systems"] = dirs, parent, found
+	writeJSON(w, res)
+}
+
+func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
+	ok := func(w http.ResponseWriter) { writeJSON(w, map[string]any{"ok": true}) }
+	h("/api/browse", a.hBrowse)
+	h("/api/roms", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("set"); p != "" {
+			a.cfg.RomRoots = []string{p}
+			a.saveConfig()
+			go a.rescan()
+		}
+		ok(w)
+	})
+	h("/api/assign", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if s := systemByID[q.Get("sys")]; s != nil && s.Emu != "pc" && q.Get("path") != "" {
+			if a.cfg.FolderMap == nil {
+				a.cfg.FolderMap = map[string]string{}
+			}
+			a.cfg.FolderMap[strings.ToLower(q.Get("path"))] = q.Get("sys")
+			a.saveConfig()
+			go a.rescan()
+		}
+		ok(w)
+	})
+	h("/api/setupdone", func(w http.ResponseWriter, r *http.Request) {
+		a.stMu.Lock()
+		a.st.Setup = true
+		a.saveState()
+		a.stMu.Unlock()
+		go ensureShortcut()
+		ok(w)
+	})
+	h("/api/install", func(w http.ResponseWriter, r *http.Request) {
+		err := a.installSelf()
+		res := map[string]any{"ok": err == nil}
+		if err != nil {
+			res["error"] = err.Error()
+		}
+		writeJSON(w, res)
+		if err == nil {
+			go func() { time.Sleep(300 * time.Millisecond); quitUI() }()
+		}
+	})
+	h("/api/uninstall", func(w http.ResponseWriter, r *http.Request) {
+		setAutostart(false) // also puts Polycade's own startup entry back
+		removeShortcut()
+		logf("uninstall: startup entry and Start menu shortcut removed")
+		ok(w)
+		go func() { time.Sleep(300 * time.Millisecond); quitUI() }()
+	})
+}
+
+const installDir = `C:\Jollycade`
+
+// canInstall: offered on first run when the exe was started from somewhere else (Downloads, a USB stick).
+func (a *App) canInstall() bool {
+	return isWindows && !strings.EqualFold(a.dir, installDir) && !exists(filepath.Join(installDir, "Jollycade.exe"))
+}
+
+func (a *App) installSelf() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(installDir, "Jollycade.exe")
+	if err := copyFile(exe, target); err != nil {
+		return err
+	}
+	for _, f := range []string{"README.txt", "LICENSE.txt"} {
+		if exists(filepath.Join(a.dir, f)) {
+			copyFile(filepath.Join(a.dir, f), filepath.Join(installDir, f))
+		}
+	}
+	logf("install: copied to %s", target)
+	startDetached(target)
+	return nil
+}
+
+// ---------- optional box art from the libretro thumbnail server ----------
+
+var thumbSys = map[string]string{
+	"nes": "Nintendo - Nintendo Entertainment System", "nesh": "Nintendo - Nintendo Entertainment System", "fds": "Nintendo - Family Computer Disk System",
+	"snes": "Nintendo - Super Nintendo Entertainment System", "n64": "Nintendo - Nintendo 64", "gb": "Nintendo - Game Boy", "gbc": "Nintendo - Game Boy Color",
+	"gba": "Nintendo - Game Boy Advance", "nds": "Nintendo - Nintendo DS", "virtualboy": "Nintendo - Virtual Boy",
+	"genesis": "Sega - Mega Drive - Genesis", "megadrive": "Sega - Mega Drive - Genesis", "megadrive-japan": "Sega - Mega Drive - Genesis", "genh": "Sega - Mega Drive - Genesis",
+	"mastersystem": "Sega - Master System - Mark III", "gamegear": "Sega - Game Gear", "sg-1000": "Sega - SG-1000", "sega32x": "Sega - 32X",
+	"segacd": "Sega - Mega-CD - Sega CD", "dreamcast": "Sega - Dreamcast", "psx": "Sony - PlayStation", "psp": "Sony - PlayStation Portable",
+	"pcengine": "NEC - PC Engine - TurboGrafx 16", "tg16": "NEC - PC Engine - TurboGrafx 16", "sgfx": "NEC - PC Engine SuperGrafx",
+	"neocd": "SNK - Neo Geo CD", "ngp": "SNK - Neo Geo Pocket", "ngpc": "SNK - Neo Geo Pocket Color", "3do": "The 3DO Company - 3DO",
+	"atari2600": "Atari - 2600", "atari5200": "Atari - 5200", "atari7800": "Atari - 7800", "atarilynx": "Atari - Lynx", "atarist": "Atari - ST",
+	"amiga": "Commodore - Amiga", "c64": "Commodore - 64", "amstradcpc": "Amstrad - CPC", "zxspectrum": "Sinclair - ZX Spectrum",
+	"msx": "Microsoft - MSX", "msx2": "Microsoft - MSX2", "coleco": "Coleco - ColecoVision", "intellivision": "Mattel - Intellivision",
+	"odyssey": "Magnavox - Odyssey2", "vectrex": "GCE - Vectrex",
+}
+
+var artSem = make(chan struct{}, 4)
+var thumbBad = strings.NewReplacer("&", "_", "*", "_", "/", "_", ":", "_", "`", "_", "<", "_", ">", "_", "?", "_", "\\", "_", "|", "_")
+
+func (a *App) artWanted(g *Game) bool {
+	return g.Image == "" && a.st.Art && (thumbSys[g.Sys] != "" || g.Sys == "steam")
+}
+
+// fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.
+func (a *App) fetchArt(g *Game) string {
+	name := stem(g.Path)
+	p := a.p("data", "art", g.Sys, name+".png")
+	u := ""
+	if g.Sys == "steam" { // Steam's own storefront picture for an app it has not cached locally
+		id := g.Path[strings.LastIndex(g.Path, "/")+1:]
+		p = a.p("data", "art", "steam", id+".jpg")
+		u = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + url.PathEscape(id) + "/header.jpg"
+	} else {
+		u = "https://thumbnails.libretro.com/" + url.PathEscape(thumbSys[g.Sys]) + "/Named_Boxarts/" + url.PathEscape(thumbBad.Replace(name)) + ".png"
+	}
+	if exists(p) {
+		return p
+	}
+	if exists(p + ".none") {
+		return ""
+	}
+	artSem <- struct{}{}
+	defer func() { <-artSem }()
+	cl := http.Client{Timeout: 10 * time.Second}
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	resp, err := cl.Get(u)
+	if err != nil {
+		return "" // offline: try again another time
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		os.WriteFile(p+".none", nil, 0o644)
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil || len(b) < 100 {
+		return ""
+	}
+	if os.WriteFile(p+".part", b, 0o644) != nil || os.Rename(p+".part", p) != nil {
+		return ""
+	}
+	return p
+}
+
+// ---------- tools for machines that are not Polycades ----------
+
+func unzip(archive, dir string) error {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		dst := filepath.Join(dir, filepath.FromSlash(f.Name))
+		if !strings.HasPrefix(dst, filepath.Clean(dir)+string(os.PathSeparator)) {
+			continue
+		}
+		if f.FileInfo().IsDir() {
+			os.MkdirAll(dst, 0o755)
+			continue
+		}
+		os.MkdirAll(filepath.Dir(dst), 0o755)
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.Create(dst)
+		if err == nil {
+			_, err = io.Copy(out, rc)
+			out.Close()
+		}
+		rc.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sevenZip finds 7-Zip, or fetches the small official standalone extractor when it is not installed.
+func (a *App) sevenZip() (string, error) {
+	for _, p := range []string{`C:\Program Files\7-Zip\7z.exe`, `C:\Program Files (x86)\7-Zip\7z.exe`, a.p("data", "tools", "7zr.exe")} {
+		if exists(p) {
+			return p, nil
+		}
+	}
+	p := a.p("data", "tools", "7zr.exe")
+	if err := downloadFile("https://www.7-zip.org/a/7zr.exe", p, nil); err != nil {
+		return "", fmt.Errorf("no 7-Zip available: %v", err)
+	}
+	return p, nil
+}
+
+type ghRelease struct {
+	Tag    string `json:"tag_name"`
+	Assets []struct {
+		Name string `json:"name"`
+		URL  string `json:"browser_download_url"`
+	} `json:"assets"`
+}
+
+func ghReleases(repo string) ([]ghRelease, error) {
+	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases?per_page=10", nil)
+	req.Header.Set("User-Agent", "Jollycade/"+version)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var rels []ghRelease
+	if err := json.NewDecoder(resp.Body).Decode(&rels); err != nil {
+		return nil, fmt.Errorf("github releases for %s: %v", repo, err)
+	}
+	return rels, nil
+}
+
+var reMameAsset = regexp.MustCompile(`^mame[0-9]+b_(64bit|x64)\.exe$`)
+
+// installMAME downloads official MAME when there is none (cabinets without a Polycade install to copy from).
+func (a *App) installMAME() error {
+	if exists(a.mameExe()) {
+		return nil
+	}
+	rels, err := ghReleases("mamedev/mame")
+	if err != nil {
+		return err
+	}
+	for _, r := range rels {
+		for _, as := range r.Assets {
+			if !reMameAsset.MatchString(strings.ToLower(as.Name)) {
+				continue
+			}
+			a.status("Downloading MAME " + r.Tag + "…")
+			arc := a.p("data", "dl", as.Name)
+			if err := downloadFile(as.URL, arc, func(d, t int64) {
+				a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading MAME (%d of %d MB)", d>>20, t>>20)})
+			}); err != nil {
+				return err
+			}
+			a.status("Unpacking MAME…")
+			if err := a.extract(arc, a.cfg.MameDir); err != nil {
+				return err
+			}
+			if !exists(a.mameExe()) {
+				return errors.New("mame.exe missing after unpacking")
+			}
+			logf("update: MAME %s installed", r.Tag)
+			return nil
+		}
+	}
+	return errors.New("no MAME download found on GitHub")
+}

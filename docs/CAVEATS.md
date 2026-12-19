@@ -1,0 +1,53 @@
+# Caveats
+
+## Tested on one machine
+
+Everything was developed against a single Polycade cabinet running Polycade software 2.23.2, RetroArch 1.22.2 and MAME 0.275. Other Polycade models, other Polycade software versions, other Windows versions and other control panels are untested.
+
+## Confirmed working on that cabinet
+
+- Library scan (about 61,000 files across 54 systems), duplicate hiding, launching, the pause menu
+- Menu navigation from the control panel
+- Save and load slots
+- Menu tones, the screensaver starting when idle, Steam library detection
+- Systems sorting
+
+## Built and tested only against simulations
+
+These pass automated tests or a headless browser run, and have **not** been confirmed on real hardware:
+
+- The Polycade screensaver gallery download (tested against a stand-in server with the same response shape)
+- The 1.6.0 Settings sections: control tester, Windows shortcuts, RetroArch menu launch, restart and shut down, all four resets
+- Launching a Steam game from Jollycade. Xbox app and GOG support has only seen fake fixtures
+- Box art download (requests were made, a successful download was never observed)
+- OpenBOR
+
+## Things that depend on Polycade
+
+- **Screensaver gallery.** Jollycade asks `api.polycade.com/api/v2/playlist?format=Standard` for the list and downloads the one you choose. That endpoint answered without a login in December 2026. Polycade can change, restrict or remove it whenever it likes, and the artwork belongs to Polycade and its artists. Nothing from it is in this repository or in the exe. If it goes away, the gallery is empty and the other screensaver choices still work.
+- **Menu tune, platform logos, current screensaver.** Read from Polycade's own folders on the cabinet at run time, in place. Not copied, not in this repository. On a PC without Polycade installed, Jollycade uses its own tones and plain line drawings.
+- **First-run emulators.** Copied from Polycade's install if present. Otherwise downloaded from the libretro buildbot and the MAME and OpenBOR projects.
+
+Jollycade never writes to Polycade's folders. The one thing it changes about Polycade is optional: with Start With Windows on, Polycade's startup shortcut is moved to `backup\polycade-startup` and moved back when you turn it off or uninstall.
+
+## Not included
+
+- Games, BIOS files, emulators
+- Console or brand logos
+- Polycade player accounts, the game store, commercial (coin) options, show/hide for single games
+- Marquee artwork for cabinets with a second screen
+
+## Known rough edges
+
+- The exe is unsigned, so SmartScreen warns on first run.
+- Bluetooth, Wi-Fi and the other Windows pages open on top of Jollycade and need a mouse or keyboard.
+- Not every system has been play-tested. When a game will not start, `data\last-run.log` has the emulator's own output.
+- MAME games support resume only, not save slots.
+- Reset Controller Maps also removes custom remaps (they are moved to the backup folder, not deleted).
+- Updating MAME is deliberately left alone: MAME ROM sets are tied to a MAME version.
+- `Jollycade.exe` cannot be replaced while it is running. Exit to Windows first.
+- Some libretro cores are licensed for non-commercial use only.
+
+## Legal
+
+You are responsible for owning the games and BIOS files you use. This project is not affiliated with Polycade, the emulator projects, or any console maker. Names are used only to describe compatibility.

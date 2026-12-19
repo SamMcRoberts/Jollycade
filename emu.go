@@ -1,0 +1,741 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ---------- emulator discovery ----------
+
+func (a *App) raExe() string   { return filepath.Join(a.cfg.RetroArchDir, "retroarch.exe") }
+func (a *App) mameExe() string { return filepath.Join(a.cfg.MameDir, "mame.exe") }
+func (a *App) corePath(c string) string {
+	return filepath.Join(a.cfg.RetroArchDir, "cores", c+"_libretro.dll")
+}
+
+// emuFor returns the core (or emulator) that will run a system, or why it can't run.
+func (a *App) emuFor(s *System) (string, error) {
+	switch s.Emu {
+	case "retroarch":
+		if !exists(a.raExe()) {
+			return "", errors.New("RetroArch is not installed in " + a.cfg.RetroArchDir)
+		}
+		for _, c := range s.Cores {
+			if exists(a.corePath(c)) {
+				return c, nil
+			}
+		}
+		return "", fmt.Errorf("No emulator core installed for %s (needs %s)", s.Name, s.Cores[0])
+	case "mame":
+		if !exists(a.mameExe()) {
+			return "", errors.New("MAME is not installed in " + a.cfg.MameDir)
+		}
+		return "MAME", nil
+	case "pc":
+		return "installed on this PC", nil
+	case "openbor":
+		if !exists(a.cfg.OpenBORExe) {
+			return "", errors.New("OpenBOR.exe is not installed (" + a.cfg.OpenBORExe + ")")
+		}
+		return "OpenBOR", nil
+	}
+	return "", errors.New("no emulator configured")
+}
+
+func (a *App) missingBIOS(s *System) []string {
+	miss := []string{}
+	for _, group := range s.BIOS {
+		alts := strings.Split(group, "|")
+		ok := false
+		for _, f := range alts {
+			if exists(filepath.Join(a.cfg.RetroArchDir, "system", filepath.FromSlash(f))) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			miss = append(miss, alts[0])
+		}
+	}
+	return miss
+}
+
+func (a *App) health() map[string]any {
+	a.mu.RLock()
+	counts := map[string]int{}
+	for _, g := range a.games {
+		counts[g.Sys]++
+	}
+	unk := append([]string{}, a.unk...)
+	a.mu.RUnlock()
+	var rows []map[string]any
+	var needCores []string
+	ready, total := 0, 0
+	for i := range systems {
+		s := &systems[i]
+		if counts[s.ID] == 0 {
+			continue
+		}
+		total++
+		core, err := a.emuFor(s)
+		bios := a.missingBIOS(s)
+		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "note": s.Note, "ok": err == nil && len(bios) == 0}
+		if err != nil {
+			row["problem"] = err.Error()
+			if s.Emu == "retroarch" && exists(a.raExe()) {
+				needCores = append(needCores, s.Cores[0])
+			}
+		} else if len(bios) == 0 {
+			ready++
+		}
+		rows = append(rows, row)
+	}
+	return map[string]any{"systems": rows, "ready": ready, "total": total, "missingCores": uniq(needCores), "unknownFolders": unk,
+		"pads": padsConnected(), "retroarchDir": a.cfg.RetroArchDir, "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.cfg.RetroArchDir, "system"), "coreUrl": a.cfg.CoreURL}
+}
+
+func uniq(in []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ---------- first-run setup: copy the emulators Polycade already has ----------
+
+func (a *App) setupEmulators() {
+	src := a.cfg.ImportFrom
+	if src == "" {
+		return
+	}
+	jobs := []struct{ name, from, to, probe string }{
+		{"RetroArch", filepath.Join(src, "retroarch"), a.cfg.RetroArchDir, "retroarch.exe"},
+		{"MAME", filepath.Join(src, "mame"), a.cfg.MameDir, "mame.exe"},
+	}
+	skip := map[string]bool{"retroarch_debug.exe": true, "mame.sym": true, "logs": true, "recordings": true, "screenshots": true, ".ds_store": true, "retroarch.cfg-old": true}
+	for _, j := range jobs {
+		if exists(filepath.Join(j.to, j.probe)) || !exists(filepath.Join(j.from, j.probe)) {
+			continue
+		}
+		logf("setup: copying %s from %s", j.name, j.from)
+		a.setupMsg = "Setting up " + j.name + "…"
+		a.emit("setup", map[string]any{"msg": a.setupMsg})
+		n := 0
+		tmpProbe := filepath.Join(j.to, j.probe)
+		err := filepath.Walk(j.from, func(p string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil
+			}
+			if skip[strings.ToLower(info.Name())] {
+				if info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, _ := filepath.Rel(j.from, p)
+			dst := filepath.Join(j.to, rel)
+			if info.IsDir() {
+				return os.MkdirAll(dst, 0o755)
+			}
+			if strings.EqualFold(rel, j.probe) {
+				return nil // copied last, so a half-finished copy is retried next start
+			}
+			n++
+			if n%200 == 0 {
+				a.setupMsg = fmt.Sprintf("Setting up %s (%d files)", j.name, n)
+				a.emit("setup", map[string]any{"msg": a.setupMsg})
+			}
+			return copyFile(p, dst)
+		})
+		if err == nil {
+			err = copyFile(filepath.Join(j.from, j.probe), tmpProbe)
+		}
+		if err != nil {
+			logf("setup: %s copy failed: %v", j.name, err)
+		} else {
+			logf("setup: %s ready (%d files)", j.name, n)
+		}
+	}
+	a.setupMsg = ""
+	a.emit("setup", map[string]any{"msg": ""})
+}
+
+// ---------- save states ----------
+
+func stem(p string) string { b := filepath.Base(p); return strings.TrimSuffix(b, filepath.Ext(b)) }
+
+func (a *App) stateDir(g *Game) string { return a.p("saves", "states", g.Sys) }
+
+// Save slots are Jollycade's own files. RetroArch only ever writes its "current slot" file, whose name depends on
+// the RetroArch version and on a slot number it restores by itself, so that file is treated as scratch:
+// a save is RetroArch writing scratch and Jollycade copying it into "<rom>.slotN.state"; a load is the reverse.
+func (a *App) statePath(g *Game, slot string) string {
+	base := filepath.Join(a.stateDir(g), stem(g.Path))
+	switch slot {
+	case "auto":
+		return base + ".state.auto"
+	case "", "0":
+		return base + ".state"
+	}
+	return base + ".slot" + slot + ".state"
+}
+
+// slotRead is the file to read a numbered slot from: Jollycade's own, else one written by Jollycade 1.3.0 and older.
+func (a *App) slotRead(g *Game, slot string) string {
+	if p := a.statePath(g, slot); exists(p) {
+		return p
+	}
+	if old := filepath.Join(a.stateDir(g), stem(g.Path)+".state"+slot); slot != "auto" && slot != "" && slot != "0" && exists(old) {
+		return old
+	}
+	return a.statePath(g, slot)
+}
+
+func (a *App) listStates(g *Game) []map[string]any {
+	out := []map[string]any{}
+	s := systemByID[g.Sys]
+	if s.Emu == "mame" {
+		if st, err := os.Stat(filepath.Join(a.cfg.MameDir, "sta", stem(g.Path), "auto.sta")); err == nil {
+			out = append(out, map[string]any{"slot": "auto", "time": st.ModTime().Unix()})
+		}
+		return out
+	}
+	for _, slot := range []string{"auto", "1", "2", "3", "4"} {
+		p := a.slotRead(g, slot)
+		if st, err := os.Stat(p); err == nil {
+			thumb := false
+			if ts, err := os.Stat(p + ".png"); err == nil { // a picture older than the save belongs to an earlier save
+				thumb = ts.ModTime().After(st.ModTime().Add(-15 * time.Second))
+			}
+			out = append(out, map[string]any{"slot": slot, "time": st.ModTime().Unix(), "thumb": thumb})
+		}
+	}
+	return out
+}
+
+type fstamp struct {
+	mod  time.Time
+	size int64
+}
+
+// scratchFiles lists RetroArch's own state files for a game (never Jollycade's slot files, never pictures).
+func scratchFiles(dir, stem string) map[string]fstamp {
+	m := map[string]fstamp{}
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		n := e.Name()
+		if e.IsDir() || !strings.HasPrefix(n, stem+".state") || strings.HasSuffix(n, ".png") {
+			continue
+		}
+		if fi, err := e.Info(); err == nil {
+			m[n] = fstamp{fi.ModTime(), fi.Size()}
+		}
+	}
+	return m
+}
+
+// raSave asks RetroArch to save and returns the file it wrote, once that file has stopped changing.
+func (a *App) raSave(g *Game) (string, error) {
+	dir, st := a.stateDir(g), stem(g.Path)
+	before := scratchFiles(dir, st)
+	for try := 0; try < 2; try++ {
+		ra("SAVE_STATE")
+		deadline := time.Now().Add(2500 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			time.Sleep(60 * time.Millisecond)
+			for n, f := range scratchFiles(dir, st) {
+				if old, ok := before[n]; ok && old == f {
+					continue
+				}
+				p := filepath.Join(dir, n)
+				last, same := f, 0
+				for end := time.Now().Add(3 * time.Second); time.Now().Before(end) && same < 2; {
+					time.Sleep(80 * time.Millisecond)
+					fi, err := os.Stat(p)
+					if err != nil {
+						continue
+					}
+					cur := fstamp{fi.ModTime(), fi.Size()}
+					if cur == last && cur.size > 0 {
+						same++
+					} else {
+						last, same = cur, 0
+					}
+				}
+				if same < 2 {
+					return "", errors.New("the save file never finished writing")
+				}
+				return p, nil
+			}
+		}
+	}
+	return "", errors.New("the emulator did not write a save state (this system may not support them)")
+}
+
+// saveSlot / loadSlot run with the game in front.
+func (a *App) saveSlot(s *Session, slot string) error {
+	started := time.Now()
+	scratch, err := a.raSave(s.g)
+	if err != nil {
+		return err
+	}
+	s.scratch = scratch
+	dst := a.statePath(s.g, slot)
+	if err := copyFile(scratch, dst); err != nil {
+		return err
+	}
+	now := time.Now()
+	os.Chtimes(dst, now, now)
+	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(80 * time.Millisecond) { // its screenshot lands a moment later
+		if fi, err := os.Stat(scratch + ".png"); err == nil && fi.ModTime().After(started.Add(-time.Second)) && fi.Size() > 0 {
+			time.Sleep(120 * time.Millisecond)
+			if copyFile(scratch+".png", dst+".png") == nil {
+				os.Chtimes(dst+".png", now, now)
+			}
+			break
+		}
+	}
+	return nil
+}
+
+func (a *App) loadSlot(s *Session, slot string) error {
+	src := a.slotRead(s.g, slot)
+	if !exists(src) {
+		return errors.New("nothing is saved in that slot")
+	}
+	if s.scratch == "" { // find out which file RetroArch reads by having it write one
+		p, err := a.raSave(s.g)
+		if err != nil {
+			return err
+		}
+		s.scratch = p
+	}
+	if src != s.scratch {
+		if err := copyFile(src, s.scratch); err != nil {
+			return err
+		}
+	}
+	time.Sleep(80 * time.Millisecond)
+	ra("LOAD_STATE")
+	return nil
+}
+
+// ---------- sessions ----------
+
+type Session struct {
+	g         *Game
+	sys       *System
+	cmd       *exec.Cmd
+	started   time.Time
+	menu      bool
+	suspended bool
+	scratch   string // the state file RetroArch itself writes this session
+	pc        bool   // a store game: no child process of ours, followed by its install folder
+	pids      []int
+	pidMu     sync.Mutex
+	cancel    chan struct{}
+	busy      sync.Mutex
+	done      chan struct{}
+	logPath   string
+}
+
+func (s *Session) info() map[string]any {
+	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menu}
+}
+
+func ra(cmd string) {
+	c, err := net.Dial("udp", "127.0.0.1:55355")
+	if err != nil {
+		return
+	}
+	c.Write([]byte(cmd))
+	c.Close()
+}
+
+func (a *App) launch(id, mode string) error {
+	a.mu.RLock()
+	g := a.byID[id]
+	a.mu.RUnlock()
+	if g == nil {
+		return errors.New("game not found")
+	}
+	a.seMu.Lock()
+	defer a.seMu.Unlock()
+	if a.sess != nil {
+		return errors.New("a game is already running")
+	}
+	sys := systemByID[g.Sys]
+	core, err := a.emuFor(sys)
+	if err != nil {
+		return err
+	}
+	if sys.Emu == "pc" {
+		return a.launchPC(g, sys)
+	}
+	if !exists(g.Path) {
+		return errors.New("file is missing: " + g.Path)
+	}
+	var exe, cwd string
+	var args []string
+	resume := mode != "fresh"
+	switch sys.Emu {
+	case "retroarch":
+		sd := a.stateDir(g)
+		sv := a.p("saves", "battery", g.Sys)
+		os.MkdirAll(sd, 0o755)
+		os.MkdirAll(sv, 0o755)
+		if strings.HasPrefix(mode, "slot") { // load a manual slot: make it the resume point
+			if err := copyFile(a.slotRead(g, mode[4:]), a.statePath(g, "auto")); err != nil {
+				return errors.New("that save state is missing")
+			}
+		}
+		autoLoad := resume && exists(a.statePath(g, "auto"))
+		ov := a.p("data", "retroarch-override.cfg")
+		var b bytes.Buffer
+		kv := func(k, v string) { fmt.Fprintf(&b, "%s = \"%s\"\n", k, v) }
+		kv("network_cmd_enable", "true")
+		kv("network_cmd_port", "55355")
+		kv("savestate_auto_save", "true")
+		kv("savestate_auto_load", strconv.FormatBool(autoLoad))
+		kv("savestate_directory", sd)
+		kv("savefile_directory", sv)
+		kv("savestate_thumbnail_enable", "true")
+		kv("savestate_auto_index", "false")
+		kv("sort_savestates_enable", "false")
+		kv("sort_savefiles_enable", "false")
+		kv("savestates_in_content_dir", "false")
+		kv("savefiles_in_content_dir", "false")
+		kv("state_slot", "0")
+		kv("notification_show_save_state", "false")
+		kv("quit_press_twice", "false")
+		kv("pause_nonactive", "true")
+		kv("config_save_on_exit", "false")
+		kv("video_fullscreen", "true")
+		if err := os.WriteFile(ov, b.Bytes(), 0o644); err != nil {
+			return err
+		}
+		exe, cwd = a.raExe(), a.cfg.RetroArchDir
+		args = []string{"-L", a.corePath(core), g.Path, "--appendconfig", ov, "-v"}
+	case "mame":
+		exe, cwd = a.mameExe(), a.cfg.MameDir
+		rom := stem(g.Path)
+		args = []string{rom, "-rompath", filepath.Dir(g.Path), "-skip_gameinfo"}
+		if resume {
+			args = append(args, "-autosave", "-state", "")
+		} else if !exists(filepath.Join(a.cfg.MameDir, "sta", rom, "1.sta")) {
+			args = append(args, "-state", "")
+		}
+	case "openbor":
+		exe, cwd = a.cfg.OpenBORExe, filepath.Dir(a.cfg.OpenBORExe)
+		args = []string{g.Path}
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = cwd
+	procAttr(cmd)
+	logPath := a.p("data", "last-run.log")
+	if lf, err := os.Create(logPath); err == nil {
+		cmd.Stdout, cmd.Stderr = lf, lf
+		defer lf.Close()
+	}
+	logf("launch: %s %q", exe, args)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	s := &Session{g: g, sys: sys, cmd: cmd, started: time.Now(), done: make(chan struct{}), logPath: logPath}
+	a.sess = s
+	a.countPlay(id)
+	a.emit("session", map[string]any{"state": "running", "session": s.info()})
+	go func() {
+		err := cmd.Wait()
+		close(s.done)
+		a.seMu.Lock()
+		if a.sess == s {
+			a.sess = nil
+		}
+		a.seMu.Unlock()
+		dur := time.Since(s.started)
+		logf("exit: %s after %s (%v)", g.Title, dur.Round(time.Second), err)
+		ev := map[string]any{"state": "ended", "id": g.ID}
+		if dur < 5*time.Second {
+			ev["failed"] = true
+			ev["log"] = tailFile(logPath, 600)
+		}
+		focusUI()
+		a.emit("session", ev)
+	}()
+	return nil
+}
+
+func tailFile(p string, n int) string {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	if len(b) > n {
+		b = b[len(b)-n:]
+	}
+	return string(b)
+}
+
+// onPad is called by the controller watcher: "menu" = guide button, or Back+Start held.
+func (a *App) onPad(ev string) {
+	a.seMu.Lock()
+	s := a.sess
+	a.seMu.Unlock()
+	if strings.HasPrefix(ev, "nav:") { // stick and buttons drive the menus whenever no game owns them
+		if (s == nil || s.menu) && uiIsForeground() {
+			a.emit("pad", map[string]any{"a": ev[4:]})
+		}
+		return
+	}
+	if ev != "menu" {
+		return
+	}
+	if s == nil {
+		a.seMu.Lock()
+		tool := a.tool
+		a.seMu.Unlock()
+		if tool != nil { // Exit while RetroArch's menu is open: close it, keeping what was changed
+			ra("QUIT")
+			return
+		}
+		focusUI() // Exit button with no game running: bring Jollycade back to the front
+		a.emit("pad", map[string]any{"a": "exit"})
+		return
+	}
+	if s.menu {
+		a.sessionCmd("resume", 0)
+	} else {
+		a.openMenu(s)
+	}
+}
+
+func (a *App) openMenu(s *Session) {
+	s.menu = true
+	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
+		suspendProcess(s.cmd.Process.Pid)
+		s.suspended = true
+	}
+	focusUI()
+	a.emit("menu", map[string]any{"open": true, "session": s.info(), "states": a.listStates(s.g)})
+}
+
+func (a *App) closeMenu(s *Session) {
+	if s.suspended {
+		resumeProcess(s.cmd.Process.Pid)
+		s.suspended = false
+	}
+	s.menu = false
+	a.emit("menu", map[string]any{"open": false})
+	if s.pc {
+		for _, p := range s.livePIDs() {
+			if focusProcess(p) {
+				break
+			}
+		}
+		return
+	}
+	focusProcess(s.cmd.Process.Pid)
+}
+
+func (a *App) sessionCmd(cmd string, slot int) error {
+	a.seMu.Lock()
+	s := a.sess
+	a.seMu.Unlock()
+	if s == nil {
+		return errors.New("no game is running")
+	}
+	switch cmd {
+	case "resume":
+		a.closeMenu(s)
+	case "menu":
+		if !s.menu {
+			a.openMenu(s)
+		}
+	case "save", "load", "reset":
+		if s.sys.Emu != "retroarch" {
+			return errors.New("not available for this emulator")
+		}
+		if cmd != "reset" && (slot < 1 || slot > 4) {
+			return errors.New("pick a slot from 1 to 4")
+		}
+		if cmd == "load" && !exists(a.slotRead(s.g, strconv.Itoa(slot))) {
+			return errors.New("nothing is saved in that slot")
+		}
+		a.closeMenu(s)
+		go func() {
+			s.busy.Lock()
+			defer s.busy.Unlock()
+			time.Sleep(450 * time.Millisecond)
+			n := strconv.Itoa(slot)
+			var err error
+			msg := ""
+			switch cmd {
+			case "save":
+				err, msg = a.saveSlot(s, n), "Saved to slot "+n
+			case "load":
+				err, msg = a.loadSlot(s, n), "Loaded slot "+n
+			case "reset":
+				ra("RESET")
+				return
+			}
+			if err != nil {
+				msg = "Could not " + cmd + ": " + err.Error()
+				logf("%s slot %s of %s failed: %v", cmd, n, s.g.Title, err)
+			} else {
+				logf("%s slot %s of %s (emulator file %s)", cmd, n, s.g.Title, filepath.Base(s.scratch))
+			}
+			time.Sleep(250 * time.Millisecond)
+			ra("SHOW_MSG " + msg)
+			a.emit("state", map[string]any{"cmd": cmd, "slot": n, "ok": err == nil, "msg": msg})
+		}()
+	case "exit":
+		go a.exitGame()
+	default:
+		return errors.New("unknown command")
+	}
+	return nil
+}
+
+// exitGame closes the running emulator cleanly (so it writes its resume state), then forcibly if it must.
+func (a *App) exitGame() {
+	a.seMu.Lock()
+	s := a.sess
+	a.seMu.Unlock()
+	if s == nil {
+		return
+	}
+	if s.pc {
+		a.exitPC(s)
+		return
+	}
+	pid := s.cmd.Process.Pid
+	if s.suspended {
+		resumeProcess(pid)
+		s.suspended = false
+	}
+	wait := func(d time.Duration) bool {
+		select {
+		case <-s.done:
+			return true
+		case <-time.After(d):
+			return false
+		}
+	}
+	if s.sys.Emu == "retroarch" {
+		ra("QUIT")
+		if wait(1500 * time.Millisecond) {
+			return
+		}
+		focusProcess(pid) // a paused RetroArch may ignore commands until it has focus again
+		time.Sleep(300 * time.Millisecond)
+		ra("QUIT")
+		if wait(4 * time.Second) {
+			return
+		}
+	}
+	closeProcessWindow(pid)
+	if wait(4 * time.Second) {
+		return
+	}
+	logf("exit: killing pid %d", pid)
+	s.cmd.Process.Kill()
+}
+
+// ---------- core installer (runs only when asked from Settings) ----------
+
+func (a *App) installMissingCores() {
+	ok, want := a.installCores()
+	a.emit("cores", map[string]any{"msg": "", "done": true, "installed": ok, "wanted": want})
+}
+
+func (a *App) installCores() (int, int) {
+	h := a.health()
+	need, _ := h["missingCores"].([]string)
+	okN := 0
+	for i, first := range need {
+		// find the system's preference list for this core
+		var prefs []string
+		for _, s := range systems {
+			if len(s.Cores) > 0 && s.Cores[0] == first {
+				prefs = s.Cores
+				break
+			}
+		}
+		done := false
+		for _, c := range prefs {
+			a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading %s (%d of %d)", c, i+1, len(need))})
+			if err := a.installCore(c); err != nil {
+				logf("core %s: %v", c, err)
+				continue
+			}
+			done = true
+			break
+		}
+		if done {
+			okN++
+		}
+	}
+	return okN, len(need)
+}
+
+func (a *App) installCore(core string) error {
+	url := a.cfg.CoreURL + core + "_libretro.dll.zip"
+	cl := &http.Client{Timeout: 120 * time.Second}
+	resp, err := cl.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 200<<20))
+	if err != nil {
+		return err
+	}
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		if strings.EqualFold(filepath.Base(f.Name), core+"_libretro.dll") {
+			rc, err := f.Open()
+			if err != nil {
+				return err
+			}
+			defer rc.Close()
+			dst := a.corePath(core)
+			os.MkdirAll(filepath.Dir(dst), 0o755)
+			out, err := os.Create(dst + ".part")
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(out, rc)
+			out.Close()
+			if err != nil {
+				return err
+			}
+			logf("core %s installed from %s", core, url)
+			return os.Rename(dst+".part", dst)
+		}
+	}
+	return errors.New("core dll not found in archive")
+}

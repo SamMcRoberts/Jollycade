@@ -1,0 +1,7 @@
+*.exe
+devdata/
+/data/
+/emulators/
+/saves/
+/backup/
+config.json

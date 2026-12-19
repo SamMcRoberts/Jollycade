@@ -1,0 +1,125 @@
+JOLLYCADE 1.6.0
+===============
+A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
+It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
+entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 1.6.0: SETTINGS FOR POLYCADE CABINETS
+--------------------------------------------
+Settings is now split into sections, all of them usable from the control panel.
+
+  Screensavers  Polycade's whole screensaver gallery, with a live preview.
+                Choosing one downloads it from Polycade's server into
+                screensaver\polycade inside the Jollycade folder. Also: game
+                previews, your own files (drop videos or pictures into the
+                screensaver folder), or whatever the Polycade app last
+                downloaded. This needs the internet and Polycade's server;
+                if either is missing the other choices still work.
+  Controller    Test the Controls lights up every stick direction and button
+                as Windows sees it. Connect a Controller opens Bluetooth.
+                Edit Button Layout opens RetroArch on its own menu (Settings,
+                Input, RetroPad Binds); press Exit to come back.
+  Emulators     Update, plus Reset RetroArch, Reset MAME, Reset Controller
+                Maps and Reset Save States. A reset never deletes anything:
+                the current files are moved into a dated folder under backup.
+  General       Start with Windows, menu sounds, Wi-Fi, sound, display,
+                Windows Update, restart and shut down.
+  Games         ROM folder, scan, assign folders, duplicates, box art.
+
+Not included: Polycade's marquee artwork for cabinets with a second screen,
+player accounts, the Polycade game store, and commercial (coin) options.
+
+It ships with no games, no BIOS files and no emulators. It uses the ROMs you already have.
+
+INSTALL
+  1. Run Jollycade.exe. Windows may warn that the publisher is unknown (the file is not
+     code-signed): choose "More info" then "Run anyway".
+  2. Follow the setup screens with the stick and the A button:
+       - install to C:\Jollycade (or keep it where it is)
+       - choose your ROM folder
+       - download emulators (RetroArch, cores, MAME, OpenBOR) from their official sites
+       - choose whether to fetch box art and whether Jollycade starts with Windows
+  On a Polycade, Jollycade copies the RetroArch and MAME that Polycade already installed, so it
+  works before anything is downloaded. Polycade's own software is not modified and keeps working.
+
+ROM FOLDER LAYOUT
+  One folder with a subfolder per system, for example:
+      ROMs\snes\   ROMs\nes\   ROMs\psx\   ROMs\mame\   ROMs\genesis\
+  Common names are understood ("Super Nintendo", "PS1", "Arcade", "Mega Drive", ...).
+  Anything not recognised shows up under Settings > Assign Folders.
+  If a gamelist.xml and artwork folders sit next to the ROMs (EmulationStation / Batocera
+  style), titles, descriptions, box art, logos and preview videos are picked up automatically.
+
+CONTROLS
+  Stick     move                 A   select            B   back
+  X         search               Y   favorite          Start   settings
+  LB / RB   previous / next letter                     LT / RT   page up / down
+  In a game: press Exit (the Home/guide button), or hold Start + Select for a second, to open
+  the pause menu: Return to Game, Save State (4 slots), Load State, Restart Game, Exit Game.
+  A keyboard works too: arrows, Enter, Esc, / to search, F to favorite.
+
+SYSTEMS
+  The Systems screen is sorted A to Z. Push up from the top row to switch between "A to Z" and
+  "Most Games"; the choice is remembered.
+  Each system tile shows a picture: your own file from a "systems" folder next to Jollycade.exe,
+  named after the system's folder id (snes.png, psx.jpg, mame.png ...), else the platform logo
+  Polycade keeps on the PC if it is installed, else a plain drawing of the kind of machine.
+  No console logos ship inside Jollycade.
+
+SAVES
+  Exiting through the pause menu saves automatically; the game then offers Resume and
+  Start Over. Manual save slots are per game. Arcade (MAME) games support Resume only.
+  Save State writes one of 4 slots and confirms on screen once the file exists. Load State is in
+  the same pause menu, and "Load a Save State" appears on the game's page when a slot is filled.
+  Everything is stored in the saves folder next to Jollycade.exe.
+
+DUPLICATES
+  Regional and revision copies of a game are grouped and the best one is shown
+  (USA > World > Europe > Japan, final over beta, newest revision). Nothing is ever deleted.
+  "Other Versions" on a game, or Settings > Show All Versions, reveals the rest.
+
+STEAM, XBOX AND GOG
+  Games installed through Steam, the Xbox app (including Game Pass) and GOG show up by themselves
+  as three extra systems, using the pictures those stores already keep on the PC. Jollycade starts
+  them through their own store and comes back to the front when the game closes. The pause menu
+  offers Return to Game and Exit Game for them; save states are for emulated games only.
+  Jollycade does not sign in to any store. To leave these games out, set "skipPcStores": true in
+  config.json.
+
+MENU SOUNDS AND SCREENSAVER
+  Each move in the menus plays the next note of a tune. On a cabinet with Polycade installed,
+  Jollycade plays the note list Polycade itself uses; elsewhere it plays its own. A sounds.json of
+  your own in the data folder replaces either, in the form {"sounds":[{"note":"C4","dur":200}]}.
+  After three minutes without input the screensaver starts: your own pictures or videos from a
+  "screensaver" folder next to Jollycade.exe, else Polycade's attract-mode media if it is on the PC,
+  else previews of games from your library. Any button wakes it. Both are switched in Settings.
+
+SYSTEMS THAT NEED MORE
+  Settings lists every system as Ready or Setup, with the exact core or BIOS file it needs.
+  Update Emulators fetches missing cores. BIOS files are copyrighted and are never downloaded:
+  put your own in the "system" folder of the RetroArch shown at the bottom of Settings.
+
+UNINSTALL
+  Settings > Uninstall removes the Start menu shortcut and the startup entry and restores
+  Polycade's startup entry. Then delete the Jollycade folder. Your ROMs are never touched.
+
+WHAT IT CHANGES ON THE PC
+  - its own folder (emulators, saves, cache, config.json)
+  - a Start menu shortcut named Jollycade
+  - only if you turn on Start With Windows: a startup entry for Jollycade, and Polycade's startup
+    shortcut is moved to backup\polycade-startup inside the Jollycade folder (moved back when you
+    turn it off or uninstall)
+  It sends nothing about you anywhere. Network use: the emulator and box art downloads you
+  ask for, and Polycade's public screensaver list when you open Settings > Screensavers.
+
+KNOWN LIMITS
+  - Developed and tested on one Polycade cabinet.
+  - Not every system has been play-tested. If a game will not start, data\last-run.log has
+    the emulator's own output.
+  - OpenBOR support is experimental.
+
+FILES
+  config.json          ROM folder, emulator paths, download addresses
+  data\state.json      favorites, play counts, preferences
+  data\arcade.log      short log
+  Source code (Go + HTML/CSS/JS, MIT licence): https://github.com/SamMcRoberts/Jollycade

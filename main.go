@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.8.2"
+const version = "1.9.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -66,6 +66,7 @@ type State struct {
 	NoMarq     bool   `json:"marqueeOff,omitempty"`  // the separate marquee display, when the cabinet has one
 	MarqID     int    `json:"marqueeSet,omitempty"`  // Polycade decal set shown on the marquee display while no game is up
 	MarqTitle  string `json:"marqueeSetTitle,omitempty"`
+	Fetched    bool   `json:"setsDownloaded,omitempty"` // every Polycade screensaver and marquee set has been downloaded once
 }
 
 type App struct {
@@ -178,6 +179,10 @@ func main() {
 	}()
 	go padWatcher(app.onPad)
 	migrateOldName()
+	go func() { // first run: fetch every screensaver and marquee set, quietly, once the menu is up
+		time.Sleep(8 * time.Second)
+		app.prefetchSets(false)
+	}()
 	if app.st.Setup {
 		go ensureShortcut()
 	}

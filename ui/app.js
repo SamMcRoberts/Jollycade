@@ -237,6 +237,14 @@ function move(dx, dy) {
       else if (paneItems().length) { S.setCol = 1; S.setSel = 0; }
     } else {
       const items = paneItems(), cur = items[S.setSel];
+      if (document.querySelector('#settings .set-pane').dataset.sec === 'savers') { // a grid: go to the nearest thing in that direction
+        const c = x => { const q = x.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; };
+        if (!cur) { S.setSel = 0; return applyFocus(); }
+        const [cx, cy] = c(cur); let best = -1, bs = 1e9;
+        items.forEach((x, i) => { if (x === cur) return; const [x2, y2] = c(x), a = dx ? (x2 - cx) * dx : (y2 - cy) * dy, o = Math.abs(dx ? y2 - cy : x2 - cx); if (a < 8) return; if (dx && o > cur.getBoundingClientRect().height * .6) return; const sc = a + o * (dx ? 3 : .6); if (sc < bs) { bs = sc; best = i; } });
+        if (best >= 0) S.setSel = best; else if (dx < 0) S.setCol = 0;
+        return applyFocus();
+      }
       if (dy) S.setSel = Math.max(0, Math.min(items.length - 1, (S.setSel || 0) + dy));
       else { // buttons sit in two columns: step across to the nearest one on the other side
         const inRight = cur && cur.closest('.set-col') !== document.querySelector('#settings .set-pane .set-col');
@@ -609,44 +617,59 @@ async function renderSection() {
 
   else if (id === 'savers') {
     const r = await api('savers').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
+    const mq = b.marqueeDisplay ? await api('marquees').catch(() => ({ list: [], error: 'Jollycade is not answering.' })) : null; if (tok !== secTok) return;
+    btns.classList.add('set-bar');
     add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
     add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
     add('Preview Now', '', () => startSaver(true));
     if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
-    btns = group('Choose a Screensaver');
-    const stage = el('div', 'prev-stage'), cap = el('div', 'prev-cap'); right.append(stage, cap);
-    const show = info => { clearTimeout(prevT); cap.replaceChildren(el('strong', '', info.title), el('span', '', info.text)); prevT = setTimeout(() => {
-      let m = null;
-      if (info.src) { m = el(info.kind === 'image' ? 'img' : 'video'); if (info.kind !== 'image') { m.muted = true; m.autoplay = true; m.loop = true; m.playsInline = true; } m.alt = ''; m.src = info.src; m.onerror = () => { stage.replaceChildren(el('span', 'prev-none', 'No preview for this one')); }; }
-      stage.replaceChildren(m || el('span', 'prev-none', info.none || 'No preview')); }, 320); };
-    const pick = (label, small, on, info, fn) => { const x = add(label, small, fn); if (on) { x.classList.add('on'); x.setAttribute('aria-pressed', 'true'); } x._info = info; return x; };
-    const setMode = mode => async () => { await api('saverpick', { mode }); armIdle(); again(); };
-    pick('Automatic', r.mode ? '' : SAVER_SRC[r.source] || '', !r.mode, { title: 'Automatic', text: 'Your own files if there are any, then whatever Polycade has downloaded, then game previews.', none: 'Picks for you' }, setMode(''));
-    pick('Game Previews', '', r.mode === 'games', { title: 'Game Previews', text: 'Videos and box art from your own library, shuffled.', none: 'Your games' }, setMode('games'));
-    pick('My Own Files', r.own ? r.own + (r.own === 1 ? ' file' : ' files') : 'none yet', r.mode === 'folder', { title: 'My Own Files', text: `Any videos or pictures you put in ${r.folder}.`, none: 'Your files' }, async () => {
-      if (r.own) return setMode('folder')();
-      if (await ask('No Files Yet', `Put videos or pictures in ${r.folder}, then choose this again.`, [['OK', 0], ['Open Folder', 1]])) open('screensaver')();
-    });
-    if (r.polycadeNow) pick('Polycade\'s Current One', '', r.mode === 'current', { title: 'Polycade\'s Current One', text: 'Whatever the Polycade app last downloaded to this cabinet.', none: 'From Polycade' }, setMode('current'));
-    for (const it of r.list) {
-      const on = r.mode === 'polycade' && r.id === it.id, many = it.count > 1 ? it.count + ' clips' : it.kind;
-      pick(it.title, it.have ? 'downloaded' : many, on, { title: it.title, text: (it.count > 1 ? it.count + ' clips' : it.kind === 'image' ? 'Picture' : 'Video') + ' from Polycade\'s gallery' + (it.have ? ', already on this cabinet.' : '. Downloads when you choose it.'), src: it.preview, kind: it.kind }, async () => {
-        const res = await api('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…');
-      });
-    }
+    const missing = r.list.filter(x => !x.have).length + (mq ? mq.list.filter(x => !x.have).length : 0);
+    if (r.busy || missing) add('Download All', r.busy ? 'working' : missing + ' to go', async () => { if (!r.busy) { await api('prefetch'); toast('Downloading every screensaver…'); } });
+    const stat = el('p', 'note', r.busy ? r.busyMsg : ''); stat.id = 'preStat'; stat.hidden = !r.busy; stat.setAttribute('aria-live', 'polite'); left.append(stat);
     if (r.attract) note(left, 'Attract Mode is on, so it plays in place of the screensaver chosen here. Turn it off to use this one.');
-    if (r.error) note(left, r.error + ' The choices above still work.');
-    if (b.marqueeDisplay) { // decal sets for the marquee display: only on cabinets that have one
-      const mq = await api('marquees').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
-      btns = group('Marquee Artwork');
-      const setMq = id => async () => { const res = await api('marqpick', { id }); if (!res.ok) toast(res.error, true); else if (!id) again(); };
-      pick('Jollycade Sign', '', !mq.id, { title: 'Jollycade Sign', text: 'The marquee display shows the Jollycade name while no game is up.', none: 'A lit sign' }, setMq(0));
-      for (const it of mq.list) pick(it.title, it.have ? 'downloaded' : it.count > 1 ? it.count + ' pieces' : it.kind, mq.id === it.id, { title: it.title, text: 'Marquee artwork from Polycade, shown on the marquee display while no game is up.' + (it.have ? ' Already on this cabinet.' : ' Downloads when you choose it.'), src: it.preview, kind: it.kind }, async () => { const res = await api('marqpick', { id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); });
+    // a grid of tiles, the one in use first
+    const grid = (title, tiles) => {
+      left.append(el('h2', '', title)); const g = el('div', 'sgrid'); left.append(g);
+      tiles.sort((x, y) => (y.on ? 1 : 0) - (x.on ? 1 : 0));
+      for (const t of tiles) {
+        const x = el('button', 'stile' + (t.on ? ' on' : '')); if (t.on) x.setAttribute('aria-pressed', 'true');
+        const th = el('div', 'sthumb');
+        if (t.src) {
+          const m = el(t.kind === 'image' ? 'img' : 'video'); m.alt = '';
+          if (t.kind !== 'image') { m.muted = true; m.loop = true; m.playsInline = true; m.preload = 'metadata'; }
+          m.onerror = () => th.replaceChildren(el('span', 'slabel', t.title));
+          m.src = t.src + (t.kind !== 'image' ? '#t=1' : ''); th.append(m);
+        } else th.append(el('span', 'slabel', t.label || t.title));
+        if (t.on) th.append(el('span', 'sbadge', 'In Use'));
+        const cap = el('div', 'scap'); cap.append(el('span', 't', t.title)); if (t.small) cap.append(el('span', 's', t.small));
+        x.append(th, cap); x.onclick = t.fn; g.append(x);
+      }
+    };
+    const follow = fn => async () => { S.followPick = true; await fn(); };
+    const setMode = mode => follow(async () => { await api('saverpick', { mode }); armIdle(); again(); });
+    const tiles = [
+      { title: 'Automatic', label: 'Auto', small: r.mode ? '' : SAVER_SRC[r.source] || '', on: !r.mode, fn: setMode('') },
+      { title: 'Game Previews', label: 'Your Games', on: r.mode === 'games', fn: setMode('games') },
+      { title: 'My Own Files', label: 'Your Files', small: r.own ? r.own + (r.own === 1 ? ' file' : ' files') : 'none yet', on: r.mode === 'folder', fn: async () => {
+        if (r.own) return setMode('folder')();
+        if (await ask('No Files Yet', `Put videos or pictures in ${r.folder}, then choose this again.`, [['OK', 0], ['Open Folder', 1]])) open('screensaver')();
+      } },
+    ];
+    if (r.polycadeNow) tiles.push({ title: 'Polycade\'s Current One', label: 'From Polycade', on: r.mode === 'current', fn: setMode('current') });
+    for (const it of r.list) tiles.push({ title: it.title, small: it.have ? (it.count > 1 ? it.count + ' clips' : '') : 'not downloaded', src: it.preview, kind: it.kind, on: r.mode === 'polycade' && r.id === it.id,
+      fn: follow(async () => { const res = await api('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
+    grid('Screensavers', tiles);
+    if (r.error) note(left, r.error + ' The other choices still work.');
+    else if (!r.list.length) note(left, 'Polycade\'s gallery came back empty.');
+    if (mq) { // decal sets for the marquee display: only on cabinets that have one
+      const mt = [{ title: 'Jollycade Sign', label: 'Jollycade', on: !mq.id, fn: follow(async () => { const res = await api('marqpick', { id: 0 }); if (!res.ok) toast(res.error, true); else again(); }) }];
+      for (const it of mq.list) mt.push({ title: it.title, small: it.have ? (it.count > 1 ? it.count + ' pieces' : '') : 'not downloaded', src: it.preview, kind: it.kind, on: mq.id === it.id,
+        fn: follow(async () => { const res = await api('marqpick', { id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
+      grid('Marquee Artwork', mt);
       if (mq.error) note(left, mq.error);
     }
-    else if (!r.list.length) note(left, 'Polycade\'s gallery came back empty.');
-    S.onSetFocus = x => { if (x && x._info) show(x._info); };
-    show({ title: r.mode === 'polycade' ? r.title : 'Screensavers', text: r.list.length ? `${r.list.length} from Polycade's gallery, plus your own.` : '', none: 'Move down the list to preview' });
+    // the tile in focus plays; the rest sit on a still frame
+    S.onSetFocus = x => { for (const v of pane.querySelectorAll('.stile video')) { if (x && x.contains(v)) v.play().catch(() => {}); else if (!v.paused) v.pause(); } };
   }
 
   else if (id === 'games') {
@@ -702,7 +725,9 @@ async function renderSection() {
   }
 
   if (tok !== secTok) return;
-  S.secShown = S.setSec; pane.dataset.sec = id; pane.replaceChildren(left, right); pane.scrollTop = 0; applyFocus(); hints();
+  S.secShown = S.setSec; pane.dataset.sec = id; pane.replaceChildren(...(id === 'savers' ? [left] : [left, right]));
+  if (S.followPick) { S.followPick = false; const i = paneItems().findIndex(x => x.classList.contains('on')); if (i >= 0 && S.setCol) S.setSel = i; } // the tile just chosen moved to the front: stay on it
+  pane.scrollTop = 0; applyFocus(); hints();
 }
 
 /* the control panel, lit up as it is pressed */
@@ -921,6 +946,10 @@ function listen() {
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }
+    else if (type === 'prefetch') {
+      const st = document.getElementById('preStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
+      if (data.done) { if (data.got || data.failed) toast(data.failed ? `${data.got} screensavers downloaded, ${data.failed} failed. Download All tries again.` : `${data.got} screensavers and marquees downloaded`, !!data.failed); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); }
+    }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
     else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, 'Now playing. Press Exit for the pause menu.', true); } }
   };

@@ -69,12 +69,17 @@ func TestScreensaverGallery(t *testing.T) {
 	if _, src := a.saverFiles(); src != "games" {
 		t.Fatal("games mode must ignore own files")
 	}
+	// first run: everything missing comes down, both kinds, and it is remembered
+	a.prefetchSets(false)
+	if !a.st.Fetched || len(mediaIn(a.saverDir(26))) != 1 || len(mediaIn(a.marqDir(26))) != 1 || len(mediaIn(a.marqDir(68))) != 2 {
+		t.Fatalf("prefetch: fetched=%v", a.st.Fetched)
+	}
 	// marquee decal sets: same server, their own folder, shown only while no game is up
 	mq, err := a.marquees()
 	if err != nil || len(mq) != 2 {
 		t.Fatalf("marquees: %v %d", err, len(mq))
 	}
-	if err := a.fetchSet(mq[0], a.marqDir(mq[0].ID)); err != nil {
+	if err := a.fetchSet(mq[0], a.marqDir(mq[0].ID), "saverpick"); err != nil {
 		t.Fatal(err)
 	}
 	if len(mediaIn(a.marqDir(68))) != 2 || len(mediaIn(a.saverDir(68))) != 2 {

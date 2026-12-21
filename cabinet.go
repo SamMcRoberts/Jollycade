@@ -134,9 +134,14 @@ func mediaIn(dir string) (files []saverFile) {
 
 // fetchSaver downloads one Polycade screensaver into the Jollycade folder. It
 // writes into a side folder first so a half-finished download is never used.
-func (a *App) fetchSaver(pl playlist) error { return a.fetchSet(pl, a.saverDir(pl.ID)) }
+func (a *App) fetchSaver(pl playlist) error { return a.fetchSet(pl, a.saverDir(pl.ID), "saverpick") }
 
-func (a *App) fetchSet(pl playlist, dst string) error {
+var fetchMu sync.Mutex // one download at a time: a pick and the first-run download never write the same folder
+
+// fetchSet downloads one set. Progress goes out as events named by `event`.
+func (a *App) fetchSet(pl playlist, dst, event string) error {
+	fetchMu.Lock()
+	defer fetchMu.Unlock()
 	if len(mediaIn(dst)) >= len(pl.Items) {
 		return nil
 	}
@@ -162,7 +167,7 @@ func (a *App) fetchSet(pl playlist, dst string) error {
 			if total > 0 {
 				msg += fmt.Sprintf(", %d%%", done*100/total)
 			}
-			a.emit("saverpick", map[string]any{"msg": msg})
+			a.emit(event, map[string]any{"msg": msg})
 		})
 		if err != nil {
 			return err
@@ -225,6 +230,93 @@ func fetchMedia(url, dst string, progress func(done, total int64)) error {
 		return errors.New("what came back is not a picture or a video")
 	}
 	return nil
+}
+
+// ---------- first run: bring every screensaver and marquee set onto this machine ----------
+
+var (
+	preMu   sync.Mutex
+	preBusy bool
+	preMsg  string
+)
+
+func preStatus() (bool, string) { preMu.Lock(); defer preMu.Unlock(); return preBusy, preMsg }
+
+// prefetchSets downloads whatever is missing from Polycade's screensaver gallery and
+// marquee sets. It runs once, on the first run, and again only when asked to (force)
+// or when the first attempt did not finish, for example with no internet.
+func (a *App) prefetchSets(force bool) {
+	a.stMu.Lock()
+	done := a.st.Fetched
+	a.stMu.Unlock()
+	if done && !force {
+		return
+	}
+	preMu.Lock()
+	if preBusy {
+		preMu.Unlock()
+		return
+	}
+	preBusy, preMsg = true, "Checking Polycade's gallery"
+	preMu.Unlock()
+	say := func(m string) {
+		preMu.Lock()
+		preMsg = m
+		preMu.Unlock()
+		a.emit("prefetch", map[string]any{"msg": m})
+	}
+	type job struct {
+		format string
+		id     int
+		title  string
+		dst    string
+	}
+	var jobs []job
+	sav, err1 := a.catalog()
+	mq, err2 := a.marquees()
+	for _, p := range sav {
+		if len(mediaIn(a.saverDir(p.ID))) < len(p.Items) {
+			jobs = append(jobs, job{"Standard", p.ID, p.Title, a.saverDir(p.ID)})
+		}
+	}
+	for _, p := range mq {
+		if len(mediaIn(a.marqDir(p.ID))) < len(p.Items) {
+			jobs = append(jobs, job{"Marquee", p.ID, p.Title, a.marqDir(p.ID)})
+		}
+	}
+	failed := 0
+	for i, j := range jobs {
+		say(fmt.Sprintf("Downloading %d of %d: %s", i+1, len(jobs), j.title))
+		// the list is asked for again as it ages, because its download links expire within the hour
+		cat, err := a.catalogOf(j.format)
+		var pl *playlist
+		for k := range cat {
+			if cat[k].ID == j.id {
+				pl = &cat[k]
+			}
+		}
+		if err == nil && pl != nil {
+			err = a.fetchSet(*pl, j.dst, "prefetchfile")
+		} else if err == nil {
+			err = errors.New("no longer in the list")
+		}
+		if err != nil {
+			failed++
+			logf("prefetch %q: %v", j.title, err)
+		}
+	}
+	ok := err1 == nil && err2 == nil && failed == 0
+	if ok {
+		a.stMu.Lock()
+		a.st.Fetched = true
+		a.saveState()
+		a.stMu.Unlock()
+	}
+	logf("prefetch: %d sets wanted, %d failed, list errors: %v %v", len(jobs), failed, err1, err2)
+	preMu.Lock()
+	preBusy, preMsg = false, ""
+	preMu.Unlock()
+	a.emit("prefetch", map[string]any{"done": true, "ok": ok, "got": len(jobs) - failed, "failed": failed})
 }
 
 // ---------- the control panel readout ----------
@@ -526,6 +618,7 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		if err != nil {
 			res["error"] = "Could not reach Polycade's screensaver list: " + err.Error()
 		}
+		res["busy"], res["busyMsg"] = preStatus()
 		list := []any{}
 		for i, p := range cat {
 			list = append(list, map[string]any{"id": p.ID, "title": p.Title, "count": len(p.Items), "kind": p.Items[0].Kind,
@@ -668,7 +761,7 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 				continue
 			}
 			go func(p playlist) {
-				if err := a.fetchSet(p, a.marqDir(p.ID)); err != nil {
+				if err := a.fetchSet(p, a.marqDir(p.ID), "saverpick"); err != nil {
 					logf("marquee %q: %v", p.Title, err)
 					a.emit("saverpick", map[string]any{"done": true, "error": "Could not download " + p.Title + ": " + err.Error()})
 					return
@@ -681,6 +774,10 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 			return
 		}
 		reply(w, "", errors.New("that marquee is no longer in Polycade's list"))
+	})
+	h("/api/prefetch", func(w http.ResponseWriter, r *http.Request) {
+		go a.prefetchSets(true)
+		reply(w, "", nil)
 	})
 	h("/api/pads", func(w http.ResponseWriter, r *http.Request) {
 		padMu.Lock()

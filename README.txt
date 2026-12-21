@@ -1,8 +1,23 @@
-JOLLYCADE 1.8.2
+JOLLYCADE 1.9.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 1.9.0
+------------
+Screensavers is now a grid of tiles, each showing its screensaver, with the
+one in use first. The tile in focus plays. Marquee artwork gets the same
+grid on cabinets with a marquee display.
+
+On its first run Jollycade downloads every screensaver and marquee set from
+Polycade's server in the background, so they are all on the machine and
+switching is instant. It does this once. If it could not finish (no
+internet), it tries again at the next start, and Settings > Screensavers >
+Download All runs it by hand. They are stored in the screensaver folder
+inside the Jollycade folder and can take a good deal of disk space.
+
+New icon.
 
 NEW IN 1.7: ATTRACT MODE AND THE MARQUEE DISPLAY
 ------------------------------------------------

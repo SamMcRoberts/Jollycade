@@ -1,4 +1,4 @@
-JOLLYCADE 1.7.1
+JOLLYCADE 1.8.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
@@ -19,6 +19,12 @@ shows the marquee art of the game that is up: the one attract mode is on,
 the one whose page is open, the one being played. A game with no marquee art
 gets its name as a lit sign. Settings > Screensavers > Marquee Display turns
 it off and on; the button is only there when a second display is found.
+Marquee artwork (new in 1.8.0): Settings > Screensavers > Marquee Artwork
+lists Polycade's marquee decal sets. Choosing one downloads it from
+Polycade's server into screensaver\marquee inside the Jollycade folder, and
+the marquee display shows it whenever no game is up. Jollycade Sign goes
+back to the plain name. The list only appears when a second display is found.
+
 Nothing of the marquee is drawn on the main screen. A cabinet with one
 screen gets attract mode without it. To stop Jollycade ever using a second
 display, add "noMarqueeDisplay": true to config.json.

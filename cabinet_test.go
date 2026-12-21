@@ -33,7 +33,7 @@ func fakePolycade(t *testing.T) *httptest.Server {
 func TestScreensaverGallery(t *testing.T) {
 	srv := fakePolycade(t)
 	defer srv.Close()
-	catList = nil
+	catList = map[string][]playlist{}
 	a := &App{dir: t.TempDir(), subs: map[chan string]bool{}}
 	a.cfg.PolycadeAPI = srv.URL + "/api/v2"
 	os.MkdirAll(a.p("data"), 0o755)
@@ -69,6 +69,33 @@ func TestScreensaverGallery(t *testing.T) {
 	if _, src := a.saverFiles(); src != "games" {
 		t.Fatal("games mode must ignore own files")
 	}
+	// marquee decal sets: same server, their own folder, shown only while no game is up
+	mq, err := a.marquees()
+	if err != nil || len(mq) != 2 {
+		t.Fatalf("marquees: %v %d", err, len(mq))
+	}
+	if err := a.fetchSet(mq[0], a.marqDir(mq[0].ID)); err != nil {
+		t.Fatal(err)
+	}
+	if len(mediaIn(a.marqDir(68))) != 2 || len(mediaIn(a.saverDir(68))) != 2 {
+		t.Fatal("marquee sets and screensavers must not share a folder")
+	}
+	a.byID = map[string]*Game{"g": {ID: "g", Title: "G", Marquee: "m.png"}}
+	if st := a.marqueeState(""); len(st["set"].([]any)) != 0 {
+		t.Fatal("no decal set chosen yet")
+	}
+	a.st.MarqID = 68
+	if st := a.marqueeState(""); len(st["set"].([]any)) != 2 || st["id"] != "" {
+		t.Fatalf("idle marquee should carry the decal set: %v", st)
+	}
+	if st := a.marqueeState("g"); st["id"] != "g" || st["art"] != true {
+		t.Fatalf("a game on screen wins over the decal set: %v", st)
+	}
+	a.st.NoMarq = true
+	if st := a.marqueeState("g"); st["id"] != "" || st["off"] != true {
+		t.Fatalf("marquee turned off: %v", st)
+	}
+	a.st.NoMarq = false
 	a.st.SaverMode, a.st.Attract = "folder", true
 	if f, src := a.saverFiles(); len(f) != 0 || src != "attract" {
 		t.Fatal("attract mode, when on, plays in place of the chosen screensaver")

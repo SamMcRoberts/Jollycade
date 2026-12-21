@@ -636,6 +636,14 @@ async function renderSection() {
     }
     if (r.attract) note(left, 'Attract Mode is on, so it plays in place of the screensaver chosen here. Turn it off to use this one.');
     if (r.error) note(left, r.error + ' The choices above still work.');
+    if (b.marqueeDisplay) { // decal sets for the marquee display: only on cabinets that have one
+      const mq = await api('marquees').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
+      btns = group('Marquee Artwork');
+      const setMq = id => async () => { const res = await api('marqpick', { id }); if (!res.ok) toast(res.error, true); else if (!id) again(); };
+      pick('Jollycade Sign', '', !mq.id, { title: 'Jollycade Sign', text: 'The marquee display shows the Jollycade name while no game is up.', none: 'A lit sign' }, setMq(0));
+      for (const it of mq.list) pick(it.title, it.have ? 'downloaded' : it.count > 1 ? it.count + ' pieces' : it.kind, mq.id === it.id, { title: it.title, text: 'Marquee artwork from Polycade, shown on the marquee display while no game is up.' + (it.have ? ' Already on this cabinet.' : ' Downloads when you choose it.'), src: it.preview, kind: it.kind }, async () => { const res = await api('marqpick', { id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); });
+      if (mq.error) note(left, mq.error);
+    }
     else if (!r.list.length) note(left, 'Polycade\'s gallery came back empty.');
     S.onSetFocus = x => { if (x && x._info) show(x._info); };
     show({ title: r.mode === 'polycade' ? r.title : 'Screensavers', text: r.list.length ? `${r.list.length} from Polycade's gallery, plus your own.` : '', none: 'Move down the list to preview' });

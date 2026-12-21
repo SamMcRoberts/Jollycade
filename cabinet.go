@@ -33,8 +33,8 @@ type playlist struct {
 
 var (
 	catMu   sync.Mutex
-	catList []playlist
-	catAt   time.Time
+	catList = map[string][]playlist{}
+	catAt   = map[string]time.Time{}
 )
 
 func (a *App) polycadeAPI() string {
@@ -46,13 +46,18 @@ func (a *App) polycadeAPI() string {
 
 // catalog asks Polycade's server for the screensaver list. The links in it
 // stop working after an hour, so the list is kept for 20 minutes at most.
-func (a *App) catalog() ([]playlist, error) {
+func (a *App) catalog() ([]playlist, error) { return a.catalogOf("Standard") }
+
+// marquees is the same list for marquee displays: Polycade's decal sets.
+func (a *App) marquees() ([]playlist, error) { return a.catalogOf("Marquee") }
+
+func (a *App) catalogOf(format string) ([]playlist, error) {
 	catMu.Lock()
 	defer catMu.Unlock()
-	if catList != nil && time.Since(catAt) < 20*time.Minute {
-		return catList, nil
+	if catList[format] != nil && time.Since(catAt[format]) < 20*time.Minute {
+		return catList[format], nil
 	}
-	req, _ := http.NewRequest("GET", a.polycadeAPI()+"/playlist?format=Standard", nil)
+	req, _ := http.NewRequest("GET", a.polycadeAPI()+"/playlist?format="+format, nil)
 	req.Header.Set("User-Agent", "Jollycade/"+version)
 	cl := &http.Client{Timeout: 20 * time.Second}
 	resp, err := cl.Do(req)
@@ -105,11 +110,12 @@ func (a *App) catalog() ([]playlist, error) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Title) < strings.ToLower(out[j].Title) })
-	catList, catAt = out, time.Now()
+	catList[format], catAt[format] = out, time.Now()
 	return out, nil
 }
 
 func (a *App) saverDir(id int) string { return a.p("screensaver", "polycade", strconv.Itoa(id)) }
+func (a *App) marqDir(id int) string  { return a.p("screensaver", "marquee", strconv.Itoa(id)) }
 
 func mediaIn(dir string) (files []saverFile) {
 	es, _ := os.ReadDir(dir)
@@ -128,8 +134,9 @@ func mediaIn(dir string) (files []saverFile) {
 
 // fetchSaver downloads one Polycade screensaver into the Jollycade folder. It
 // writes into a side folder first so a half-finished download is never used.
-func (a *App) fetchSaver(pl playlist) error {
-	dst := a.saverDir(pl.ID)
+func (a *App) fetchSaver(pl playlist) error { return a.fetchSet(pl, a.saverDir(pl.ID)) }
+
+func (a *App) fetchSet(pl playlist, dst string) error {
 	if len(mediaIn(dst)) >= len(pl.Items) {
 		return nil
 	}
@@ -468,7 +475,17 @@ func (a *App) marqueeState(id string) map[string]any {
 	a.stMu.Lock()
 	off := a.st.NoMarq
 	a.stMu.Unlock()
-	m := map[string]any{"id": "", "title": "", "art": false, "off": off}
+	a.stMu.Lock()
+	set := a.st.MarqID
+	a.stMu.Unlock()
+	m := map[string]any{"id": "", "title": "", "art": false, "off": off, "set": []any{}}
+	if set != 0 { // the decal set shown while no game is up
+		items := []any{}
+		for i, f := range mediaIn(a.marqDir(set)) {
+			items = append(items, map[string]any{"src": "marqset?i=" + strconv.Itoa(i), "kind": f.kind})
+		}
+		m["set"], m["setId"] = items, set
+	}
 	a.mu.RLock()
 	g := a.byID[id]
 	a.mu.RUnlock()
@@ -581,6 +598,89 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		id := a.marq
 		a.seMu.Unlock()
 		writeJSON(w, a.marqueeState(id))
+	})
+	h("/api/marquees", func(w http.ResponseWriter, r *http.Request) {
+		a.stMu.Lock()
+		id, title := a.st.MarqID, a.st.MarqTitle
+		a.stMu.Unlock()
+		res := map[string]any{"id": id, "title": title, "list": []any{}}
+		cat, err := a.marquees()
+		if err != nil {
+			res["error"] = "Could not reach Polycade's marquee list: " + err.Error()
+		}
+		list := []any{}
+		for i, p := range cat {
+			list = append(list, map[string]any{"id": p.ID, "title": p.Title, "count": len(p.Items), "kind": p.Items[0].Kind,
+				"preview": "marqprev?i=" + strconv.Itoa(i), "have": len(mediaIn(a.marqDir(p.ID))) >= len(p.Items)})
+		}
+		res["list"] = list
+		writeJSON(w, res)
+	})
+	h("/marqprev", func(w http.ResponseWriter, r *http.Request) {
+		cat, err := a.marquees()
+		i, _ := strconv.Atoi(r.URL.Query().Get("i"))
+		if err != nil || i < 0 || i >= len(cat) {
+			http.NotFound(w, r)
+			return
+		}
+		if fs := mediaIn(a.marqDir(cat[i].ID)); len(fs) > 0 {
+			http.ServeFile(w, r, fs[0].path)
+			return
+		}
+		http.Redirect(w, r, cat[i].Items[0].URL, http.StatusFound)
+	})
+	h("/marqset", func(w http.ResponseWriter, r *http.Request) {
+		a.stMu.Lock()
+		id := a.st.MarqID
+		a.stMu.Unlock()
+		fs := mediaIn(a.marqDir(id))
+		i, _ := strconv.Atoi(r.URL.Query().Get("i"))
+		if id == 0 || i < 0 || i >= len(fs) {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, fs[i].path)
+	})
+	h("/api/marqpick", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.URL.Query().Get("id"))
+		set := func(id int, title string) {
+			a.stMu.Lock()
+			a.st.MarqID, a.st.MarqTitle = id, title
+			a.saveState()
+			a.stMu.Unlock()
+			a.seMu.Lock()
+			cur := a.marq
+			a.seMu.Unlock()
+			a.showMarquee(cur)
+		}
+		if id == 0 { // back to the plain sign
+			set(0, "")
+			reply(w, "", nil)
+			return
+		}
+		cat, err := a.marquees()
+		if err != nil {
+			reply(w, "", err)
+			return
+		}
+		for _, p := range cat {
+			if p.ID != id {
+				continue
+			}
+			go func(p playlist) {
+				if err := a.fetchSet(p, a.marqDir(p.ID)); err != nil {
+					logf("marquee %q: %v", p.Title, err)
+					a.emit("saverpick", map[string]any{"done": true, "error": "Could not download " + p.Title + ": " + err.Error()})
+					return
+				}
+				set(p.ID, p.Title)
+				logf("marquee set to %q (%d files)", p.Title, len(p.Items))
+				a.emit("saverpick", map[string]any{"done": true, "msg": "Marquee set to " + p.Title, "id": p.ID})
+			}(p)
+			reply(w, "", nil)
+			return
+		}
+		reply(w, "", errors.New("that marquee is no longer in Polycade's list"))
 	})
 	h("/api/pads", func(w http.ResponseWriter, r *http.Request) {
 		padMu.Lock()

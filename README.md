@@ -11,7 +11,7 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Hides duplicate ROMs (regional copies, revisions, betas) without deleting anything
 - Menus, search, favorites, recents and settings all work from the stick and buttons
 - Attract mode: an idle cabinet scrolls through random games with their videos and artwork
-- Marquee display support: on cabinets with a second screen, it shows the marquee of the game that is up
+- Marquee display support: on cabinets with a second screen, it shows the marquee of the game that is up, and Polycade's marquee decal sets the rest of the time
 - Polycade's screensaver gallery with live preview, your own screensaver files, or game previews
 - Menu tones, system pictures, control panel tester, button layout editing, emulator resets
 - One exe, no installer, no account, no telemetry

@@ -10,7 +10,10 @@
 html,body{height:100%;margin:0;background:#000;overflow:hidden;cursor:none}
 body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);font-family:Quicksand,system-ui,sans-serif}
 .sign{min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:4vh 3vw;animation:flip .55s cubic-bezier(.2,.8,.2,1) both}
-.sign img{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
+.sign img,.sign video{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
+.sign.full{padding:0;animation:fade .8s ease-out both}
+.sign.full img,.sign.full video{object-fit:cover}
+@keyframes fade{from{opacity:0}}
 .name{font-weight:700;line-height:1.05;text-align:center;color:#fff;font-size:min(46vh,calc(150vw/var(--len)));letter-spacing:.02em;text-shadow:0 0 .12em #fff,0 0 .4em #3d7bff,0 0 .9em #3d7bff;overflow-wrap:anywhere}
 @keyframes flip{from{opacity:0;transform:perspective(60rem) rotateX(-75deg)}}
 @media (prefers-reduced-motion:reduce){.sign{animation:none}}
@@ -22,13 +25,26 @@ body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);font-family:Quicksan
 let shown = null;
 function sign(text) { const n = document.createElement('span'); n.className = 'name'; n.textContent = text; n.style.setProperty('--len', Math.max(8, text.length)); return n; }
 function show(m) {
-  const key = m.off ? 'off' : m.id + '|' + m.title; if (key === shown) return; shown = key;
+  const set = !m.id && m.set && m.set.length ? m.set : null;
+  const key = m.off ? 'off' : set ? 'set' + m.setId + ':' + set.length : m.id + '|' + m.title; if (key === shown) return; shown = key; clearTimeout(setT);
   const box = document.createElement('div'); box.className = 'sign';
   if (m.off) { document.body.replaceChildren(); return; }
+  if (set) return decals(set, 0, key);
   if (!m.id) box.append(sign('Jollycade'));
   else if (m.art) { const i = new Image(); i.alt = m.title; i.onerror = () => box.replaceChildren(sign(m.title)); i.src = 'img?id=' + encodeURIComponent(m.id) + '&k=marquee'; box.append(i); }
   else box.append(sign(m.title));
   document.body.replaceChildren(box);
+}
+// a Polycade decal set: pictures hold for a while, videos play through, a single item just stays
+let setT = 0;
+function decals(set, i, key) {
+  if (shown !== key) return;
+  const it = set[i % set.length], one = set.length === 1, next = () => decals(set, i + 1, key);
+  const box = document.createElement('div'); box.className = 'sign full'; let m;
+  if (it.kind === 'video') { m = document.createElement('video'); m.muted = true; m.autoplay = true; m.playsInline = true; m.loop = one; if (!one) m.onended = next; }
+  else { m = new Image(); m.alt = ''; if (!one) setT = setTimeout(next, 20000); }
+  m.onerror = () => { clearTimeout(setT); if (one) box.replaceChildren(sign('Jollycade')); else setT = setTimeout(next, 1000); };
+  m.src = it.src; box.append(m); document.body.replaceChildren(box);
 }
 const load = () => fetch('api/marquee').then(r => r.json()).then(show).catch(() => {});
 function listen() {

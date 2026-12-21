@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.7.1"
+const version = "1.8.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -64,6 +64,8 @@ type State struct {
 	SaverTitle string `json:"saverTitle,omitempty"`
 	Attract    bool   `json:"attractMode,omitempty"` // when on, attract mode plays in place of the chosen screensaver
 	NoMarq     bool   `json:"marqueeOff,omitempty"`  // the separate marquee display, when the cabinet has one
+	MarqID     int    `json:"marqueeSet,omitempty"`  // Polycade decal set shown on the marquee display while no game is up
+	MarqTitle  string `json:"marqueeSetTitle,omitempty"`
 }
 
 type App struct {

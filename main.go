@@ -79,6 +79,7 @@ type State struct {
 	CheevosHard  bool            `json:"achievementsHardcore,omitempty"`
 	CRT          string          `json:"crtLook,omitempty"`      // "", "light" or "heavy"
 	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
+	TileFill     bool            `json:"tileFill,omitempty"`     // game tiles: the picture fills the tile, trimmed to fit
 }
 
 type App struct {
@@ -424,6 +425,9 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		if v := r.URL.Query().Get("art"); v != "" {
 			a.st.Art = v == "1"
 		}
+		if v := r.URL.Query().Get("tileFill"); v != "" {
+			a.st.TileFill = v == "1"
+		}
 		if v := r.URL.Query().Get("sysSort"); v == "name" || v == "games" {
 			a.st.SysSort = v
 		}
@@ -535,7 +539,7 @@ func (a *App) boot() map[string]any {
 	}
 	a.stMu.Lock()
 	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutes(), "sysSort": a.st.SysSort,
-		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed}
+		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill}
 	var all [][2]string
 	for _, s := range systems {
 		if s.Emu != "pc" {

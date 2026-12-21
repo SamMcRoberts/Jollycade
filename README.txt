@@ -153,6 +153,12 @@ SAVES
   the same pause menu, and "Load a Save State" appears on the game's page when a slot is filled.
   Everything is stored in the saves folder next to Jollycade.exe.
 
+TILE PICTURES
+  Settings > Games > Tile Pictures chooses how game tiles show their art. "Whole picture" fits all
+  of it inside the tile. "Fill the tile" uses wide tiles covered edge to edge, with the title on
+  the picture, which suits wide art such as Polycade's and Steam's. Upright box art is still shown
+  whole.
+
 DUPLICATES
   Regional and revision copies of a game are grouped and the best one is shown
   (USA > World > Europe > Japan, final over beta, newest revision). Nothing is ever deleted.

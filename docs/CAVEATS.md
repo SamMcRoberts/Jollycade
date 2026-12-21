@@ -17,6 +17,7 @@ Everything was developed against a single Polycade cabinet running Polycade soft
 These pass automated tests or a headless browser run, and have **not** been confirmed on real hardware:
 
 - The Polycade screensaver gallery download (tested against a stand-in server with the same response shape)
+- Attract mode (1.7.0). Run only in a headless browser against a 13-game test library, never on a cabinet or against a large real library
 - The 1.6.0 Settings sections: control tester, Windows shortcuts, RetroArch menu launch, restart and shut down, all four resets
 - Launching a Steam game from Jollycade. Xbox app and GOG support has only seen fake fixtures
 - Box art download (requests were made, a successful download was never observed)
@@ -35,7 +36,7 @@ Jollycade never writes to Polycade's folders. The one thing it changes about Pol
 - Games, BIOS files, emulators
 - Console or brand logos
 - Polycade player accounts, the game store, commercial (coin) options, show/hide for single games
-- Marquee artwork for cabinets with a second screen
+- Anything on a second (marquee) screen. Attract mode's marquee is drawn on the main screen
 
 ## Known rough edges
 

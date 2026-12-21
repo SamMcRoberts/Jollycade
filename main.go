@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.6.0"
+const version = "1.7.0"
 
 type Config struct {
 	RomRoots     []string          `json:"romRoots"`
@@ -61,6 +61,7 @@ type State struct {
 	SaverMode  string `json:"saverMode,omitempty"`
 	SaverID    int    `json:"saverId,omitempty"`
 	SaverTitle string `json:"saverTitle,omitempty"`
+	Attract    bool   `json:"attractMode,omitempty"` // when on, attract mode plays in place of the chosen screensaver
 }
 
 type App struct {
@@ -379,6 +380,9 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		}
 		if v := r.URL.Query().Get("sounds"); v != "" {
 			a.st.Mute = v != "1"
+		}
+		if v := r.URL.Query().Get("attract"); v != "" {
+			a.st.Attract = v == "1"
 		}
 		if v := r.URL.Query().Get("saver"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 120 {

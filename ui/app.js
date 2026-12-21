@@ -609,6 +609,7 @@ async function renderSection() {
   else if (id === 'savers') {
     const r = await api('savers').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
     add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
+    add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
     add('Preview Now', '', () => startSaver(true));
     btns = group('Choose a Screensaver');
     const stage = el('div', 'prev-stage'), cap = el('div', 'prev-cap'); right.append(stage, cap);
@@ -631,6 +632,7 @@ async function renderSection() {
         const res = await api('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…');
       });
     }
+    if (r.attract) note(left, 'Attract Mode is on, so it plays in place of the screensaver chosen here. Turn it off to use this one.');
     if (r.error) note(left, r.error + ' The choices above still work.');
     else if (!r.list.length) note(left, 'Polycade\'s gallery came back empty.');
     S.onSetFocus = x => { if (x && x._info) show(x._info); };
@@ -765,12 +767,14 @@ async function startSaver() {
   const r = await api('saver').catch(() => null);
   if (!r || !r.items.length || saver || S.session) { armIdle(); return; }
   const node = el('div', 'saver'); node.setAttribute('aria-hidden', 'true'); document.body.append(node);
-  saver = { node, items: r.items, i: -1, t: 0, own: r.source !== 'games', at: Date.now() };
+  saver = { node, items: r.items, i: -1, t: 0, own: r.source !== 'games', attract: r.source === 'attract', at: Date.now() };
+  if (saver.attract) buildAttract(saver);
   api('log', { m: `screensaver started (${r.source}, ${r.items.length} ${r.items.length === 1 ? 'item' : 'items'})` }).catch(() => {});
   nextSaver();
 }
 function nextSaver() {
   const s = saver; if (!s) return; clearTimeout(s.t);
+  if (s.attract) return stepAttract(s);
   s.i = (s.i + 1) % s.items.length; const it = s.items[s.i], one = s.items.length === 1;
   const frame = el('div', 'saver-frame' + (s.own ? '' : ' game'));
   let m;
@@ -783,6 +787,39 @@ function nextSaver() {
   frame.append(m);
   if (it.title) { const cap = el('div', 'saver-cap'); cap.append(el('strong', '', it.title), el('span', '', it.sys)); frame.append(cap); }
   s.node.replaceChildren(frame);
+}
+/* attract mode: a wheel of random games that scrolls by itself, the marquee changing with each one */
+const WHEEL_SIDE = 3; // names shown above and below the one in the middle
+function buildAttract(s) {
+  s.node.classList.add('attract');
+  s.marquee = el('div', 'at-marquee'); s.stage = el('div', 'at-stage'); s.info = el('div', 'at-info');
+  s.wheelBox = el('div', 'at-wheel'); s.wheel = el('div', 'at-track'); s.wheelBox.append(s.wheel);
+  const hint = el('div', 'at-hint'); hint.append(el('b', 'key g', 'A'), el('span', '', 'Open This Game'), el('span', 'at-any', 'Any other button returns to the menu'));
+  s.node.append(s.marquee, s.stage, s.info, s.wheelBox, hint);
+}
+function stepAttract(s) {
+  const n = s.items.length; s.i = (s.i + 1) % n; const it = s.items[s.i];
+  // the wheel: a window of names around the current game, slid up one place each step
+  const rows = [];
+  for (let d = -WHEEL_SIDE - 1; d <= WHEEL_SIDE + 1; d++) { const g = s.items[((s.i + d) % n + n) % n]; const r = el('div', 'at-row' + (d === 0 ? ' cur' : ''), g.title); r.style.setProperty('--d', Math.abs(d)); rows.push(r); }
+  const track = el('div', 'at-track' + (s.at2 ? ' roll' : '')); track.append(...rows); s.wheel.replaceWith(track); s.wheel = track; s.at2 = true;
+  // the marquee: the game's own marquee art when the library has it, else its name set as a sign
+  const sign = el('div', 'at-sign');
+  const text = () => { const t = el('span', 'at-name', it.title); t.style.setProperty('--len', Math.max(8, it.title.length)); sign.replaceChildren(t); };
+  if (it.marquee) { const m = new Image(); m.alt = ''; m.onerror = text; m.src = 'img?id=' + encodeURIComponent(it.id) + '&k=marquee'; sign.append(m); } else text();
+  s.marquee.replaceChildren(sign);
+  // the stage: video first, then the picture, then a plain card
+  const frame = el('div', 'at-frame'); let wait = 9000;
+  const card = () => { frame.replaceChildren(el('div', 'at-card', it.sys)); };
+  const picture = () => { if (!it.image) return card(); const m = new Image(); m.alt = ''; m.onerror = card; m.src = 'img?id=' + encodeURIComponent(it.id); frame.replaceChildren(m); };
+  if (it.video) {
+    const v = el('video'); v.muted = true; v.autoplay = true; v.playsInline = true; v.src = 'img?id=' + encodeURIComponent(it.id) + '&k=video';
+    v.onended = () => { if (saver === s) nextSaver(); }; v.onerror = picture; frame.append(v); wait = 25000;
+  } else picture();
+  s.stage.replaceChildren(frame);
+  const bits = [it.sys, it.year || '', it.genre || '', it.players ? it.players + (it.players === '1' ? ' player' : ' players') : ''].filter(Boolean);
+  s.info.replaceChildren(el('strong', '', it.title), el('span', '', bits.join('  ·  ')));
+  if (n > 1) s.t = setTimeout(nextSaver, wait);
 }
 function stopSaver(why) {
   if (!saver) return;
@@ -805,6 +842,7 @@ function hints() {
 /* ---------- input: one dispatcher for keyboard and gamepad ---------- */
 const MOVES = { up: 1, down: 1, left: 1, right: 1 };
 function act(a) {
+  if (saver && saver.attract && a === 'ok') { const it = saver.items[saver.i]; stopSaver('opening a game'); if (it) openDetail(it.id); return; }
   if (poke('the controls')) return; // the first press only wakes the screensaver
   const top = S.stack[S.stack.length - 1];
   if (top) {

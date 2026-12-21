@@ -470,10 +470,10 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 	}
 	h("/api/savers", func(w http.ResponseWriter, r *http.Request) {
 		a.stMu.Lock()
-		mode, id, title := a.st.SaverMode, a.st.SaverID, a.st.SaverTitle
+		mode, id, title, attract := a.st.SaverMode, a.st.SaverID, a.st.SaverTitle, a.st.Attract
 		a.stMu.Unlock()
-		_, src := a.saverFiles()
-		res := map[string]any{"mode": mode, "id": id, "title": title, "source": src, "minutes": a.saverMinutes(),
+		_, src := a.chosenSaver()
+		res := map[string]any{"mode": mode, "id": id, "title": title, "source": src, "attract": attract, "minutes": a.saverMinutes(),
 			"own": len(mediaIn(a.p("screensaver"))), "folder": a.p("screensaver"), "list": []any{}}
 		if d := polycadeData(); d != "" {
 			res["polycadeNow"] = len(mediaIn(filepath.Join(d, "media")))

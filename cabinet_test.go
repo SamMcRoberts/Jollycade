@@ -69,6 +69,37 @@ func TestScreensaverGallery(t *testing.T) {
 	if _, src := a.saverFiles(); src != "games" {
 		t.Fatal("games mode must ignore own files")
 	}
+	a.st.SaverMode, a.st.Attract = "folder", true
+	if f, src := a.saverFiles(); len(f) != 0 || src != "attract" {
+		t.Fatal("attract mode, when on, plays in place of the chosen screensaver")
+	}
+	a.st.Attract = false
+	if _, src := a.saverFiles(); src != "folder" {
+		t.Fatal("turning attract mode off must bring the chosen screensaver back")
+	}
+	a.games = nil
+	for i := 0; i < 90; i++ {
+		g := &Game{ID: fmt.Sprint("g", i), Sys: "nes", Title: fmt.Sprint("Game ", i), PrimAll: i%10 != 0, Hidden: i == 5}
+		if i < 20 {
+			g.Image = "x.png"
+		}
+		a.games = append(a.games, g)
+	}
+	run := a.attractRun(30)
+	withArt, seen := 0, map[string]bool{}
+	for _, it := range run {
+		id := it["id"].(string)
+		if seen[id] || id == "g5" || id == "g0" || id == "g10" {
+			t.Fatalf("bad pick %s", id)
+		}
+		seen[id] = true
+		if it["image"].(bool) {
+			withArt++
+		}
+	}
+	if len(run) != 30 || withArt != 17 { // 20 with art, minus g0, g10 (not primary) and g5 (hidden)
+		t.Fatalf("attract run: %d games, %d with art", len(run), withArt)
+	}
 	a.st.SaverMode = "folder"
 	if f, src := a.saverFiles(); len(f) != 1 || src != "folder" {
 		t.Fatalf("own files: %v %s", f, src)

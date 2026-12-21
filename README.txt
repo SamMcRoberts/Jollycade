@@ -1,8 +1,20 @@
-JOLLYCADE 1.6.0
+JOLLYCADE 1.7.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 1.7.0: ATTRACT MODE
+--------------------------
+Settings > Screensavers > Attract Mode, on or off. When it is on, an idle
+cabinet scrolls through random games from your library on a wheel. Each game
+shows its video (or its picture), and the marquee at the top changes to that
+game's marquee art. A game with no marquee art gets its name as a lit sign.
+Press A to open the game on screen. Any other button returns to the menu.
+While it is on it plays in place of the chosen screensaver; turn it off and
+that screensaver comes back. It starts after the same idle time.
+
+The marquee is on the main screen. A separate marquee monitor is not driven.
 
 NEW IN 1.6.0: SETTINGS FOR POLYCADE CABINETS
 --------------------------------------------

@@ -62,3 +62,28 @@ main{position:fixed;inset:var(--top) 0 2.5rem var(--side);display:flex;flex-dire
 .saver-cap strong{font-size:2.2rem;font-weight:700;text-wrap:balance}
 .saver-cap span{font-size:1.25rem;color:var(--dim)}
 @keyframes saverIn{from{opacity:0}}
+.attract{display:grid;grid-template:"marquee marquee" 22vh "stage wheel" minmax(0,1fr) "info wheel" auto "hint hint" auto/minmax(0,1fr) 30vw;gap:2vh 3vw;padding:3vh 4vw;background:radial-gradient(120% 90% at 30% 55%,#1a0a63 0,#0c0143 45%,#05001f 100%)}
+.at-marquee{grid-area:marquee;min-height:0;min-width:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);border-radius:var(--r);background:linear-gradient(#12063f,#060024);box-shadow:inset 0 0 0 2px rgba(255,255,255,.14),0 0 3rem rgba(120,90,255,.35);overflow:hidden}
+.at-sign{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:1.5vh 3vw;animation:atFlip .55s cubic-bezier(.2,.8,.2,1) both}
+.at-sign{min-height:0;min-width:0}
+.at-sign img{width:100%;height:100%;min-height:0;min-width:0;object-fit:contain;filter:drop-shadow(0 0 1.2rem rgba(255,255,255,.25))}
+.at-name{font-weight:700;line-height:1;text-align:center;font-size:min(11vh,calc(150vw/var(--len)));letter-spacing:.02em;color:#fff;text-shadow:0 0 .5rem #fff,0 0 1.6rem var(--accent),0 0 3.5rem var(--accent);overflow-wrap:anywhere}
+.at-stage{grid-area:stage;min-height:0;min-width:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+.at-frame{min-height:0;min-width:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;animation:atIn .6s ease-out both}
+.at-frame img,.at-frame video{width:100%;height:100%;min-height:0;min-width:0;object-fit:contain;filter:drop-shadow(0 1.2rem 2rem rgba(0,0,0,.55))}
+.at-card{font-size:3rem;font-weight:700;color:var(--dim);border-radius:var(--r);padding:4rem 6rem;box-shadow:inset 0 0 0 2px var(--panel)}
+.at-info{grid-area:info;display:flex;flex-direction:column;gap:.4rem;min-width:0}
+.at-info strong{font-size:2.4rem;font-weight:700;overflow-wrap:anywhere;text-wrap:balance}
+.at-info span{font-size:1.25rem;color:var(--dim)}
+.at-wheel{grid-area:wheel;min-height:0;min-width:0;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
+.at-track{display:flex;flex-direction:column;--row:8.5vh;width:100%;min-width:0}
+.at-track.roll{animation:atRoll .7s cubic-bezier(.3,.7,.2,1) both}
+.at-row{height:var(--row);flex:none;width:100%;min-width:0;text-align:right;padding:0 1.2rem;font-size:1.5rem;font-weight:700;color:#fff;opacity:calc(.62 - var(--d)*.13);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;line-height:var(--row);border-radius:var(--r)}
+.at-row.cur{opacity:1;font-size:1.9rem;background:var(--accent);box-shadow:0 3px 15px 2px var(--glow)}
+.at-hint{grid-area:hint;display:flex;align-items:center;gap:.8rem;font-size:1.125rem;color:var(--dim)}
+.at-hint .key{min-width:2.4rem;height:2.4rem;font-size:.95rem;background:var(--kc);color:#0c0143;box-shadow:none}
+.at-hint .at-any{margin-left:auto}
+@keyframes atRoll{from{transform:translateY(var(--row))}}
+@keyframes atFlip{from{opacity:0;transform:perspective(60rem) rotateX(-75deg)}}
+@keyframes atIn{from{opacity:0;transform:scale(.96)}}
+@media (prefers-reduced-motion:reduce){.at-track.roll,.at-sign,.at-frame{animation:none}}

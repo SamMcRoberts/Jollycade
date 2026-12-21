@@ -80,6 +80,17 @@ type saverFile struct{ path, kind string }
 // saverFiles: the user's own files in the "screensaver" folder, else the attract-mode media Polycade downloaded.
 func (a *App) saverFiles() (files []saverFile, source string) {
 	a.stMu.Lock()
+	attract := a.st.Attract
+	a.stMu.Unlock()
+	if attract {
+		return nil, "attract"
+	}
+	return a.chosenSaver()
+}
+
+// chosenSaver is the screensaver picked in Settings, attract mode aside.
+func (a *App) chosenSaver() (files []saverFile, source string) {
+	a.stMu.Lock()
 	mode, id := a.st.SaverMode, a.st.SaverID
 	a.stMu.Unlock()
 	own := func() []saverFile { return mediaIn(a.p("screensaver")) }
@@ -143,6 +154,10 @@ func (a *App) extraRoutes(h func(string, http.HandlerFunc)) {
 	})
 	h("/api/saver", func(w http.ResponseWriter, r *http.Request) {
 		files, src := a.saverFiles()
+		if src == "attract" {
+			writeJSON(w, map[string]any{"items": a.attractRun(60), "source": src})
+			return
+		}
 		items := []map[string]any{}
 		for i, f := range files {
 			items = append(items, map[string]any{"src": "saver?i=" + strconv.Itoa(i), "kind": f.kind})
@@ -181,4 +196,36 @@ func (a *App) extraRoutes(h func(string, http.HandlerFunc)) {
 		}
 		http.ServeFile(w, r, files[i].path)
 	})
+}
+
+// attractRun picks a random run of games for attract mode. Games that have a
+// video or a picture come first in the draw, so a library with any media at all
+// never shows an empty stage; a library with none still scrolls, on titles alone.
+func (a *App) attractRun(n int) []map[string]any {
+	a.mu.RLock()
+	var rich, plain []*Game
+	for _, g := range a.games {
+		if !g.PrimAll || g.Hidden {
+			continue
+		}
+		if g.Video != "" || g.Image != "" {
+			rich = append(rich, g)
+		} else {
+			plain = append(plain, g)
+		}
+	}
+	a.mu.RUnlock()
+	rand.Shuffle(len(rich), func(i, j int) { rich[i], rich[j] = rich[j], rich[i] })
+	rand.Shuffle(len(plain), func(i, j int) { plain[i], plain[j] = plain[j], plain[i] })
+	pool := append(rich, plain...)
+	if len(pool) > n {
+		pool = pool[:n]
+	}
+	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+	items := []map[string]any{}
+	for _, g := range pool {
+		items = append(items, map[string]any{"id": g.ID, "title": g.Title, "sys": systemByID[g.Sys].Name, "year": g.Year, "genre": g.Genre,
+			"players": g.Players, "image": g.Image != "", "video": g.Video != "", "marquee": g.Marquee != ""})
+	}
+	return items
 }

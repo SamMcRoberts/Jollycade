@@ -96,7 +96,7 @@ func runUI(url, dataPath string, fullscreen bool) {
 		Debug:         false,
 		AutoFocus:     true,
 		DataPath:      dataPath,
-		WindowOptions: webview2.WindowOptions{Title: "Jollycade", Width: 1280, Height: 720, Center: true},
+		WindowOptions: webview2.WindowOptions{Title: "Jollycade", Width: 1280, Height: 720, Center: true, IconId: 1}, // 1 = the icon group rsrc writes; without it the taskbar falls back to whatever Windows has cached for this path
 	})
 	if w == nil {
 		logf("could not create the WebView2 window (is the WebView2 runtime installed?)")
@@ -797,7 +797,7 @@ func startMarquee(url, dataPath string) bool {
 		w := webview2.NewWithOptions(webview2.WebViewOptions{
 			AutoFocus:     false,
 			DataPath:      dataPath,
-			WindowOptions: webview2.WindowOptions{Title: "Jollycade Marquee", Width: 800, Height: 300},
+			WindowOptions: webview2.WindowOptions{Title: "Jollycade Marquee", Width: 800, Height: 300, IconId: 1},
 		})
 		if w == nil {
 			logf("marquee: could not create the window")
@@ -874,4 +874,16 @@ func migrateOldName() {
 		}
 		ensureShortcut()
 	}()
+}
+
+// refreshShellIcons asks Windows to drop its cached icons, so the Start menu and search
+// show this build's icon and not the one an older build had at the same path.
+func refreshShellIcons() {
+	const shcneAssocChanged = 0x08000000
+	windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify").Call(shcneAssocChanged, 0, 0, 0)
+	cmd := exec.Command("ie4uinit.exe", "-show")
+	procAttr(cmd)
+	if cmd.Start() == nil {
+		go cmd.Wait()
+	}
 }

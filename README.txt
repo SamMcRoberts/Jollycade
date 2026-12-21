@@ -1,4 +1,4 @@
-JOLLYCADE 1.9.0
+JOLLYCADE 1.9.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven

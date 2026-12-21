@@ -50,3 +50,5 @@ func startMarquee(url, dataPath string) bool { return false }
 
 func handOffToNewName() bool { return false }
 func migrateOldName()        {}
+
+func refreshShellIcons() {}

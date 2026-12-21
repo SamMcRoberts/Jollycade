@@ -96,3 +96,27 @@ main{position:fixed;inset:var(--top) 0 2.5rem var(--side);display:flex;flex-dire
 @keyframes atRoll{from{transform:translateY(var(--row))}}
 @keyframes atIn{from{opacity:0;transform:scale(.96)}}
 @media (prefers-reduced-motion:reduce){.at-track.roll,.at-frame{animation:none}}
+
+/* 2.0.0 */
+body.trackball,body.trackball *{cursor:none!important}
+.tbadge{position:absolute;left:.5rem;top:.5rem;z-index:2;background:#fff;color:#0c0143;font-size:.75rem;font-weight:700;padding:.15rem .55rem;border-radius:1rem}
+.dialog.controls{width:min(34rem,90vw)}
+.ctl-list{display:flex;flex-direction:column;gap:.7rem;margin:1.2rem 0 1.4rem}
+.ctl-row{display:grid;grid-template-columns:4.2rem minmax(0,1fr);align-items:center;gap:1.2rem;background:var(--panel);border-radius:var(--r);padding:.6rem 1.1rem}
+.ctl-row .pkey{transform:none;justify-self:start}
+.ctl-does{font-size:1.5rem;font-weight:700}
+.dialog.manual{width:min(72rem,94vw);height:92vh;max-height:92vh;display:flex;flex-direction:column;gap:1rem}
+.man-head{display:flex;align-items:baseline;gap:1rem;min-width:0}
+.man-head h2{margin:0;flex:none}
+.man-title{flex:1;min-width:0;color:var(--dim);font-size:1.125rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.man-page{flex:none;color:var(--dim);font-size:1.125rem;font-variant-numeric:tabular-nums}
+.man-stage{flex:1;min-height:0;background:#fff;border-radius:var(--r);overflow:auto;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+.man-stage iframe{width:100%;height:100%;border:0;display:block}
+.man-stage img{width:100%;height:auto;display:block}
+.btns.man-btns{flex:none;flex-direction:row;justify-content:center;margin-top:0}
+.btns.man-btns .btn{flex:0 1 16rem;justify-content:center}
+.dialog.lockdlg{width:min(30rem,90vw);text-align:center}
+.lock-dots{display:flex;justify-content:center;gap:1rem;margin:1.6rem 0 1.4rem}
+.lock-dot{width:4rem;height:4rem;border-radius:var(--r);display:grid;place-items:center;font-size:1.6rem;color:#fff;box-shadow:inset 0 0 0 2px var(--panel2);transition:background-color .12s,box-shadow .12s}
+.lock-dot.on{background:var(--accent);box-shadow:0 3px 15px 2px var(--glow)}
+@media (prefers-reduced-motion:reduce){.lock-dot{transition:none}}

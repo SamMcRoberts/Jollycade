@@ -887,3 +887,59 @@ func refreshShellIcons() {
 		go cmd.Wait()
 	}
 }
+
+// ---------- trackball and spinner ----------
+//
+// With the setting on, pointer movement steps through the menus the way the stick does.
+// The pointer is put back in the middle of the window after each read, so it never
+// runs into the edge of the screen. Only while Jollycade's own window is in front.
+
+type point struct{ X, Y int32 }
+
+func trackballWatcher(on func() bool, cb func(string)) {
+	getPos := user32.NewProc("GetCursorPos")
+	setPos := user32.NewProc("SetCursorPos")
+	getRect := user32.NewProc("GetWindowRect")
+	const step = 90 // pixels of travel for one move
+	var ax, ay int32
+	armed := false
+	for {
+		time.Sleep(12 * time.Millisecond)
+		if !on() || uiHWND == 0 || !uiIsForeground() {
+			armed, ax, ay = false, 0, 0
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		var r rect
+		if ok, _, _ := getRect.Call(uiHWND, uintptr(unsafe.Pointer(&r))); ok == 0 {
+			continue
+		}
+		cx, cy := (r.L+r.R)/2, (r.T+r.B)/2
+		var p point
+		getPos.Call(uintptr(unsafe.Pointer(&p)))
+		if armed {
+			ax += p.X - cx
+			ay += p.Y - cy
+		}
+		armed = true
+		if p.X != cx || p.Y != cy {
+			setPos.Call(uintptr(cx), uintptr(cy))
+		}
+		for ax >= step {
+			ax -= step
+			cb("nav:right")
+		}
+		for ax <= -step {
+			ax += step
+			cb("nav:left")
+		}
+		for ay >= step {
+			ay -= step
+			cb("nav:down")
+		}
+		for ay <= -step {
+			ay += step
+			cb("nav:up")
+		}
+	}
+}

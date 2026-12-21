@@ -238,6 +238,10 @@ func (a *App) updateEverything() {
 		logf("update: OpenBOR failed: %v", err)
 		problems = append(problems, "OpenBOR: "+err.Error())
 	}
+	if err := a.installShaders(); err != nil {
+		logf("update: shaders failed: %v", err)
+		problems = append(problems, "CRT shaders: "+err.Error())
+	}
 	logf("update: finished, problems: %v", problems)
 	a.emit("cores", map[string]any{"msg": "", "done": true, "installed": ok, "wanted": want, "problems": problems})
 }

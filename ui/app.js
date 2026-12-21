@@ -33,9 +33,10 @@ async function loadBoot() {
   S.boot = await api('boot');
   S.sysName = Object.fromEntries(S.boot.systems.map(s => [s.id, s.name]));
   S.allVersions = S.boot.state.allVersions;
+  document.body.classList.toggle('trackball', !!S.boot.state.trackball);
   setStatus();
 }
-const viewKey = () => S.view + '|' + S.sys + '|' + S.q;
+const viewKey = () => S.view + '|' + S.sys + '|' + S.q + '|' + (S.col || '');
 async function loadView(keepSel) {
   S.selMemo[S.lastKey] = S.sel;
   const key = viewKey(); S.lastKey = key;
@@ -49,19 +50,24 @@ async function loadView(keepSel) {
     S.rows = S.boot.systems.map(s => ({ id: s.id, name: s.name, games: s.games, files: s.files, warn: bad[s.id], kind: s.kind, img: s.img }));
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     S.rows.sort(S.boot.state.sysSort === 'games' ? (a, b) => b.games - a.games || byName(a, b) : byName);
+  } else if (S.view === 'cols' && !S.col) {
+    S.kind = 'systems'; title = 'Collections'; // drawn with the same tiles as Systems
+    const list = (await api('collections')).list;
+    S.rows = list.map(c => ({ id: c.id, name: c.name, games: c.count, kind: 'col-' + c.kind, col: true }));
   } else {
     S.kind = 'games';
     const p = { all: S.allVersions ? 1 : 0 };
+    if (S.col) p.col = S.col;
     if (S.sys) p.sys = S.sys;
     if (S.view === 'fav' || S.view === 'recent') p.view = S.view;
     if (S.q) p.q = S.q;
     S.rows = (await api('games', p)).rows;
-    title = S.view === 'fav' ? 'Favorites' : S.view === 'recent' ? 'Recently Played' : S.q ? `Search: “${S.q}”` : S.sys ? S.sysName[S.sys] || S.sys : 'All Games';
+    title = S.view === 'fav' ? 'Favorites' : S.view === 'recent' ? 'Recently Played' : S.q ? `Search: “${S.q}”` : S.col ? S.colName || 'Collection' : S.sys ? S.sysName[S.sys] || S.sys : 'All Games';
     if (S.q && S.sys) title += ' in ' + (S.sysName[S.sys] || S.sys);
   }
   if (key !== viewKey()) return; // a newer request won
   $('#viewTitle').textContent = title;
-  $('#viewCount').textContent = S.kind === 'systems' ? `${S.rows.length} systems` : `${nf.format(S.rows.length)} ${S.rows.length === 1 ? 'game' : 'games'}`;
+  $('#viewCount').textContent = S.view === 'cols' && !S.col ? '' : S.kind === 'systems' ? `${S.rows.length} systems` : `${nf.format(S.rows.length)} ${S.rows.length === 1 ? 'game' : 'games'}`;
   S.sel = Math.min(keepSel ? S.sel : (S.selMemo[key] || 0), Math.max(0, S.rows.length - 1));
   buildBar(); layout(true); showEmpty();
   sideBtns.forEach(b => b.classList.toggle('current', b.dataset.view === (S.sys && S.view === 'all' ? 'systems' : S.q ? 'search' : S.view)));
@@ -84,6 +90,7 @@ function showEmpty() {
 function initialOf(t) { const c = (t || '').trim().charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; }
 function buildBar() {
   bar.replaceChildren();
+  if (S.view === 'cols' && !S.col) { bar.hidden = true; S.letters = []; return; }
   if (S.kind === 'systems') {
     bar.hidden = false; S.letters = [];
     const cur = S.boot.state.sysSort === 'games' ? 'games' : 'name';
@@ -143,9 +150,10 @@ function makeTile(i) {
       const img = new Image(); img.alt = ''; img.decoding = 'async'; img.width = 300; img.height = 300; img.src = 'sysimg?id=' + encodeURIComponent(r.id); img.onerror = glyph; art.append(img);
     } else glyph();
     const cap = el('span', 'cap');
-    cap.append(el('span', 't', r.name), el('span', 's', r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
+    cap.append(el('span', 't', r.name), el('span', 's', r.id === 'random' ? 'any game' : r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
     b.append(art, cap);
   } else {
+    if (r[5]) { const done = el('span', 'tbadge', 'Beaten'); b.append(done); }
     const art = el('span', 'art');
     if (r[4]) {
       const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 240;
@@ -269,8 +277,8 @@ function page(dir) {
 }
 function goView(v) {
   if (v === 'search') return openSearch();
-  S.view = v; S.sys = ''; S.q = '';
-  if (v === 'settings') return showSettings();
+  if (v === 'settings') return enterSettings();
+  S.view = v; S.sys = ''; S.q = ''; S.col = '';
   S.zone = 'grid'; loadView();
 }
 function activate() {
@@ -279,6 +287,10 @@ function activate() {
   if (S.zone === 'settings') return (S.setCol ? paneItems()[S.setSel || 0] : setItems()[S.setSec])?.click();
   if (S.zone !== 'grid' || !S.rows.length) return;
   const r = S.rows[S.sel];
+  if (r.col) {
+    if (r.id === 'random') return api('random').then(x => x.ok ? openDetail(x.id) : toast(x.error, true));
+    S.col = r.id; S.colName = r.name; S.q = ''; return loadView();
+  }
   if (S.kind === 'systems') { S.view = 'all'; S.sys = r.id; S.q = ''; loadView(); }
   else openDetail(r[0]);
 }
@@ -299,6 +311,7 @@ function back() {
   if (S.zone === 'settings' && S.setCol) { S.setCol = 0; return applyFocus(); }
   if (S.zone === 'bar') { S.zone = 'grid'; return applyFocus(); }
   if (S.q) { S.q = ''; return loadView(); }
+  if (S.col) { const id = S.col; S.col = ''; return loadView().then(() => { const i = S.rows.findIndex(r => r.id === id); if (i >= 0) { S.sel = i; applyFocus(); } }); }
   if (S.sys) { const id = S.sys; S.sys = ''; S.view = 'systems'; return loadView().then(() => { const i = S.rows.findIndex(r => r.id === id); if (i >= 0) { S.sel = i; applyFocus(); } }); }
   if (S.zone !== 'side') { S.zone = 'side'; S.sideSel = Math.max(0, sideBtns.findIndex(b => b.dataset.view === S.view)); return applyFocus(); }
   if (S.view !== 'all') return goView('all');
@@ -382,6 +395,7 @@ async function openDetail(id) {
   if (slots.length) add('Load a Save State', slots.length + ' saved', () => openSlots(id, g.title, slots, s => play('slot' + s)));
   const favB = add(d.fav ? 'Remove from Favorites' : 'Add to Favorites', '', async () => { d.fav = !d.fav; await api('fav', { id, on: d.fav ? 1 : 0 }); favB.firstChild.textContent = d.fav ? 'Remove from Favorites' : 'Add to Favorites'; });
   if (d.versions && d.versions.length) add('Other Versions', String(d.versions.length), () => openVersions(g.title, d.versions));
+  add('More', '', () => openMore(id, d, () => { popOverlay(o); openDetail(id); }, () => { popOverlay(o); loadView(true); }));
   add('Go Back', '', () => popOverlay(o));
   if (d.problem) btns.firstChild.disabled = true;
   left.append(btns);
@@ -394,12 +408,109 @@ async function openDetail(id) {
   const facts = el('dl', 'facts');
   const fact = (k, v) => { if (!v) return; const w = el('div'); w.append(el('dt', '', k), el('dd', '', v)); facts.append(w); };
   fact('Year', g.year || ''); fact('Players', playersText(g.players)); fact('Genre', g.genre); fact('Made by', g.dev || g.pub);
-  fact('Rating', g.rating ? Math.round(g.rating * 10) + ' / 10' : ''); fact('Played', d.plays ? d.plays.n + (d.plays.n === 1 ? ' time' : ' times') : '');
+  fact('Rating', g.rating ? Math.round(g.rating * 10) + ' / 10' : ''); fact('Played', d.plays && d.plays.n ? d.plays.n + (d.plays.n === 1 ? ' time' : ' times') + (d.plays.secs >= 60 ? ', ' + playedFor(d.plays.secs) : '') : ''); fact('Status', d.beaten ? 'Beaten' : '');
   right.append(media, facts); if (g.desc) right.append(el('p', 'desc', g.desc));
   node.append(left, right);
   const o = pushOverlay(node, { name: 'detail', onBack: () => popOverlay(o) });
   if (d.problem) select(o, ovItems(o)[0]);
 }
+const playedFor = secs => { const h = Math.floor(secs / 3600), m = Math.round(secs % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+/* the less common things to do with a game, kept off the main page */
+async function openMore(id, d, redraw, gone) {
+  const opts = [[d.beaten ? 'Not Beaten Yet' : 'Mark as Beaten', 'beaten']];
+  if (d.controls) opts.push(['Controls', 'controls']);
+  if (d.manual) opts.push(['Manual', 'manual']);
+  opts.push(['Hide This Game', 'hide'], ['Cancel', null]);
+  const pick = await ask(d.game.title, '', opts);
+  if (pick === 'beaten') { await api('beaten', { id, on: d.beaten ? 0 : 1 }); toast(d.beaten ? 'Marked as not beaten' : 'Marked as beaten'); redraw(); if (S.kind === 'games') loadView(true); }
+  else if (pick === 'controls') openControls(id);
+  else if (pick === 'manual') openManual(id, d.game.title, d.manual);
+  else if (pick === 'hide') {
+    if (!(await unlock())) return;
+    if (!(await ask('Hide This Game?', `${d.game.title} leaves every list. Settings, Games, Hidden Games brings it back.`, [['Cancel', 0], ['Hide', 1]]))) return;
+    const r = await api('hide', { id, on: 1 }); if (!r.ok) return toast(r.error, true);
+    toast('Hidden'); await loadBoot(); gone();
+  }
+}
+async function openControls(id) {
+  const c = await api('controls', { id });
+  const dlg = el('div', 'dialog controls'); dlg.append(el('h2', '', 'Controls'), el('p', 'sub', c.system || ''));
+  const list = el('div', 'ctl-list');
+  for (const r of c.rows) { const row = el('div', 'ctl-row'); row.append(el('span', 'pkey lit ' + r.color, r.panel), el('span', 'ctl-does', r.does)); list.append(row); }
+  dlg.append(list, el('p', 'sub', c.mapped ? 'This includes the controller map in use for this game.' : c.checked ? 'The standard layout. No controller map changes it.' : 'The standard layout. A custom controller map could change it.'));
+  const btns = el('div', 'btns'); const b = el('button', 'btn'); b.append(el('span', 'lbl', 'Close')); btns.append(b); dlg.append(btns);
+  const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Controls');
+  const o = pushOverlay(wrap, { name: 'controls', onBack: () => popOverlay(o) }); b.onclick = () => popOverlay(o);
+}
+function openManual(id, title, kind) {
+  const src = 'manual?id=' + encodeURIComponent(id); let page = 1;
+  const dlg = el('div', 'dialog manual'); const head = el('div', 'man-head'); const where = el('span', 'man-page', '');
+  head.append(el('h2', '', 'Manual'), el('span', 'man-title', title), where);
+  const stage = el('div', 'man-stage');
+  const show = () => {
+    if (kind === 'pdf') { const f = el('iframe'); f.title = 'Manual for ' + title; f.src = `${src}&p=${page}#page=${page}&toolbar=0&navpanes=0&view=FitH`; stage.replaceChildren(f); where.textContent = 'Page ' + page; }
+    else { const im = new Image(); im.alt = 'Manual for ' + title; im.src = src; stage.replaceChildren(im); }
+  };
+  const btns = el('div', 'btns man-btns');
+  const mk = (label, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); b.onclick = fn; btns.append(b); return b; };
+  if (kind === 'pdf') { mk('Previous Page', () => { if (page > 1) { page--; show(); } }); mk('Next Page', () => { page++; show(); }); }
+  let o; mk('Close', () => popOverlay(o));
+  dlg.append(head, stage, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Manual');
+  o = pushOverlay(wrap, { name: 'manual', cols: 3, onBack: () => popOverlay(o) }); show();
+  if (kind === 'pdf') select(o, ovItems(o)[1]);
+}
+
+/* the lock: four stick moves keep Settings shut */
+const DIRS = { up: ['u', '▲'], down: ['d', '▼'], left: ['l', '◀'], right: ['r', '▶'] };
+function codeEntry(title, sub) {
+  return new Promise(resolve => {
+    let code = '';
+    const dlg = el('div', 'dialog lockdlg'); const dots = el('div', 'lock-dots'); const msg = el('p', 'sub', sub); msg.setAttribute('aria-live', 'polite');
+    const paint = () => dots.replaceChildren(...[0, 1, 2, 3].map(i => el('span', 'lock-dot' + (i < code.length ? ' on' : ''), i < code.length ? DIRS[Object.keys(DIRS).find(k => DIRS[k][0] === code[i])][1] : '')));
+    dlg.append(el('h2', '', title), msg, dots, el('p', 'sub', 'Move the stick four times. B cancels.'));
+    const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', title);
+    const o = pushOverlay(wrap, { name: 'lock', onBack: () => { popOverlay(o); resolve(null); } });
+    o.onMove = dir => { if (code.length >= 4) return; code += DIRS[dir][0]; paint(); if (code.length === 4) setTimeout(() => { popOverlay(o); resolve(code); }, 220); };
+    paint();
+  });
+}
+// unlock resolves true when there is no lock, or the right code was just entered
+async function unlock() {
+  await loadBoot(); if (!S.boot.state.lock || S.boot.state.unlocked) return true;
+  for (let tries = 0; tries < 3; tries++) {
+    const code = await codeEntry('Locked', tries ? 'That is not the code. Try again.' : 'Enter the code to go on.'); if (code === null) return false;
+    if ((await api('unlock', { code })).ok) { await loadBoot(); return true; }
+  }
+  toast('Still locked', true); return false;
+}
+async function enterSettings() { if (!(await unlock())) return; S.view = 'settings'; S.sys = ''; S.q = ''; S.col = ''; showSettings(); }
+async function setLock(on) {
+  if (!on) { if (await ask('Turn the Lock Off?', 'Settings will open for anyone.', [['Cancel', 0], ['Turn Off', 1]])) { await api('lock', { code: '' }); toast('Lock off'); } return; }
+  const a1 = await codeEntry('Choose a Code', 'Four stick moves. You will need them to open Settings.'); if (!a1) return;
+  const a2 = await codeEntry('Once More', 'Enter the same four moves again.'); if (!a2) return;
+  if (a1 !== a2) return toast('Those did not match. The lock is still off.', true);
+  const r = await api('lock', { code: a1 }); if (!r.ok) return toast(r.error, true);
+  await ask('Lock On', 'Settings, hiding games and anything that closes or changes Jollycade now ask for the code. It stays open for ten minutes after you enter it. If the code is ever lost, delete "lockCode" from data\\state.json in the Jollycade folder.', [['OK', 1]]);
+}
+async function hiddenList() {
+  for (;;) {
+    const h = await api('hidden'); if (!h.games.length) { toast('No hidden games'); return; }
+    const opts = h.games.slice(0, 40).map(g => [g.title, g.id, g.sys]); opts.push(['Done', null]);
+    const id = await ask('Hidden Games', 'Choose a game to bring it back.', opts); if (!id) break;
+    const r = await api('hide', { id, on: 0 }); if (!r.ok) { toast(r.error, true); break; } toast('Back in the library');
+  }
+  await loadBoot();
+}
+async function hideSystems() {
+  for (;;) {
+    const h = await api('hidden');
+    const opts = h.systems.map(x => [x.name, x.id, x.hidden ? 'hidden' : nf.format(x.games) + (x.games === 1 ? ' game' : ' games')]); opts.push(['Done', null]);
+    const id = await ask('Show or Hide Systems', 'Choose a system to switch it. A hidden system and its games leave every list.', opts, { keep: S.hsKeep }); if (!id) break;
+    S.hsKeep = id; const cur = h.systems.find(x => x.id === id); const r = await api('hidesys', { id, on: cur.hidden ? 0 : 1 }); if (!r.ok) { toast(r.error, true); break; }
+  }
+  S.hsKeep = null; await loadBoot();
+}
+
 function openSlots(id, title, slots, pick, verb = 'Load') {
   const dlg = el('div', 'dialog'); dlg.append(el('h2', '', verb + ' a Save State'), el('p', 'sub', title));
   const btns = el('div', 'btns');
@@ -423,7 +534,7 @@ function openVersions(title, versions) {
 }
 
 /* ---------- playing + pause menu ---------- */
-let playingOv = null, menuOv = null;
+let playingOv = null, menuOv = null, menuTok = 0;
 async function launch(id, title, mode) {
   showPlaying(title, 'Starting…');
   const r = await api('launch', { id, mode });
@@ -441,9 +552,10 @@ function showPlaying(title, sub, running) {
   playingOv = pushOverlay(n, { lock: !running, cols: 3, name: 'playing' });
 }
 function hidePlaying() { if (playingOv) { popOverlay(playingOv); playingOv = null; } }
-function closeMenu() { if (menuOv) { popOverlay(menuOv); menuOv = null; } }
-function openMenu(sess, states) {
-  closeMenu();
+function closeMenu() { menuTok++; if (menuOv) { popOverlay(menuOv); menuOv = null; } }
+async function openMenu(sess, states) {
+  closeMenu(); const tok = ++menuTok;
+  const extra = await api('game', { id: sess.id }).catch(() => ({})); if (tok !== menuTok) return; // a newer pause or a resume won
   const dlg = el('div', 'dialog'); dlg.append(el('h2', '', 'Paused'), el('p', 'sub', sess.title + ' · ' + sess.sys));
   const btns = el('div', 'btns');
   const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); };
@@ -456,6 +568,8 @@ function openMenu(sess, states) {
     add('Load State', have.length ? have.length + ' saved' : 'nothing saved yet', () => have.length ? openSlots(sess.id, sess.title, have, s => cmd('load', s)) : toast('Nothing saved yet. Use Save State first.'));
     add('Restart Game', '', () => cmd('reset'));
   }
+  if (extra.controls) add('Controls', '', () => openControls(sess.id));
+  if (extra.manual) add('Manual', '', () => openManual(sess.id, sess.title, extra.manual));
   const pc = sess.emu === 'pc';
   add('Exit Game', pc ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
@@ -506,6 +620,7 @@ function ask(title, sub, options, opts = {}) {
     }
     dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', title);
     o = pushOverlay(wrap, { onBack: opts.noBack ? null : () => { popOverlay(o); resolve(null); } });
+    if (opts.keep) { const i = options.findIndex(x => x[1] === opts.keep); if (i >= 0) select(o, ovItems(o)[i]); }
   });
 }
 function pickFolder(start) {
@@ -603,6 +718,11 @@ async function renderSection() {
   if (id === 'general') {
     add('Start With Windows', b.autostart ? 'on' : 'off', async () => { await api('autostart', { on: b.autostart ? 0 : 1 }); again(); });
     add('Menu Sounds', b.state.sounds ? 'on' : 'off', async () => { await api('pref', { sounds: b.state.sounds ? 0 : 1 }); again(); });
+    add('Lock', b.state.lock ? 'on' : 'off', async () => { await setLock(!b.state.lock); again(); });
+    add('Trackball Navigation', b.state.trackball ? 'on' : 'off', async () => {
+      if (!b.state.trackball && !(await ask('Use a Trackball or Spinner?', 'Rolling it moves through the menus, the left button selects and the right button goes back. While this is on, the mouse pointer is hidden inside Jollycade.', [['Cancel', 0], ['Turn On', 1]]))) return;
+      await api('pref', { trackball: b.state.trackball ? 0 : 1 }); again();
+    });
     btns = group('Windows');
     add('Wi-Fi Settings', '', open('wifi')); add('Sound Settings', '', open('sound')); add('Display Settings', '', open('display')); add('Windows Update', '', open('update'));
     btns = group('Power');
@@ -622,6 +742,7 @@ async function renderSection() {
     btns.classList.add('set-bar');
     add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
     add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
+    if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => { const order = ['normal', 'slow', 'fast']; await api('pref', { attractSpeed: order[(order.indexOf(b.state.attractSpeed || 'normal') + 1) % 3] }); again(); });
     add('Preview Now', '', () => startSaver(true));
     if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
     const missing = r.list.filter(x => !x.have).length + (mq ? mq.list.filter(x => !x.have).length : 0);
@@ -681,16 +802,40 @@ async function renderSection() {
     add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
     add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
     if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
+    const ex = await api('extras'); if (tok !== secTok) return;
+    btns = group('Hidden');
+    add('Show or Hide Systems', ex.hiddenSystems ? ex.hiddenSystems + ' hidden' : '', async () => { await hideSystems(); again(); });
+    add('Hidden Games', ex.hiddenGames ? String(ex.hiddenGames) : 'none', async () => { await hiddenList(); again(); });
     right.append(el('h2', '', 'How to Add Games'));
     note(right, `Drop the files into the matching system folder under ${b.romRoots.join(', ') || 'your ROM folder'}, then choose Scan for Games. A folder Jollycade does not recognise shows up under Assign Folders.`);
     note(right, 'Nothing is ever deleted. Extra regional copies of a game are hidden, and Show All Versions brings them back.');
     note(right, 'Steam, Xbox and GOG games installed on this PC are listed automatically.');
+    note(right, 'To hide one game, open it and choose More, then Hide This Game.');
     if (h.unknownFolders.length) note(right, 'Folders not recognised: ' + h.unknownFolders.join(', ') + '.');
   }
 
   else if (id === 'emus') {
     const h = await api('health'); if (tok !== secTok) return; S.health = h;
     add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : '', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
+    const ex = await api('extras'); if (tok !== secTok) return;
+    btns = group('Picture');
+    const haveCrt = ex.crtLight || ex.crtHeavy;
+    add('CRT Look', haveCrt ? ex.crt || 'off' : 'needs shaders', async () => {
+      if (!haveCrt) return toast('Update Emulators downloads the CRT shaders. Then choose this again.');
+      const order = ['off', 'light', 'heavy']; await api('pref', { crt: order[(order.indexOf(ex.crt || 'off') + 1) % 3] }); again();
+    });
+    btns = group('RetroAchievements');
+    add('Achievements', ex.cheevos ? 'on' : 'off', async () => { await api('pref', { cheevos: ex.cheevos ? 0 : 1 }); again(); });
+    if (ex.cheevos) {
+      add('Hardcore Mode', ex.cheevosHard ? 'on' : 'off', async () => {
+        if (!ex.cheevosHard && !(await ask('Turn Hardcore Mode On?', 'RetroAchievements hardcore mode switches off save states, Resume and rewind while a game runs.', [['Cancel', 0], ['Turn On', 1]]))) return;
+        await api('pref', { cheevosHard: ex.cheevosHard ? 0 : 1 }); again();
+      });
+      add('Sign In', ex.cheevosUser || 'not signed in', async () => {
+        if (!(await ask('Sign In to RetroAchievements', 'This opens RetroArch. Go to Settings, Achievements, and enter your RetroAchievements user name and password there. RetroArch keeps the sign-in. Press Exit to come back.', [['Cancel', 0], ['Open RetroArch', 1]]))) return;
+        const r2 = await api('open', { what: 'retroarch' }); if (!r2.ok) toast(r2.error, true);
+      });
+    }
     btns = group('Reset');
     const kept = ' Nothing is deleted. The current files move to the backup folder.';
     add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' + kept));
@@ -764,6 +909,10 @@ function padTest() {
 /* ---------- stand-in drawings for systems that have no picture ---------- */
 const svg = body => `<svg viewBox="0 0 64 48" aria-hidden="true">${body}</svg>`;
 const GLYPH = {
+  'col-random': svg('<rect x="12" y="6" width="40" height="36" rx="7"/><circle cx="23" cy="16" r="2.6"/><circle cx="41" cy="16" r="2.6"/><circle cx="32" cy="24" r="2.6"/><circle cx="23" cy="32" r="2.6"/><circle cx="41" cy="32" r="2.6"/>'),
+  'col-players': svg('<circle cx="22" cy="14" r="7"/><path d="M8 42v-4a14 14 0 0 1 28 0v4"/><circle cx="45" cy="17" r="5.5"/><path d="M41 28.5a11.5 11.5 0 0 1 15 11V42"/>'),
+  'col-beaten': svg('<path d="M20 6h24v12a12 12 0 0 1-24 0z"/><path d="M20 10h-8a8 8 0 0 0 9 9M44 10h8a8 8 0 0 1-9 9M32 30v7M22 42h20M26 37h12"/>'),
+  'col-genre': svg('<path d="M8 12a4 4 0 0 1 4-4h16l6 6h18a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z"/><path d="M8 20h48"/>'),
   arcade: svg('<rect x="9" y="31" width="46" height="11" rx="4"/><path d="M23 31V17"/><circle cx="23" cy="11.5" r="5.5"/><path d="M35 31v-1.5a3.2 3.2 0 0 1 6.4 0V31M44.6 31v-1.5a3.2 3.2 0 0 1 6.4 0V31"/>'),
   console: svg('<path d="M18 13h28a12 12 0 0 1 11.6 15l-1.9 7.4a5.6 5.6 0 0 1-9.8 2.2L42 33H22l-3.9 4.6a5.6 5.6 0 0 1-9.8-2.2L6.4 28A12 12 0 0 1 18 13z"/><path d="M20 19.5v8M16 23.5h8"/><circle cx="42" cy="21" r="1.9"/><circle cx="47.5" cy="25.5" r="1.9"/>'),
   handheld: svg('<rect x="19" y="3" width="26" height="42" rx="4.5"/><rect x="23.5" y="8" width="17" height="13" rx="1.5"/><path d="M28 28v7M24.5 31.5h7"/><circle cx="39" cy="29" r="1.7"/><circle cx="36.5" cy="34.5" r="1.7"/>'),
@@ -842,12 +991,13 @@ function stepAttract(s) {
   const track = el('div', 'at-track' + (s.at2 ? ' roll' : '')); track.append(...rows); s.wheel.replaceWith(track); s.wheel = track; s.at2 = true;
   setMarquee(it.id); // the separate marquee display, on cabinets that have one
   // the stage: video first, then the picture, then a plain card
-  const frame = el('div', 'at-frame'); let wait = 9000;
+  const pace = { slow: 2, fast: .5 }[S.boot.state.attractSpeed] || 1;
+  const frame = el('div', 'at-frame'); let wait = 9000 * pace;
   const card = () => { frame.replaceChildren(el('div', 'at-card', it.sys)); };
   const picture = () => { if (!it.image) return card(); const m = new Image(); m.alt = ''; m.onerror = card; m.src = 'img?id=' + encodeURIComponent(it.id); frame.replaceChildren(m); };
   if (it.video) {
     const v = el('video'); v.muted = true; v.autoplay = true; v.playsInline = true; v.src = 'img?id=' + encodeURIComponent(it.id) + '&k=video';
-    v.onended = () => { if (saver === s) nextSaver(); }; v.onerror = picture; frame.append(v); wait = 25000;
+    v.onended = () => { if (saver === s) nextSaver(); }; v.onerror = picture; frame.append(v); wait = 25000 * pace;
   } else picture();
   s.stage.replaceChildren(frame);
   const bits = [it.sys, it.year || '', it.genre || '', it.players ? it.players + (it.players === '1' ? ' player' : ' players') : ''].filter(Boolean);
@@ -882,6 +1032,7 @@ function act(a) {
   if (top) {
     if (top.lock) return;
     if (MOVES[a]) tone();
+    if (top.onMove && MOVES[a]) return top.onMove(a);
     if (a === 'up') ovMove(top, 0, -1); else if (a === 'down') ovMove(top, 0, 1);
     else if (a === 'left') ovMove(top, -1, 0); else if (a === 'right') ovMove(top, 1, 0);
     else if (a === 'ok') (top.cur && top.cur.isConnected ? top.cur : document.activeElement)?.click?.();
@@ -922,6 +1073,13 @@ window.addEventListener('mousemove', e => {
   mouseX = e.screenX; mouseY = e.screenY;
   document.body.classList.add('mouse'); poke('the mouse moving');
 }, { passive: true });
+const trackball = () => !!(S.boot && S.boot.state.trackball);
+for (const t of ['mousedown', 'click', 'contextmenu', 'auxclick'])
+  window.addEventListener(t, e => {
+    if (!trackball() || !e.isTrusted) return; // act() clicks elements itself: those are not trusted events and pass through
+    e.preventDefault(); e.stopPropagation();
+    if (t === 'mousedown') act(e.button === 2 ? 'back' : e.button === 0 ? 'ok' : '');
+  }, true);
 window.addEventListener('mousedown', e => { if (saver) { stopSaver('a mouse click'); e.preventDefault(); e.stopPropagation(); } }, true);
 document.addEventListener('click', e => {
   if (S.stack.length) return; // overlay buttons carry their own handlers

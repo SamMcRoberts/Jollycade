@@ -52,3 +52,5 @@ func handOffToNewName() bool { return false }
 func migrateOldName()        {}
 
 func refreshShellIcons() {}
+
+func trackballWatcher(on func() bool, cb func(string)) {}

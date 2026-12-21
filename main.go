@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.9.2"
+const version = "2.0.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -45,6 +45,7 @@ type Config struct {
 type PlayStat struct {
 	N    int   `json:"n"`
 	Last int64 `json:"last"`
+	Secs int64 `json:"secs,omitempty"` // time played, counted from 2.0.0 on
 }
 
 type State struct {
@@ -68,6 +69,16 @@ type State struct {
 	MarqTitle  string `json:"marqueeSetTitle,omitempty"`
 	Fetched    bool   `json:"setsDownloaded,omitempty"` // every Polycade screensaver and marquee set has been downloaded once
 	IconVer    string `json:"iconSeen,omitempty"`       // version whose icon Windows was last told about
+	// 2.0.0
+	HideGame     map[string]bool `json:"hiddenGames,omitempty"`
+	HideSys      map[string]bool `json:"hiddenSystems,omitempty"`
+	Beaten       map[string]bool `json:"beaten,omitempty"`
+	Lock         string          `json:"lockCode,omitempty"`     // four stick moves, letters from "udlr"; "" = no lock
+	Trackball    bool            `json:"trackball,omitempty"`    // a trackball or spinner moves through the menus
+	Cheevos      bool            `json:"achievements,omitempty"` // RetroAchievements in RetroArch
+	CheevosHard  bool            `json:"achievementsHardcore,omitempty"`
+	CRT          string          `json:"crtLook,omitempty"`      // "", "light" or "heavy"
+	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
 }
 
 type App struct {
@@ -87,11 +98,12 @@ type App struct {
 	subsMu sync.Mutex
 	subs   map[chan string]bool
 
-	sess *Session
-	tool *exec.Cmd // RetroArch opened on its own menu from Settings
-	marq string    // id of the game the marquee display is showing, "" for none
-	seMu sync.Mutex
-	pcMu sync.Mutex
+	sess        *Session
+	tool        *exec.Cmd // RetroArch opened on its own menu from Settings
+	marq        string    // id of the game the marquee display is showing, "" for none
+	unlockUntil time.Time // the lock code was entered: settings stay open until then
+	seMu        sync.Mutex
+	pcMu        sync.Mutex
 }
 
 var app *App
@@ -179,6 +191,7 @@ func main() {
 		app.rescan()
 	}()
 	go padWatcher(app.onPad)
+	go trackballWatcher(app.trackballOn, app.onPad)
 	migrateOldName()
 	if app.st.IconVer != version { // a new build can carry a new icon: have Windows look again, once
 		app.st.IconVer = version
@@ -365,11 +378,24 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (a *App) routes(mux *http.ServeMux, pre string) {
 	sub, _ := fs.Sub(uiFS, "ui")
 	mux.Handle(pre+"/", http.StripPrefix(pre+"/", http.FileServer(http.FS(sub))))
-	h := func(path string, f http.HandlerFunc) { mux.HandleFunc(pre+path, f) }
+	h := func(path string, f http.HandlerFunc) {
+		if guarded[path] {
+			inner := f
+			f = func(w http.ResponseWriter, r *http.Request) {
+				if a.locked() {
+					writeJSON(w, map[string]any{"ok": false, "locked": true, "error": "Locked. Enter the code in Settings first."})
+					return
+				}
+				inner(w, r)
+			}
+		}
+		mux.HandleFunc(pre+path, f)
+	}
 
 	a.setupRoutes(h)
 	a.extraRoutes(h)
 	a.cabinetRoutes(h)
+	a.v2Routes(h)
 	h("/sysimg", a.hSysImg)
 	h("/api/boot", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.boot()) })
 	h("/api/games", a.hGames)
@@ -407,6 +433,21 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		if v := r.URL.Query().Get("marquee"); v != "" {
 			a.st.NoMarq = v != "1"
 			defer a.showMarquee(a.marq)
+		}
+		if v := r.URL.Query().Get("trackball"); v != "" {
+			a.st.Trackball = v == "1"
+		}
+		if v := r.URL.Query().Get("cheevos"); v != "" {
+			a.st.Cheevos = v == "1"
+		}
+		if v := r.URL.Query().Get("cheevosHard"); v != "" {
+			a.st.CheevosHard = v == "1"
+		}
+		if v := r.URL.Query().Get("crt"); v == "off" || v == "light" || v == "heavy" {
+			a.st.CRT = strings.TrimPrefix(v, "off")
+		}
+		if v := r.URL.Query().Get("attractSpeed"); v == "normal" || v == "slow" || v == "fast" {
+			a.st.AttractSpeed = strings.TrimPrefix(v, "normal")
 		}
 		if v := r.URL.Query().Get("attract"); v != "" {
 			a.st.Attract = v == "1"
@@ -463,12 +504,13 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 }
 
 func (a *App) boot() map[string]any {
+	hid := a.hiddenSnap()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	counts := map[string][2]int{}
 	total, uniq, roms := 0, 0, 0
 	for _, g := range a.games {
-		if g.Hidden {
+		if g.Hidden || hid.has(g) {
 			continue
 		}
 		if !isPC(g) {
@@ -492,7 +534,8 @@ func (a *App) boot() map[string]any {
 		}
 	}
 	a.stMu.Lock()
-	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutes(), "sysSort": a.st.SysSort}
+	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutes(), "sysSort": a.st.SysSort,
+		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed}
 	var all [][2]string
 	for _, s := range systems {
 		if s.Emu != "pc" {
@@ -512,7 +555,8 @@ func (a *App) boot() map[string]any {
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].
 func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	sys, view, all := q.Get("sys"), q.Get("view"), q.Get("all") == "1"
+	sys, view, all, col := q.Get("sys"), q.Get("view"), q.Get("all") == "1", q.Get("col")
+	hid, beaten := a.hiddenSnap(), a.beatenSnap()
 	terms := strings.Fields(strings.ToLower(q.Get("q")))
 	a.stMu.Lock()
 	fav := make(map[string]bool, len(a.st.Fav))
@@ -529,6 +573,9 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 	var list []*Game
 	for _, g := range a.games {
 		if sys != "" && g.Sys != sys {
+			continue
+		}
+		if hid.has(g) || (col != "" && !a.inCollection(g, col, beaten)) {
 			continue
 		}
 		switch view {
@@ -575,7 +622,7 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 			list = list[:60]
 		}
 	}
-	rows := make([][5]any, len(list))
+	rows := make([][6]any, len(list))
 	for i, g := range list {
 		img := 0
 		if g.Image != "" {
@@ -583,7 +630,11 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 		} else if a.artWanted(g) {
 			img = 2
 		}
-		rows[i] = [5]any{g.ID, g.Title, g.Tags, g.Sys, img}
+		done := 0
+		if beaten[g.ID] {
+			done = 1
+		}
+		rows[i] = [6]any{g.ID, g.Title, g.Tags, g.Sys, img, done}
 	}
 	writeJSON(w, map[string]any{"rows": rows})
 }
@@ -610,10 +661,13 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	a.stMu.Lock()
 	fav := a.st.Fav[id]
 	ps := a.st.Plays[id]
+	beaten, hiddenByUser := a.st.Beaten[id], a.st.HideGame[id]
 	a.stMu.Unlock()
+	_, manual := a.manualFor(g)
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
-		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "", "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch"}
+		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "", "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
+		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
 	if emuErr != nil {
 		res["problem"] = emuErr.Error()
 	} else if miss := a.missingBIOS(s); len(miss) > 0 {

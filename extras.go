@@ -163,10 +163,11 @@ func (a *App) extraRoutes(h func(string, http.HandlerFunc)) {
 			items = append(items, map[string]any{"src": "saver?i=" + strconv.Itoa(i), "kind": f.kind})
 		}
 		if len(items) == 0 { // nothing to loop: show off the library instead
+			hid := a.hiddenSnap()
 			a.mu.RLock()
 			var pool []*Game
 			for _, g := range a.games {
-				if g.PrimAll && !g.Hidden && (g.Video != "" || g.Image != "") {
+				if g.PrimAll && !g.Hidden && !hid.has(g) && (g.Video != "" || g.Image != "") {
 					pool = append(pool, g)
 				}
 			}
@@ -202,10 +203,11 @@ func (a *App) extraRoutes(h func(string, http.HandlerFunc)) {
 // video or a picture come first in the draw, so a library with any media at all
 // never shows an empty stage; a library with none still scrolls, on titles alone.
 func (a *App) attractRun(n int) []map[string]any {
+	hid := a.hiddenSnap()
 	a.mu.RLock()
 	var rich, plain []*Game
 	for _, g := range a.games {
-		if !g.PrimAll || g.Hidden {
+		if !g.PrimAll || g.Hidden || hid.has(g) {
 			continue
 		}
 		if g.Video != "" || g.Image != "" {

@@ -1,8 +1,48 @@
-JOLLYCADE 1.9.2
+JOLLYCADE 2.0.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.0.0
+------------
+  Collections   A new entry in the side bar. Two Players, Four Players,
+                Beaten, and one tile per genre in your library, built from
+                your gamelist data. Surprise Me opens a random game.
+  More          On every game page. Mark as Beaten, Controls, Manual, and
+                Hide This Game.
+  Hide          Hide single games (More, Hide This Game) and whole systems
+                (Settings > Games > Show or Hide Systems). Hidden things
+                leave every list, attract mode included. Nothing is deleted.
+                Settings > Games > Hidden Games brings a game back.
+  Lock          Settings > General > Lock. A code of four stick moves keeps
+                Settings shut, and with it everything that hides, resets,
+                updates or closes Jollycade. It stays open for ten minutes
+                after the code. This is a kid and guest lock, not security:
+                if the code is lost, delete "lockCode" from data\state.json.
+  Controls      A card showing what each panel button does in this game,
+                for NES, SNES, Genesis, Master System, Game Gear, Game Boy,
+                GBA, PC Engine, PlayStation and Neo Geo. It reads your
+                RetroArch controller maps. On the game page and the pause menu.
+  Manual        If a game has a manual (a PDF or picture named like the ROM
+                in a "manuals" folder next to it), it opens from the game
+                page and the pause menu.
+  Play time     The game page shows how long you have played, counted from
+                this version on, and a Beaten badge on the tile.
+  CRT Look      Settings > Emulators > CRT Look: off, light or heavy. Uses
+                RetroArch's own CRT shaders. Update Emulators downloads them
+                if they are missing.
+  Achievements  Settings > Emulators > Achievements turns RetroAchievements
+                on. Sign In opens RetroArch, where you enter your user name
+                and password; Jollycade never sees them. Hardcore Mode
+                switches off save states and Resume while a game runs.
+  Trackball     Settings > General > Trackball Navigation. Rolling a
+                trackball or spinner moves through the menus, left button
+                selects, right button goes back.
+  Attract Speed Settings > Screensavers, when Attract Mode is on: normal,
+                slow or fast.
+
+Not in 2.0.0: per-game bezels and MAME high score tables.
 
 NEW IN 1.9.0
 ------------

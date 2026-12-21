@@ -429,11 +429,22 @@ func (a *App) launch(id, mode string) error {
 		kv("pause_nonactive", "true")
 		kv("config_save_on_exit", "false")
 		kv("video_fullscreen", "true")
+		a.stMu.Lock()
+		cheevos, hard, crt := a.st.Cheevos, a.st.CheevosHard, a.st.CRT
+		a.stMu.Unlock()
+		kv("cheevos_enable", strconv.FormatBool(cheevos))
+		if cheevos {
+			kv("cheevos_hardcore_mode_enable", strconv.FormatBool(hard))
+		}
+		shader := a.crtShader(crt)
 		if err := os.WriteFile(ov, b.Bytes(), 0o644); err != nil {
 			return err
 		}
 		exe, cwd = a.raExe(), a.cfg.RetroArchDir
 		args = []string{"-L", a.corePath(core), g.Path, "--appendconfig", ov, "-v"}
+		if shader != "" {
+			args = append(args, "--set-shader="+shader)
+		}
 	case "mame":
 		exe, cwd = a.mameExe(), a.cfg.MameDir
 		rom := stem(g.Path)
@@ -472,6 +483,7 @@ func (a *App) launch(id, mode string) error {
 		}
 		a.seMu.Unlock()
 		dur := time.Since(s.started)
+		a.addPlaytime(g.ID, dur)
 		logf("exit: %s after %s (%v)", g.Title, dur.Round(time.Second), err)
 		ev := map[string]any{"state": "ended", "id": g.ID}
 		if dur < 5*time.Second {

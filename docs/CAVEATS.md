@@ -17,6 +17,9 @@ Everything was developed against a single Polycade cabinet running Polycade soft
 These pass automated tests or a headless browser run, and have **not** been confirmed on real hardware:
 
 - The Polycade screensaver gallery download (tested against a stand-in server with the same response shape)
+- **2.0.0 features that need real hardware and have had none:** trackball navigation (Windows-only code, never run), the CRT look (the shader is handed to RetroArch with `--set-shader`; whether it loads depends on the video driver and the shader pack on the machine), RetroAchievements (Jollycade only switches it on in RetroArch's config), play time counting, and the Controls and Manual entries on the pause menu over a running game
+- The controls card is built from a table of each core's default layout plus the RetroArch remap file in use. The table covers ten system families and was written from the cores' documented defaults, not checked game by game. If a core's defaults differ, the card is wrong for that core
+- The lock is a convenience, not security. The code is stored in plain text in `data\state.json`
 - Attract mode (1.7.0). Run only in a headless browser against a 13-game test library, never on a cabinet or against a large real library
 - **The marquee display. This is the least tested part of the whole program.** The window that goes on the second screen is Windows-only code that has never been run, on any machine. Only the page it shows was tested, in a browser standing in for the second screen. It picks the first non-primary display, so a second monitor that is not a marquee gets it too. If it misbehaves, set `"noMarqueeDisplay": true` in `config.json`
 - The 1.6.0 Settings sections: control tester, Windows shortcuts, RetroArch menu launch, restart and shut down, all four resets
@@ -38,6 +41,7 @@ Jollycade never writes to Polycade's folders. The one thing it changes about Pol
 
 - Games, BIOS files, emulators
 - Console or brand logos
+- Per-game bezels and MAME high score tables
 - Polycade player accounts, the game store, commercial (coin) options, show/hide for single games
 
 ## Known rough edges

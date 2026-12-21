@@ -14,6 +14,9 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Marquee display support: on cabinets with a second screen, it shows the marquee of the game that is up, and Polycade's marquee decal sets the rest of the time
 - Polycade's screensaver gallery with live preview, your own screensaver files, or game previews
 - Menu tones, system pictures, control panel tester, button layout editing, emulator resets
+- Collections by players and genre, a random pick, hide games and systems, mark games beaten, play time
+- A stick-code lock for kids and guests, a controls card and manual viewer on the pause menu
+- CRT look, RetroAchievements, trackball and spinner navigation
 - One exe, no installer, no account, no telemetry
 
 It ships with **no games, no BIOS files and no emulators**.

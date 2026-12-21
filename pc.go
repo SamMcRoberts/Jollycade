@@ -472,6 +472,9 @@ loop:
 	}
 	a.seMu.Unlock()
 	logf("exit: %s after %s (started: %v)", s.g.Title, time.Since(s.started).Round(time.Second), seen)
+	if seen {
+		a.addPlaytime(s.g.ID, time.Since(s.started))
+	}
 	ev := map[string]any{"state": "ended", "id": s.g.ID}
 	if failed {
 		ev["failed"] = true

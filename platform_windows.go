@@ -391,8 +391,18 @@ func autostartOn() bool {
 		return false
 	}
 	defer k.Close()
-	_, _, err = k.GetStringValue("Jollycade")
-	return err == nil
+	if _, _, err = k.GetStringValue("Jollycade"); err == nil {
+		return true
+	}
+	return legacyRun(k)
+}
+
+// legacyRun: before 1.6 the program was called Arcade and its startup entry carried that
+// name. An "Arcade" entry that starts this very exe still counts as ours.
+func legacyRun(k registry.Key) bool {
+	v, _, err := k.GetStringValue("Arcade")
+	exe, _ := os.Executable()
+	return err == nil && exe != "" && strings.EqualFold(strings.Trim(v, `"`), exe)
 }
 
 func setAutostart(on bool) error {
@@ -406,8 +416,16 @@ func setAutostart(on bool) error {
 		return err
 	}
 	defer k.Close()
+	old, _ := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if legacyRun(old) { // our own entry under the old name: never leave two
+		old.DeleteValue("Arcade")
+	}
+	old.Close()
 	if !on {
-		return k.DeleteValue("Jollycade")
+		if err := k.DeleteValue("Jollycade"); err != nil && err != registry.ErrNotExist {
+			return err
+		}
+		return nil
 	}
 	exe, _ := os.Executable()
 	return k.SetStringValue("Jollycade", `"`+exe+`"`)

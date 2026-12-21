@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.8.1"
+const version = "1.8.2"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -111,6 +111,9 @@ func main() {
 	dev := flag.Bool("dev", false, "serve the UI on a fixed port without a window")
 	dirFlag := flag.String("dir", "", "data directory (default: folder of the executable)")
 	flag.Parse()
+	if handOffToNewName() {
+		return
+	}
 
 	exe, _ := os.Executable()
 	dir := filepath.Dir(exe)
@@ -174,6 +177,7 @@ func main() {
 		app.rescan()
 	}()
 	go padWatcher(app.onPad)
+	migrateOldName()
 	if app.st.Setup {
 		go ensureShortcut()
 	}

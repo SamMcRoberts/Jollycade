@@ -816,3 +816,62 @@ func startMarquee(url, dataPath string) bool {
 	}()
 	return true
 }
+
+// ---------- the old name ----------
+//
+// Before 1.6 the program was called Arcade: Arcade.exe, an "Arcade" Start menu entry and an
+// "Arcade" startup entry. An install from then is carried over the first time Jollycade.exe
+// runs beside the old exe. Nothing is deleted: the old exe and shortcut move to backup\old-name.
+
+// handOffToNewName: started as Arcade.exe (by the old startup entry) with Jollycade.exe
+// sitting next to it. Start that one instead.
+func handOffToNewName() bool {
+	exe, err := os.Executable()
+	if err != nil || !strings.EqualFold(filepath.Base(exe), "Arcade.exe") {
+		return false
+	}
+	next := filepath.Join(filepath.Dir(exe), "Jollycade.exe")
+	if !exists(next) {
+		return false
+	}
+	startDetached(next)
+	return true
+}
+
+func migrateOldName() {
+	exe, err := os.Executable()
+	if err != nil || !strings.EqualFold(filepath.Base(exe), "Jollycade.exe") {
+		return
+	}
+	dir := filepath.Dir(exe)
+	old := filepath.Join(dir, "Arcade.exe")
+	if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
+		if v, _, e := k.GetStringValue("Arcade"); e == nil && strings.EqualFold(strings.Trim(v, `"`), old) {
+			if k.SetStringValue("Jollycade", `"`+exe+`"`) == nil {
+				k.DeleteValue("Arcade")
+				logf("rename: startup entry now starts Jollycade.exe")
+			}
+		}
+		k.Close()
+	}
+	if !exists(old) {
+		return
+	}
+	go func() {
+		bk := filepath.Join(dir, "backup", "old-name")
+		os.MkdirAll(bk, 0o755)
+		stamp := time.Now().Format("20060102-150405")
+		for i := 0; i < 15; i++ { // the old exe may still be closing after handing off
+			if os.Rename(old, filepath.Join(bk, "Arcade-"+stamp+".exe")) == nil {
+				logf("rename: moved the old Arcade.exe to %s", bk)
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		lnk := filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`, "Arcade.lnk")
+		if exists(lnk) && os.Rename(lnk, filepath.Join(bk, "Arcade-"+stamp+".lnk")) == nil {
+			logf("rename: moved the old Start menu shortcut to %s", bk)
+		}
+		ensureShortcut()
+	}()
+}

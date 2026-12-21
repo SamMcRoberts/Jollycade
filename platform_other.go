@@ -47,3 +47,6 @@ func killPID(pid int) {}
 
 func hasMarqueeDisplay() bool                { return os.Getenv("JOLLYCADE_FAKE_MARQUEE") != "" }
 func startMarquee(url, dataPath string) bool { return false }
+
+func handOffToNewName() bool { return false }
+func migrateOldName()        {}

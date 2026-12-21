@@ -182,6 +182,7 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 			}
 		}
 	}
+	loadPolycadeMeta(a.cfg.NoPolycadeList)
 	seen := map[string]bool{}
 	for i, j := range jobs {
 		if progress != nil {
@@ -347,6 +348,7 @@ func scanSystem(dir string, sys *System) []*Game {
 		if g.Video == "" {
 			g.Video = find("video/"+ls, "video/"+ls+"-video")
 		}
+		applyPolycadeMeta(g, sys, m != nil && strings.TrimSpace(m.Name) != "")
 		if g.Hidden {
 			g.Score -= 200
 		}

@@ -1,0 +1,121 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// fakePolycadeList lays out a ROM folder, Polycade's asset folder and a games.json
+// shaped like the one Polycade AGS 2.23.2 writes, and points the user config dir at it.
+func fakePolycadeList(t *testing.T) (roms string, assets string) {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("AppData", base)                     // Windows
+	t.Setenv("XDG_CONFIG_HOME", base)             // Linux
+	t.Setenv("HOME", filepath.Join(base, "home")) // macOS falls back to ~/Library/Application Support
+	roms = filepath.Join(base, "polycade", "games")
+	assets = filepath.Join(base, "polycade", "assets")
+	w := func(p, s string) {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w(filepath.Join(roms, "arcade", "1943.zip"), "rom")
+	w(filepath.Join(roms, "arcade", "1942a.zip"), "rom")
+	w(filepath.Join(roms, "snes", "ActRaiser (U) [!].zip"), "rom")
+	w(filepath.Join(roms, "nes", "Contra (U).zip"), "rom")
+	w(filepath.Join(assets, "arcade", "1943", "header-1.jpg"), "jpg")
+	w(filepath.Join(assets, "arcade", "1943", "marquee-1.jpeg"), "jpg")
+	w(filepath.Join(assets, "arcade", "1943", "trailerShort-1.mp4"), "mp4")
+	w(filepath.Join(assets, "snes", "actraiser", "hero-1.png"), "png")
+
+	entry := func(rom, title string, images, videos map[string]string) map[string]any {
+		return map[string]any{
+			"scanPath": filepath.Join(roms, rom), "title": title, "type": "game",
+			"longDescription": title + " long", "shortDescription": title + " short",
+			"developer": "Capcom", "publisher": map[string]any{"name": "not a string"}, "releaseDate": "1987-01-01T00:00:00.000Z",
+			"images": images, "videos": videos,
+		}
+	}
+	doc := map[string]any{"gamesMetadata": map[string]any{
+		"a": entry(filepath.Join("arcade", "1943.zip"), "1943 - The Battle of Midway",
+			map[string]string{"header": filepath.Join(assets, "arcade", "1943", "header-1.jpg"), "marquee": filepath.Join(assets, "arcade", "1943", "marquee-1.jpeg")},
+			map[string]string{"trailerShort": filepath.Join(assets, "arcade", "1943", "trailerShort-1.mp4")}),
+		"b": entry(filepath.Join("snes", "ActRaiser (U) [!].zip"), "ActRaiser",
+			map[string]string{"header": filepath.Join(assets, "snes", "actraiser", "header-missing.jpg"), "hero": filepath.Join(assets, "snes", "actraiser", "hero-1.png")}, nil),
+		"steam": map[string]any{"title": "Pinball FX", "steamID": "2328760"}, // no scanPath: ignored
+	}}
+	b, _ := json.Marshal(doc)
+	gl, _ := os.UserConfigDir()
+	w(filepath.Join(gl, "Polycade AGS", "games.json"), string(b))
+	return roms, assets
+}
+
+func scanByFile(t *testing.T, a *App, roms string) map[string]*Game {
+	t.Helper()
+	games, _ := a.scanRoots([]string{roms}, nil)
+	m := map[string]*Game{}
+	for _, g := range games {
+		m[filepath.Base(g.Path)] = g
+	}
+	return m
+}
+
+func TestPolycadeGameList(t *testing.T) {
+	roms, assets := fakePolycadeList(t)
+	a := &App{dir: t.TempDir()}
+	got := scanByFile(t, a, roms)
+
+	g := got["1943.zip"]
+	if g == nil || g.Title != "1943 - The Battle of Midway" {
+		t.Fatalf("arcade title should come from Polycade's list, got %+v", g)
+	}
+	if g.Image != filepath.Join(assets, "arcade", "1943", "header-1.jpg") || g.Marquee == "" || g.Video == "" {
+		t.Fatalf("arcade art: image %q marquee %q video %q", g.Image, g.Marquee, g.Video)
+	}
+	if g.Desc != "1943 - The Battle of Midway long" || g.Dev != "Capcom" || g.Pub != "" || g.Year != 1987 {
+		t.Fatalf("arcade facts: %q %q %q %d", g.Desc, g.Dev, g.Pub, g.Year)
+	}
+
+	s := got["ActRaiser (U) [!].zip"]
+	if s.Title != "ActRaiser" || s.Tags != "(U) [!]" {
+		t.Fatalf("console titles and tags stay from the file name: %q %q", s.Title, s.Tags)
+	}
+	if s.Image != filepath.Join(assets, "snes", "actraiser", "hero-1.png") {
+		t.Fatalf("a missing header falls back to the hero picture, got %q", s.Image)
+	}
+
+	if n := got["Contra (U).zip"]; n.Image != "" || n.Desc != "" {
+		t.Fatalf("a ROM Polycade does not know is left alone: %+v", n)
+	}
+	if got["1942a.zip"].Title != "1942a" {
+		t.Fatal("an arcade set Polycade does not know keeps its set name")
+	}
+}
+
+func TestPolycadeGameListYieldsToGamelist(t *testing.T) {
+	roms, _ := fakePolycadeList(t)
+	os.MkdirAll(filepath.Join(roms, "arcade", "images"), 0o755)
+	os.WriteFile(filepath.Join(roms, "arcade", "images", "1943-image.png"), []byte("png"), 0o644)
+	os.WriteFile(filepath.Join(roms, "arcade", "gamelist.xml"), []byte(`<gameList><game><path>./1943.zip</path><name>1943: The Battle of Midway (US)</name><desc>mine</desc></game></gameList>`), 0o644)
+	got := scanByFile(t, &App{dir: t.TempDir()}, roms)
+	g := got["1943.zip"]
+	if g.Title != "1943: The Battle of Midway" || g.Desc != "mine" || filepath.Base(g.Image) != "1943-image.png" {
+		t.Fatalf("gamelist.xml and media folders win: %q %q %q", g.Title, g.Desc, g.Image)
+	}
+	if g.Marquee == "" {
+		t.Fatal("what the gamelist lacks still comes from Polycade")
+	}
+}
+
+func TestPolycadeGameListOff(t *testing.T) {
+	roms, _ := fakePolycadeList(t)
+	a := &App{dir: t.TempDir()}
+	a.cfg.NoPolycadeList = true
+	if g := scanByFile(t, a, roms)["1943.zip"]; g.Title != "1943" || g.Image != "" {
+		t.Fatalf("skipPolycadeGameList: %q %q", g.Title, g.Image)
+	}
+}

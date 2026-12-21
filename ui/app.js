@@ -485,7 +485,8 @@ function openSearch() {
   const o = pushOverlay(wrap, {
     cols: 10, name: 'search', onBack: () => { if (q) { q = q.slice(0, -1); paint(); } else popOverlay(o); },
     onKey: e => {
-      if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { type(e.key.toLowerCase()); return true; }
+      if (e.key === 'Enter') { done(); return true; } // a real keyboard: Enter searches for what was typed, whichever on-screen key is lit
+      if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { type(e.key.toLowerCase()); select(o, go); return true; }
       if (e.key === 'Backspace') { q = q.slice(0, -1); paint(); return true; }
       return false;
     }, start: done,
@@ -689,7 +690,7 @@ async function renderSection() {
 
   else if (id === 'emus') {
     const h = await api('health'); if (tok !== secTok) return; S.health = h;
-    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : 'RetroArch, cores, OpenBOR', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
+    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : '', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
     btns = group('Reset');
     const kept = ' Nothing is deleted. The current files move to the backup folder.';
     add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' + kept));
@@ -740,7 +741,7 @@ function padTest() {
   for (let i = 0; i < 4; i++) {
     const row = el('div', 'pad'); row.hidden = true; row.append(el('strong', '', 'Player ' + (i + 1)));
     const stick = el('div', 'stick'); const dirs = {}; for (const d of ['up', 'left', 'right', 'down']) { dirs[d] = el('span', 'd ' + d, { up: '▲', left: '◀', right: '▶', down: '▼' }[d]); stick.append(dirs[d]); }
-    const keys = el('div', 'keys'); const chips = PAD_BTNS.map(([name, , c]) => { const k = el('span', 'key ' + c, name); keys.append(k); return k; });
+    const keys = el('div', 'pkeys'); const chips = PAD_BTNS.map(([name, , c]) => { const k = el('span', 'pkey ' + c, name); keys.append(k); return k; });
     row.append(stick, keys); rows.append(row); views.push({ row, dirs, chips });
   }
   const none = el('p', 'pad-none', 'No controller found. Check the control panel\'s USB cable.'); rows.append(none);
@@ -830,7 +831,7 @@ function buildAttract(s) {
   s.node.classList.add('attract');
   s.stage = el('div', 'at-stage'); s.info = el('div', 'at-info');
   s.wheelBox = el('div', 'at-wheel'); s.wheel = el('div', 'at-track'); s.wheelBox.append(s.wheel);
-  const hint = el('div', 'at-hint'); hint.append(el('b', 'key g', 'A'), el('span', '', 'Open This Game'), el('span', 'at-any', 'Any other button returns to the menu'));
+  const hint = el('div', 'at-hint'); hint.append(el('b', 'pkey g', 'A'), el('span', '', 'Open This Game'), el('span', 'at-any', 'Any other button returns to the menu'));
   s.node.append(s.stage, s.info, s.wheelBox, hint);
 }
 function stepAttract(s) {

@@ -1,20 +1,27 @@
-JOLLYCADE 1.7.0
+JOLLYCADE 1.7.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
 
-NEW IN 1.7.0: ATTRACT MODE
---------------------------
+NEW IN 1.7: ATTRACT MODE AND THE MARQUEE DISPLAY
+------------------------------------------------
 Settings > Screensavers > Attract Mode, on or off. When it is on, an idle
-cabinet scrolls through random games from your library on a wheel. Each game
-shows its video (or its picture), and the marquee at the top changes to that
-game's marquee art. A game with no marquee art gets its name as a lit sign.
-Press A to open the game on screen. Any other button returns to the menu.
-While it is on it plays in place of the chosen screensaver; turn it off and
-that screensaver comes back. It starts after the same idle time.
+cabinet scrolls through random games from your library on a wheel, showing
+each game's video or picture. Press A to open the game on screen. Any other
+button returns to the menu. While it is on it plays in place of the chosen
+screensaver; turn it off and that screensaver comes back. It starts after
+the same idle time.
 
-The marquee is on the main screen. A separate marquee monitor is not driven.
+Marquee display: only for cabinets with a second screen above the main one.
+If Windows has a second display, Jollycade opens a window on it at start and
+shows the marquee art of the game that is up: the one attract mode is on,
+the one whose page is open, the one being played. A game with no marquee art
+gets its name as a lit sign. Settings > Screensavers > Marquee Display turns
+it off and on; the button is only there when a second display is found.
+Nothing of the marquee is drawn on the main screen. A cabinet with one
+screen gets attract mode without it. To stop Jollycade ever using a second
+display, add "noMarqueeDisplay": true to config.json.
 
 NEW IN 1.6.0: SETTINGS FOR POLYCADE CABINETS
 --------------------------------------------

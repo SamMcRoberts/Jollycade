@@ -458,6 +458,33 @@ func (a *App) power(what string) error {
 	return cmd.Run()
 }
 
+// ---------- the marquee display ----------
+//
+// Only for cabinets with a second screen above the main one. A second window sits on that
+// screen and shows the marquee art of whichever game is up: the one attract mode is on, the
+// one whose page is open, the one being played. Nothing of this is drawn on the main screen.
+
+func (a *App) marqueeState(id string) map[string]any {
+	a.stMu.Lock()
+	off := a.st.NoMarq
+	a.stMu.Unlock()
+	m := map[string]any{"id": "", "title": "", "art": false, "off": off}
+	a.mu.RLock()
+	g := a.byID[id]
+	a.mu.RUnlock()
+	if g != nil && !off {
+		m["id"], m["title"], m["art"] = g.ID, g.Title, g.Marquee != ""
+	}
+	return m
+}
+
+func (a *App) showMarquee(id string) {
+	a.seMu.Lock()
+	a.marq = id
+	a.seMu.Unlock()
+	a.emit("marquee", a.marqueeState(id))
+}
+
 // ---------- routes ----------
 
 func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
@@ -545,6 +572,15 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		default:
 			reply(w, "", errors.New("unknown choice"))
 		}
+	})
+	h("/api/marquee", func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Has("id") {
+			a.showMarquee(q.Get("id"))
+		}
+		a.seMu.Lock()
+		id := a.marq
+		a.seMu.Unlock()
+		writeJSON(w, a.marqueeState(id))
 	})
 	h("/api/pads", func(w http.ResponseWriter, r *http.Request) {
 		padMu.Lock()

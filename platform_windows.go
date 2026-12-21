@@ -55,6 +55,7 @@ var (
 	pGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
 	pGetWindow                = user32.NewProc("GetWindow")
 	pSetFocus                 = user32.NewProc("SetFocus")
+	pEnumDisplayMonitors      = user32.NewProc("EnumDisplayMonitors")
 	pNtSuspendProcess         = ntdll.NewProc("NtSuspendProcess")
 	pNtResumeProcess          = ntdll.NewProc("NtResumeProcess")
 	uiHWND                    uintptr
@@ -731,4 +732,69 @@ func killPID(pid int) {
 		windows.TerminateProcess(h, 1)
 		windows.CloseHandle(h)
 	}
+}
+
+// ---------- the marquee display: a second screen, when the cabinet has one ----------
+
+var (
+	monMu   sync.Mutex
+	monList []monitorInfo
+	monCB   = syscall.NewCallback(func(mon, hdc, rc, lparam uintptr) uintptr {
+		mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		if r, _, _ := pGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+			monList = append(monList, mi)
+		}
+		return 1
+	})
+)
+
+// marqueeMonitor is the first display that is not the primary one.
+func marqueeMonitor() (rect, bool) {
+	monMu.Lock()
+	defer monMu.Unlock()
+	monList = monList[:0]
+	pEnumDisplayMonitors.Call(0, 0, monCB, 0)
+	if len(monList) < 2 {
+		return rect{}, false
+	}
+	for _, m := range monList {
+		if m.Flags&1 == 0 { // not MONITORINFOF_PRIMARY
+			return m.Monitor, true
+		}
+	}
+	return rect{}, false
+}
+
+func hasMarqueeDisplay() bool { _, ok := marqueeMonitor(); return ok }
+
+// startMarquee opens a borderless window that fills the second display and never takes
+// the keyboard focus. It runs on its own thread with its own message loop.
+func startMarquee(url, dataPath string) bool {
+	r, ok := marqueeMonitor()
+	if !ok {
+		return false
+	}
+	go func() {
+		runtime.LockOSThread()
+		w := webview2.NewWithOptions(webview2.WebViewOptions{
+			AutoFocus:     false,
+			DataPath:      dataPath,
+			WindowOptions: webview2.WindowOptions{Title: "Jollycade Marquee", Width: 800, Height: 300},
+		})
+		if w == nil {
+			logf("marquee: could not create the window")
+			return
+		}
+		defer w.Destroy()
+		h := uintptr(w.Window())
+		const gwlExStyle = ^uintptr(19)                       // -20
+		const exNoActivate, exToolWindow = 0x08000000, 0x0080 // no focus, no taskbar button
+		pSetWindowLongPtr.Call(h, gwlExStyle, exNoActivate|exToolWindow)
+		pSetWindowLongPtr.Call(h, gwlStyle, wsPopup|wsVisible)
+		const swpNoActivate = 0x0010
+		pSetWindowPos.Call(h, 0, uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), swpFrame|swpShow|swpNoZOrder|swpNoActivate)
+		w.Navigate(url)
+		w.Run()
+	}()
+	return true
 }

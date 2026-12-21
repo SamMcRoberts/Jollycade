@@ -376,6 +376,7 @@ func (a *App) launch(id, mode string) error {
 	if g == nil {
 		return errors.New("game not found")
 	}
+	a.showMarquee(g.ID)
 	a.seMu.Lock()
 	defer a.seMu.Unlock()
 	if a.sess != nil {

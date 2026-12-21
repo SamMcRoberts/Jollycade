@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Jollycade Marquee</title>
+<style>
+@font-face{font-family:Quicksand;font-weight:700;src:url(fonts/Quicksand-Bold.woff) format("woff");font-display:block}
+html,body{height:100%;margin:0;background:#000;overflow:hidden;cursor:none}
+body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);font-family:Quicksand,system-ui,sans-serif}
+.sign{min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:4vh 3vw;animation:flip .55s cubic-bezier(.2,.8,.2,1) both}
+.sign img{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
+.name{font-weight:700;line-height:1.05;text-align:center;color:#fff;font-size:min(46vh,calc(150vw/var(--len)));letter-spacing:.02em;text-shadow:0 0 .12em #fff,0 0 .4em #3d7bff,0 0 .9em #3d7bff;overflow-wrap:anywhere}
+@keyframes flip{from{opacity:0;transform:perspective(60rem) rotateX(-75deg)}}
+@media (prefers-reduced-motion:reduce){.sign{animation:none}}
+</style>
+</head>
+<body>
+<script>
+// The marquee display. It only ever shows what the main window tells it to.
+let shown = null;
+function sign(text) { const n = document.createElement('span'); n.className = 'name'; n.textContent = text; n.style.setProperty('--len', Math.max(8, text.length)); return n; }
+function show(m) {
+  const key = m.off ? 'off' : m.id + '|' + m.title; if (key === shown) return; shown = key;
+  const box = document.createElement('div'); box.className = 'sign';
+  if (m.off) { document.body.replaceChildren(); return; }
+  if (!m.id) box.append(sign('Jollycade'));
+  else if (m.art) { const i = new Image(); i.alt = m.title; i.onerror = () => box.replaceChildren(sign(m.title)); i.src = 'img?id=' + encodeURIComponent(m.id) + '&k=marquee'; box.append(i); }
+  else box.append(sign(m.title));
+  document.body.replaceChildren(box);
+}
+const load = () => fetch('api/marquee').then(r => r.json()).then(show).catch(() => {});
+function listen() {
+  const es = new EventSource('api/events');
+  es.onopen = load;
+  es.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === 'marquee') show(m.data); } catch (_) {} };
+  es.onerror = () => { es.close(); setTimeout(listen, 2000); };
+}
+load(); listen();
+</script>
+</body>
+</html>

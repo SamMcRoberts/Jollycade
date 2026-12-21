@@ -18,6 +18,7 @@ These pass automated tests or a headless browser run, and have **not** been conf
 
 - The Polycade screensaver gallery download (tested against a stand-in server with the same response shape)
 - Attract mode (1.7.0). Run only in a headless browser against a 13-game test library, never on a cabinet or against a large real library
+- **The marquee display. This is the least tested part of the whole program.** The window that goes on the second screen is Windows-only code that has never been run, on any machine. Only the page it shows was tested, in a browser standing in for the second screen. It picks the first non-primary display, so a second monitor that is not a marquee gets it too. If it misbehaves, set `"noMarqueeDisplay": true` in `config.json`
 - The 1.6.0 Settings sections: control tester, Windows shortcuts, RetroArch menu launch, restart and shut down, all four resets
 - Launching a Steam game from Jollycade. Xbox app and GOG support has only seen fake fixtures
 - Box art download (requests were made, a successful download was never observed)
@@ -36,7 +37,7 @@ Jollycade never writes to Polycade's folders. The one thing it changes about Pol
 - Games, BIOS files, emulators
 - Console or brand logos
 - Polycade player accounts, the game store, commercial (coin) options, show/hide for single games
-- Anything on a second (marquee) screen. Attract mode's marquee is drawn on the main screen
+- Polycade's own marquee decal sets
 
 ## Known rough edges
 

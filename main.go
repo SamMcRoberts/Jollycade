@@ -25,20 +25,21 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.7.0"
+const version = "1.7.1"
 
 type Config struct {
-	RomRoots     []string          `json:"romRoots"`
-	RetroArchDir string            `json:"retroarchDir"`
-	MameDir      string            `json:"mameDir"`
-	OpenBORExe   string            `json:"openborExe"`
-	ImportFrom   string            `json:"importEmulatorsFrom"`
-	PolycadeAPI  string            `json:"polycadeApi,omitempty"`
-	Fullscreen   bool              `json:"fullscreen"`
-	CoreURL      string            `json:"coreDownloadUrl"`
-	RetroArchURL string            `json:"retroarchDownloadUrl"`
-	FolderMap    map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
-	NoPC         bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
+	RomRoots         []string          `json:"romRoots"`
+	RetroArchDir     string            `json:"retroarchDir"`
+	MameDir          string            `json:"mameDir"`
+	OpenBORExe       string            `json:"openborExe"`
+	ImportFrom       string            `json:"importEmulatorsFrom"`
+	PolycadeAPI      string            `json:"polycadeApi,omitempty"`
+	NoMarqueeDisplay bool              `json:"noMarqueeDisplay,omitempty"` // never open a window on a second display
+	Fullscreen       bool              `json:"fullscreen"`
+	CoreURL          string            `json:"coreDownloadUrl"`
+	RetroArchURL     string            `json:"retroarchDownloadUrl"`
+	FolderMap        map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
+	NoPC             bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
 }
 
 type PlayStat struct {
@@ -62,6 +63,7 @@ type State struct {
 	SaverID    int    `json:"saverId,omitempty"`
 	SaverTitle string `json:"saverTitle,omitempty"`
 	Attract    bool   `json:"attractMode,omitempty"` // when on, attract mode plays in place of the chosen screensaver
+	NoMarq     bool   `json:"marqueeOff,omitempty"`  // the separate marquee display, when the cabinet has one
 }
 
 type App struct {
@@ -83,6 +85,7 @@ type App struct {
 
 	sess *Session
 	tool *exec.Cmd // RetroArch opened on its own menu from Settings
+	marq string    // id of the game the marquee display is showing, "" for none
 	seMu sync.Mutex
 	pcMu sync.Mutex
 }
@@ -176,6 +179,9 @@ func main() {
 	if *dev {
 		fmt.Println(url)
 		select {}
+	}
+	if !app.cfg.NoMarqueeDisplay && startMarquee(url+"marquee.html", filepath.Join(dir, "data", "webview-marquee")) {
+		logf("marquee: second display found, marquee window opened on it")
 	}
 	runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
 	if s := app.sess; s != nil && !s.pc { // an emulator is closed with Jollycade; a store game is left running
@@ -381,6 +387,10 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		if v := r.URL.Query().Get("sounds"); v != "" {
 			a.st.Mute = v != "1"
 		}
+		if v := r.URL.Query().Get("marquee"); v != "" {
+			a.st.NoMarq = v != "1"
+			defer a.showMarquee(a.marq)
+		}
 		if v := r.URL.Query().Get("attract"); v != "" {
 			a.st.Attract = v == "1"
 		}
@@ -479,7 +489,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": !a.st.NoMarq, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].

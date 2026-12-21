@@ -313,7 +313,7 @@ function pushOverlay(node, opts = {}) {
 }
 function popOverlay(o) {
   const i = o ? S.stack.indexOf(o) : S.stack.length - 1; if (i < 0) return;
-  S.stack.splice(i, 1)[0].node.remove();
+  const gone = S.stack.splice(i, 1)[0]; gone.node.remove(); if (gone.name === 'detail' && !S.session) setMarquee('');
   if (S.stack.length) { const t = S.stack[S.stack.length - 1]; select(t, t.cur && t.cur.isConnected ? t.cur : ovItems(t)[0]); }
   else { document.querySelector('main').inert = false; side.inert = false; applyFocus(); }
   hints();
@@ -355,6 +355,7 @@ function ovMove(o, dx, dy) {
 /* ---------- game detail ---------- */
 const playersText = p => p ? (p === '1' ? '1 player' : p + ' players') : '';
 async function openDetail(id) {
+  setMarquee(id);
   const d = await api('game', { id }); const g = d.game;
   const node = el('div', 'ov detail'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-label', g.title);
   if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}")`; node.append(bg); }
@@ -611,6 +612,7 @@ async function renderSection() {
     add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
     add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
     add('Preview Now', '', () => startSaver(true));
+    if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
     btns = group('Choose a Screensaver');
     const stage = el('div', 'prev-stage'), cap = el('div', 'prev-cap'); right.append(stage, cap);
     const show = info => { clearTimeout(prevT); cap.replaceChildren(el('strong', '', info.title), el('span', '', info.text)); prevT = setTimeout(() => {
@@ -788,14 +790,15 @@ function nextSaver() {
   if (it.title) { const cap = el('div', 'saver-cap'); cap.append(el('strong', '', it.title), el('span', '', it.sys)); frame.append(cap); }
   s.node.replaceChildren(frame);
 }
-/* attract mode: a wheel of random games that scrolls by itself, the marquee changing with each one */
+/* attract mode: a wheel of random games that scrolls by itself. On a cabinet with a marquee display, that display follows it. */
+function setMarquee(id) { if (S.boot && S.boot.marqueeDisplay) api('marquee', { id: id || '' }).catch(() => {}); }
 const WHEEL_SIDE = 3; // names shown above and below the one in the middle
 function buildAttract(s) {
   s.node.classList.add('attract');
-  s.marquee = el('div', 'at-marquee'); s.stage = el('div', 'at-stage'); s.info = el('div', 'at-info');
+  s.stage = el('div', 'at-stage'); s.info = el('div', 'at-info');
   s.wheelBox = el('div', 'at-wheel'); s.wheel = el('div', 'at-track'); s.wheelBox.append(s.wheel);
   const hint = el('div', 'at-hint'); hint.append(el('b', 'key g', 'A'), el('span', '', 'Open This Game'), el('span', 'at-any', 'Any other button returns to the menu'));
-  s.node.append(s.marquee, s.stage, s.info, s.wheelBox, hint);
+  s.node.append(s.stage, s.info, s.wheelBox, hint);
 }
 function stepAttract(s) {
   const n = s.items.length; s.i = (s.i + 1) % n; const it = s.items[s.i];
@@ -803,11 +806,7 @@ function stepAttract(s) {
   const rows = [];
   for (let d = -WHEEL_SIDE - 1; d <= WHEEL_SIDE + 1; d++) { const g = s.items[((s.i + d) % n + n) % n]; const r = el('div', 'at-row' + (d === 0 ? ' cur' : ''), g.title); r.style.setProperty('--d', Math.abs(d)); rows.push(r); }
   const track = el('div', 'at-track' + (s.at2 ? ' roll' : '')); track.append(...rows); s.wheel.replaceWith(track); s.wheel = track; s.at2 = true;
-  // the marquee: the game's own marquee art when the library has it, else its name set as a sign
-  const sign = el('div', 'at-sign');
-  const text = () => { const t = el('span', 'at-name', it.title); t.style.setProperty('--len', Math.max(8, it.title.length)); sign.replaceChildren(t); };
-  if (it.marquee) { const m = new Image(); m.alt = ''; m.onerror = text; m.src = 'img?id=' + encodeURIComponent(it.id) + '&k=marquee'; sign.append(m); } else text();
-  s.marquee.replaceChildren(sign);
+  setMarquee(it.id); // the separate marquee display, on cabinets that have one
   // the stage: video first, then the picture, then a plain card
   const frame = el('div', 'at-frame'); let wait = 9000;
   const card = () => { frame.replaceChildren(el('div', 'at-card', it.sys)); };
@@ -824,6 +823,7 @@ function stepAttract(s) {
 function stopSaver(why) {
   if (!saver) return;
   api('log', { m: `screensaver ended after ${Math.round((Date.now() - saver.at) / 1000)}s by ${why || 'a game starting'}` }).catch(() => {});
+  if (saver.attract && why !== 'opening a game') setMarquee('');
   clearTimeout(saver.t); saver.node.remove(); saver = null; armIdle();
 }
 
@@ -908,7 +908,7 @@ function listen() {
     else if (type === 'cores') { S.coreMsg = data.msg; setStatus(); if (data.done) { const pr = data.problems || []; toast(pr.length ? 'Finished with problems:\n' + pr.join('\n') : `Emulators are up to date (${data.installed} of ${data.wanted} cores installed)`, pr.length > 0 || data.installed < data.wanted); if (S.view === 'settings') showSettings(true); } }
     else if (type === 'session') {
       if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); setTimeout(() => { if (S.session && !menuOv) showPlaying(data.session.title, 'Now playing. Press Exit for the pause menu.', true); }, 2500); }
-      else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } }
+      else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (!S.stack.some(o => o.name === 'detail')) setMarquee(''); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } }
     }
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);

@@ -44,3 +44,6 @@ func pidsUnder(d []string) []int {
 	return nil
 }
 func killPID(pid int) {}
+
+func hasMarqueeDisplay() bool                { return os.Getenv("JOLLYCADE_FAKE_MARQUEE") != "" }
+func startMarquee(url, dataPath string) bool { return false }

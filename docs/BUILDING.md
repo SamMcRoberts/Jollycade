@@ -27,6 +27,7 @@ Serves the UI at `http://127.0.0.1:8777/dev/` for any browser. On non-Windows bu
 - `JOLLYCADE_FAKE_STEAM=<dir>` pretends Steam is installed there
 - `JOLLYCADE_FAKE_RUNNING=<file>` pretends a store game is running while the file exists
 - `JOLLYCADE_FAKE_PAD=1` pretends one controller is connected
+- `JOLLYCADE_FAKE_MARQUEE=1` pretends a marquee display is attached. Open `/dev/marquee.html` in a second browser window to stand in for it
 - `"polycadeApi"` in `config.json` points the screensaver gallery at another server
 
 ## Tests
@@ -46,7 +47,7 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 | `scan.go` | ROM scan, gamelist.xml, duplicate grouping |
 | `emu.go` | launching, the pause menu, save slots |
 | `pc.go` | Steam, Xbox app and GOG libraries |
-| `cabinet.go` | screensaver gallery, control test, resets, Windows shortcuts |
+| `cabinet.go` | screensaver gallery, marquee display state, control test, resets, Windows shortcuts |
 | `extras.go` | menu tones and screensaver sources |
 | `sysart.go` | system pictures |
 | `setup.go` | first-run setup, folder picker, box art |

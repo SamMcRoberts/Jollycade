@@ -615,6 +615,7 @@ func (a *App) onPad(ev string) {
 		a.sessionCmd("resume", 0)
 	} else {
 		a.openMenu(s)
+		a.reclaimFromSteam(s)
 	}
 }
 
@@ -671,6 +672,41 @@ func (a *App) watchFirewall(s *Session) {
 					a.refocusGame(s)
 				}
 			}
+		}
+	}()
+}
+
+// Once Steam has run, it treats the controller's Guide button as its own and
+// jumps to the front, and on a cabinet that is the same press as Exit: the
+// pause menu opens behind Steam. Unless a Steam game is what is being played,
+// take the front back for a few seconds after Exit opens the menu. Asking Windows
+// for the front is not enough, as Steam takes it straight back, so Steam's
+// window is minimized. Turning off "Guide Button Focuses Steam" in Steam's
+// controller settings stops it at the source, and the player is told so once.
+func (a *App) reclaimFromSteam(s *Session) {
+	if s.g.Sys == "steam" || !a.steamWatch.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer a.steamWatch.Store(false)
+		took := 0
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if a.session() != s { // the game ended: nothing to protect any more
+				return
+			}
+			exe := foregroundExe()
+			if exe != "steam.exe" && exe != "steamwebhelper.exe" {
+				continue
+			}
+			took++
+			if took == 1 {
+				logf("pad: Steam (%s) took the front after Exit; minimizing it and bringing Jollycade back", exe)
+			}
+			minimizeForeground()
+			focusUI()
+		}
+		if took > 0 && a.steamHinted.CompareAndSwap(false, true) {
+			a.emit("state", map[string]any{"ok": false, "msg": "Steam grabbed the Exit button. In Steam, open Settings > Controller and turn off \"Guide Button Focuses Steam\" to stop this."})
 		}
 	}()
 }

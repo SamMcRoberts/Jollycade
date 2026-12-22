@@ -125,7 +125,7 @@ func TestPCSession(t *testing.T) {
 	if err := a.launch(g.ID, "fresh"); err != nil {
 		t.Fatal(err)
 	}
-	s := a.sess
+	s := a.session()
 	if s == nil || !s.pc || a.launch(g.ID, "fresh") == nil {
 		t.Fatal("session not started, or a second launch was allowed")
 	}
@@ -151,14 +151,14 @@ func TestPCSession(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("did not notice the game closing")
 	}
-	if a.sess != nil || a.st.Plays[g.ID].N != 1 {
+	if a.session() != nil || a.st.Plays[g.ID].N != 1 {
 		t.Fatalf("session not cleared or play not counted: %+v", a.st.Plays[g.ID])
 	}
 	// cancelling a game that never appeared
 	if err := a.launch(g.ID, "fresh"); err != nil {
 		t.Fatal(err)
 	}
-	s = a.sess
+	s = a.session()
 	a.exitGame()
 	select {
 	case <-s.done:

@@ -14,6 +14,10 @@ func quitUI()                                     {}
 func focusUI()                                    {}
 func focusProcess(pid int) bool                   { return false }
 func closeProcessWindow(pid int)                  {}
+func foregroundExe() string                       { return "" }
+func firewallAlert() uintptr                      { return 0 }
+func raiseWindow(h uintptr)                       {}
+func visibleWindows() map[uintptr]string          { return nil }
 func suspendProcess(pid int)                      {}
 func resumeProcess(pid int)                       {}
 func padWatcher(cb func(string)) {

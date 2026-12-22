@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -104,6 +105,8 @@ type App struct {
 	unlockUntil time.Time // the lock code was entered: settings stay open until then
 	seMu        sync.Mutex
 	pcMu        sync.Mutex
+
+	fwHinted atomic.Bool // the Windows Firewall tip was shown
 }
 
 var app *App

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -345,6 +346,7 @@ type Session struct {
 	cmd       *exec.Cmd
 	started   time.Time
 	menu      bool
+	menuShown atomic.Bool // s.menu, for goroutines that do not run the menu
 	suspended bool
 	scratch   string // the state file RetroArch itself writes this session
 	pc        bool   // a store game: no child process of ours, followed by its install folder
@@ -474,6 +476,9 @@ func (a *App) launch(id, mode string) error {
 	a.sess = s
 	a.countPlay(id)
 	a.emit("session", map[string]any{"state": "running", "session": s.info()})
+	if sys.Emu == "retroarch" {
+		a.watchFirewall(s)
+	}
 	go func() {
 		err := cmd.Wait()
 		close(s.done)
@@ -540,8 +545,90 @@ func (a *App) onPad(ev string) {
 	}
 }
 
+// watchFirewall looks after Windows Defender Firewall's prompt. Windows asks once
+// for every new copy of RetroArch, because RetroArch listens for Jollycade's
+// commands on all network interfaces. The prompt opens behind the full-screen
+// game, so the screen looks frozen while the game waits. For the first 30
+// seconds of a session, and for as long as a prompt is open, Jollycade raises
+// the prompt; once it is answered, the game or the pause menu comes back to the
+// front. Either answer works: Jollycade only talks to RetroArch on this PC.
+func (a *App) watchFirewall(s *Session) {
+	go func() {
+		open := false
+		seen := visibleWindows() // windows that appear during the watch are logged, in case a prompt goes unrecognised
+		for end := time.Now().Add(30 * time.Second); open || time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+			select {
+			case <-s.done:
+				return
+			default:
+			}
+			for h, d := range visibleWindows() {
+				if _, ok := seen[h]; !ok && len(seen) < 200 {
+					seen[h] = d
+					logf("window: %s appeared during the game", d)
+				}
+			}
+			if h := firewallAlert(); h != 0 {
+				if !open {
+					open = true
+					// Older RetroArch (Polycade's 1.8.5) puts its full-screen picture straight on
+					// the display, over every window, so the raised prompt stays out of sight. A
+					// window can be covered: leave full screen until the prompt is answered.
+					// Jollycade always starts RetroArch full screen, so the toggle turns it off.
+					ra("FULLSCREEN_TOGGLE")
+					logf("firewall: Windows is asking whether RetroArch may use the network; leaving full screen and bringing the prompt to the front")
+					if a.fwHinted.CompareAndSwap(false, true) {
+						a.emit("notice", map[string]any{"msg": "Windows Firewall asked about RetroArch. Jollycade only talks to RetroArch on this PC, so either answer is fine. Windows asks once for each new copy of RetroArch."})
+					}
+				}
+				raiseWindow(h)
+				continue
+			}
+			if open {
+				open = false
+				ra("FULLSCREEN_TOGGLE")
+				logf("firewall: prompt answered; back to full screen and the game")
+				if s.menuShown.Load() {
+					focusUI()
+				} else {
+					a.refocusGame(s)
+				}
+			}
+		}
+	}()
+}
+
+// refocusGame brings RetroArch back to the front after it has gone back to full
+// screen. Older RetroArch swaps in a new window when it changes mode: the old
+// one can still be in front for a moment, and when it closes Windows hands the
+// front to Jollycade. So keep at it until RetroArch has held the front for a
+// full second, for up to six seconds.
+func (a *App) refocusGame(s *Session) {
+	held := 0
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		select {
+		case <-s.done:
+			return
+		default:
+		}
+		if s.menuShown.Load() { // the pause menu opened meanwhile: it owns the front
+			return
+		}
+		if foregroundExe() == "retroarch.exe" {
+			if held++; held >= 5 {
+				return
+			}
+			continue
+		}
+		held = 0
+		focusProcess(s.cmd.Process.Pid)
+	}
+	logf("firewall: RetroArch did not take the front back; %q is in front", foregroundExe())
+}
+
 func (a *App) openMenu(s *Session) {
 	s.menu = true
+	s.menuShown.Store(true)
 	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
 		suspendProcess(s.cmd.Process.Pid)
 		s.suspended = true
@@ -556,6 +643,7 @@ func (a *App) closeMenu(s *Session) {
 		s.suspended = false
 	}
 	s.menu = false
+	s.menuShown.Store(false)
 	a.emit("menu", map[string]any{"open": false})
 	if s.pc {
 		for _, p := range s.livePIDs() {

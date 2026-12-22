@@ -50,6 +50,7 @@ var (
 	pKeybdEvent               = user32.NewProc("keybd_event")
 	pPostMessage              = user32.NewProc("PostMessageW")
 	pSetWindowLongPtr         = user32.NewProc("SetWindowLongPtrW")
+	pGetWindowText            = user32.NewProc("GetWindowTextW")
 	pSetWindowPos             = user32.NewProc("SetWindowPos")
 	pMonitorFromWindow        = user32.NewProc("MonitorFromWindow")
 	pGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
@@ -72,6 +73,7 @@ const (
 	swpFrame    = 0x0020
 	swpShow     = 0x0040
 	swpNoZOrder = 0x0004
+	hwndTopmost = ^uintptr(0) // -1
 )
 
 type rect struct{ L, T, R, B int32 }
@@ -212,6 +214,83 @@ func focusProcess(pid int) bool {
 	}
 	forceForeground(h)
 	return true
+}
+
+// foregroundExe is the lower-case file name of the program that owns the
+// window in front, or "" when it cannot be told.
+func foregroundExe() string {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 {
+		return ""
+	}
+	return exeOfWindow(fg)
+}
+
+// exeOfWindow is the lower-case file name of the program that owns a window,
+// or "" when it cannot be told.
+func exeOfWindow(h uintptr) string {
+	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pidOfWindow(h)))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(proc)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(proc, 0, &buf[0], &n) != nil {
+		return ""
+	}
+	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
+}
+
+// windowTitle is a window's caption, cut at 128 characters.
+func windowTitle(h uintptr) string {
+	text := make([]uint16, 128)
+	pGetWindowText.Call(h, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+	return windows.UTF16ToString(text)
+}
+
+// firewallAlert finds Windows Defender Firewall's prompt, which Windows shows the
+// first time a program at a new path listens on the network. Windows 10 calls it
+// "Windows Security Alert" and Windows 11 "Windows Security". It returns 0 when
+// none is open. Only the English captions are recognised.
+func firewallAlert() uintptr {
+	var found uintptr
+	eachWindow(func(h uintptr) bool {
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND {
+			return true
+		}
+		if t := windowTitle(h); t == "Windows Security Alert" || t == "Windows Security" {
+			found = h
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// visibleWindows lists the visible top-level windows that have a caption, each
+// described by its caption and program, for the log.
+func visibleWindows() map[uintptr]string {
+	out := map[uintptr]string{}
+	eachWindow(func(h uintptr) bool {
+		if v, _, _ := pIsWindowVisible.Call(h); v != 0 {
+			if t := windowTitle(h); t != "" {
+				out[h] = t
+			}
+		}
+		return true
+	})
+	for h, t := range out { // outside the enumeration: opening other processes can be slow
+		out[h] = `"` + t + `" (` + exeOfWindow(h) + ")"
+	}
+	return out
+}
+
+// raiseWindow puts another program's window above everything, the full-screen
+// game included, and gives it the keyboard.
+func raiseWindow(h uintptr) {
+	pSetWindowPos.Call(h, hwndTopmost, 0, 0, 0, 0, 0x0001|0x0002) // no size, no move
+	forceForeground(h)
 }
 
 func closeProcessWindow(pid int) {

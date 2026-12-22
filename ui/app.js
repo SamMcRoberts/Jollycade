@@ -865,7 +865,7 @@ async function renderSection() {
 
   else if (id === 'emus') {
     const h = await api('health'); if (tok !== secTok) return; S.health = h;
-    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : '', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
+    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : '', async () => { const r = await api('update'); toast(r.ok ? 'Downloading RetroArch, missing cores and OpenBOR…' : r.error, !r.ok); });
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Picture');
     const haveCrt = ex.crtLight || ex.crtHeavy;

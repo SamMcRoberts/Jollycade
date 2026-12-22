@@ -273,8 +273,8 @@ func xboxGames(pkgs []pcPkg, extra map[string]string) []*Game {
 // xboxGameFolders finds X:\XboxGames\<game>\Content folders and the package each one belongs to.
 func xboxGameFolders() map[string]string {
 	m := map[string]string{}
-	for c := 'C'; c <= 'Z'; c++ {
-		base := string(c) + `:\XboxGames`
+	for _, root := range fixedDrives() { // only local disks: empty card readers and lost network drives can stall for seconds
+		base := root + `XboxGames`
 		es, err := os.ReadDir(base)
 		if err != nil {
 			continue
@@ -378,8 +378,9 @@ func (a *App) refreshPC() {
 	a.mu.RLock()
 	cur, unk := a.games, a.unk
 	a.mu.RUnlock()
-	a.setGames(a.withPC(cur), unk)
-	a.emit("library", map[string]any{"count": len(cur)})
+	games := a.withPC(cur)
+	a.setGames(games, unk)
+	a.emit("library", map[string]any{"count": len(games)})
 }
 
 // ---------- running a PC game ----------

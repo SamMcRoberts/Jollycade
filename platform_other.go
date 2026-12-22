@@ -41,6 +41,7 @@ func removeShortcut()          {}
 func steamRoot() string        { return os.Getenv("JOLLYCADE_FAKE_STEAM") }
 func storePackages() []pcPkg   { return nil }
 func gogInstalled() []gogEntry { return nil }
+func fixedDrives() []string    { return nil }
 func shellOpen(t string) error { return nil }
 func pidsUnder(d []string) []int {
 	if f := os.Getenv("JOLLYCADE_FAKE_RUNNING"); f != "" && exists(f) {

@@ -14,6 +14,8 @@ func quitUI()                                     {}
 func focusUI()                                    {}
 func focusProcess(pid int) bool                   { return false }
 func closeProcessWindow(pid int)                  {}
+func lowerWindows(pid int) []uintptr              { return nil }
+func raiseWindows(hs []uintptr)                   {}
 func suspendProcess(pid int)                      {}
 func resumeProcess(pid int)                       {}
 func padWatcher(cb func(string)) {

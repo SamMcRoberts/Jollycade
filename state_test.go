@@ -174,3 +174,34 @@ func TestSlots(t *testing.T) {
 	}
 	t.Log("unsupported core:", err)
 }
+
+// Two ROMs with the same file name in one system folder must not share numbered slots,
+// and slots written by Jollycade 1.6.0 (no path hash) must still load.
+func TestSlotNamesDoNotCollide(t *testing.T) {
+	a := &App{dir: t.TempDir()}
+	us := &Game{Sys: "nes", Path: `/roms/nes/USA/Tetris.zip`}
+	eu := &Game{Sys: "nes", Path: `/roms/nes/Europe/Tetris.zip`}
+	if a.statePath(us, "1") == a.statePath(eu, "1") {
+		t.Fatalf("both ROMs use %s", a.statePath(us, "1"))
+	}
+	if a.statePath(us, "auto") != filepath.Join(a.stateDir(us), "Tetris.state.auto") {
+		t.Fatalf("auto file must keep RetroArch's name: %s", a.statePath(us, "auto"))
+	}
+	sd := a.stateDir(us)
+	os.MkdirAll(sd, 0o755)
+	legacy := filepath.Join(sd, "Tetris.slot2.state")
+	os.WriteFile(legacy, []byte("old"), 0o644)
+	if got := a.slotRead(us, "2"); got != legacy {
+		t.Fatalf("legacy slot not found: %s", got)
+	}
+	os.WriteFile(a.statePath(us, "2"), []byte("new"), 0o644)
+	if got := a.slotRead(us, "2"); got != a.statePath(us, "2") {
+		t.Fatalf("new slot should win over legacy: %s", got)
+	}
+	if got := a.slotRead(eu, "2"); got != legacy {
+		t.Fatalf("other ROM should still see the shared legacy slot: %s", got)
+	}
+	if n := scratchFiles(sd, "Tetris"); len(n) != 0 {
+		t.Fatalf("slot files mistaken for RetroArch scratch: %v", n)
+	}
+}

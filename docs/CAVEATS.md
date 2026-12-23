@@ -11,14 +11,15 @@ Everything was developed against a single Polycade cabinet running Polycade soft
 - Save and load slots
 - Menu tones, the screensaver starting when idle, Steam library detection
 - Systems sorting
+- The self-update, end to end (Dec 23, 2026): 2.2.0 found 2.3.0 from Check for Updates, downloaded and checked it, moved the running exe to `backup\versions`, started 2.3.0 and closed, all within about five seconds. The What's New screen came up after the restart
+- From the same run's log: Polycade's game list was read (1,700 entries), and the small tile pictures were made in the background (11,164 of them, checked in about 30 seconds)
 
 ## Built and tested only against simulations
 
 These pass automated tests or a headless browser run, and have **not** been confirmed on real hardware:
 
 - The Polycade screensaver gallery download (tested against a stand-in server with the same response shape)
-- **The What's New screen (2.3.0)** was run in a headless browser only. 2.3.0 is the first version delivered through the self-update on a real cabinet
-- **The self-update (2.2.0) has never run on Windows.** The check, the download, the SHA-256 comparison, the exe swap and the menu were tested on Linux, in automated tests and a headless browser against a stand-in release server. Moving a running exe aside and starting the new one are Windows behaviours that the tests cannot show. If an update goes wrong, the previous exe is in `backup\versions`. The SHA-256 guards against a damaged or swapped download; it comes from the same GitHub repository as the zip, so it is not a signature, and the exe is still unsigned
+- **The self-update's failure paths.** A wrong checksum, a bad zip, no network and the lock were only exercised in automated tests and a headless browser, not on the cabinet. The SHA-256 guards against a damaged or swapped download; it comes from the same GitHub repository as the zip, so it is not a signature, and the exe is still unsigned
 - **2.1.0 is the first release put together from outside pull requests.** Each change was run on its author's own Polycade in some form, but the combined build was only checked by the automated tests and a Windows compile, never on a cabinet. By their authors' own notes, the exact code for the RetroArch override fix and for bezels was not run on Windows, and the firewall prompt is recognised by its English title only
 - **2.0.0 features that need real hardware and have had none:** trackball navigation (Windows-only code, never run), the CRT look (the shader is handed to RetroArch with `--set-shader`; whether it loads depends on the video driver and the shader pack on the machine), RetroAchievements (Jollycade only switches it on in RetroArch's config), play time counting, and the Controls and Manual entries on the pause menu over a running game
 - The controls card is built from a table of each core's default layout plus the RetroArch remap file in use. The table covers ten system families and was written from the cores' documented defaults, not checked game by game. If a core's defaults differ, the card is wrong for that core

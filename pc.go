@@ -465,12 +465,12 @@ loop:
 			break loop
 		}
 	}
-	close(s.done)
 	a.seMu.Lock()
 	if a.sess == s {
 		a.sess = nil
 	}
 	a.seMu.Unlock()
+	close(s.done) // after the session is cleared: whoever waits on done can start the next game at once
 	logf("exit: %s after %s (started: %v)", s.g.Title, time.Since(s.started).Round(time.Second), seen)
 	if seen {
 		a.addPlaytime(s.g.ID, time.Since(s.started))

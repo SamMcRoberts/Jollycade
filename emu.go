@@ -504,12 +504,12 @@ func (a *App) launch(id, mode string) error {
 	}
 	go func() {
 		err := cmd.Wait()
-		close(s.done)
 		a.seMu.Lock()
 		if a.sess == s {
 			a.sess = nil
 		}
 		a.seMu.Unlock()
+		close(s.done) // after the session is cleared: whoever waits on done can start the next game at once
 		dur := time.Since(s.started)
 		a.addPlaytime(g.ID, dur)
 		logf("exit: %s after %s (%v)", g.Title, dur.Round(time.Second), err)

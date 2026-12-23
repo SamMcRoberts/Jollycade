@@ -135,6 +135,8 @@ ROM FOLDER LAYOUT
   "1943". A game with no marquee there shows its logo or tile picture on the marquee display.
   Jollycade only reads that list. To turn it off, set "skipPolycadeGameList": true in
   config.json.
+  Arcade games use the bezels Polycade downloaded, or any MAME artwork file named after the
+  game (dkong.zip) in the folder that holds Polycade's emulators folder.
 
 CONTROLS
   Stick     move                 A   select            B   back

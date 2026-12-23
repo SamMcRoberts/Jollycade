@@ -471,6 +471,9 @@ func (a *App) launch(id, mode string) error {
 		exe, cwd = a.mameExe(), a.cfg.MameDir
 		rom := stem(g.Path)
 		args = []string{rom, "-rompath", filepath.Dir(g.Path), "-skip_gameinfo"}
+		if d := a.mameBezelDir(g); d != "" {
+			args = append(args, "-artpath", d+";artwork") // MAME's own artwork folder still counts
+		}
 		if resume {
 			args = append(args, "-autosave", "-state", "")
 		} else if !exists(filepath.Join(a.cfg.MameDir, "sta", rom, "1.sta")) {

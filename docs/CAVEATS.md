@@ -41,7 +41,7 @@ Jollycade never writes to Polycade's folders. The one thing it changes about Pol
 
 - Games, BIOS files, emulators
 - Console or brand logos
-- Per-game bezels and MAME high score tables
+- Bezels of its own (arcade games use the ones Polycade put on the cabinet) and MAME high score tables
 - Polycade player accounts, the game store, commercial (coin) options, show/hide for single games
 
 ## Known rough edges

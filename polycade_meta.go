@@ -20,7 +20,7 @@ type pcMeta struct {
 	Title, Desc, Dev, Pub string
 	Year                  int
 	Image, Marquee, Video string
-	Logo                  string
+	Logo, Bezel           string
 }
 
 var (
@@ -111,6 +111,7 @@ func loadPolycadeMeta(off bool) {
 		pm.Image = firstNonEmpty(fileIfExists(jsonStr(g.Images["header"])), fileIfExists(jsonStr(g.Images["hero"])), fileIfExists(jsonStr(g.Images["logo"])))
 		pm.Marquee = fileIfExists(jsonStr(g.Images["marquee"]))
 		pm.Logo = fileIfExists(jsonStr(g.Images["logo"]))
+		pm.Bezel = fileIfExists(jsonStr(g.Images["bezel"]))
 		pm.Video = firstNonEmpty(fileIfExists(jsonStr(g.Videos["trailerShort"])), fileIfExists(jsonStr(g.Videos["trailerLong"])))
 		m[strings.ToLower(filepath.Clean(sp))] = pm
 	}
@@ -121,6 +122,25 @@ func polycadeMetaFor(path string) *pcMeta {
 	pcMetaMu.Lock()
 	defer pcMetaMu.Unlock()
 	return pcMetaMap[strings.ToLower(filepath.Clean(path))]
+}
+
+// mameBezelDir finds the folder with a MAME artwork file for the game, where Polycade keeps
+// them: beside the bezel its game list names, else in the folder that holds its emulators.
+// "" when there is none.
+func (a *App) mameBezelDir(g *Game) string {
+	var dirs []string
+	if pm := polycadeMetaFor(g.Path); pm != nil && pm.Bezel != "" {
+		dirs = append(dirs, filepath.Dir(pm.Bezel))
+	}
+	if a.cfg.ImportFrom != "" {
+		dirs = append(dirs, filepath.Dir(filepath.Clean(a.cfg.ImportFrom)))
+	}
+	for _, d := range dirs {
+		if fileIfExists(filepath.Join(d, stem(g.Path)+".zip")) != "" { // MAME only opens artwork named after the set
+			return d
+		}
+	}
+	return ""
 }
 
 // applyPolycadeMeta fills in what gamelist.xml and the media folders did not give.

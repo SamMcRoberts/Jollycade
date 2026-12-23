@@ -251,20 +251,32 @@ func windowTitle(h uintptr) string {
 
 // firewallAlert finds Windows Defender Firewall's prompt, which Windows shows the
 // first time a program at a new path listens on the network. Windows 10 calls it
-// "Windows Security Alert" and Windows 11 "Windows Security". It returns 0 when
-// none is open. Only the English captions are recognised.
-func firewallAlert() uintptr {
-	var found uintptr
+// "Windows Security Alert" and Windows 11 "Windows Security". The Windows
+// Security app and sign-in prompts share the Windows 11 caption, so there the
+// window must also belong to pickerhost.exe, which shows the firewall prompt.
+// Windows open before the game started are skipped: they are not about it.
+// It returns 0 when none is open. Only the English captions are recognised.
+func firewallAlert(before map[uintptr]string) uintptr {
+	var cands []uintptr
 	eachWindow(func(h uintptr) bool {
 		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND {
 			return true
 		}
+		if _, old := before[h]; old {
+			return true
+		}
 		if t := windowTitle(h); t == "Windows Security Alert" || t == "Windows Security" {
-			found = h
-			return false
+			cands = append(cands, h)
 		}
 		return true
 	})
+	var found uintptr
+	for _, h := range cands { // outside the enumeration: opening other processes can be slow
+		if windowTitle(h) == "Windows Security Alert" || exeOfWindow(h) == "pickerhost.exe" {
+			found = h
+			break
+		}
+	}
 	return found
 }
 

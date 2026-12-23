@@ -555,7 +555,11 @@ func (a *App) onPad(ev string) {
 func (a *App) watchFirewall(s *Session) {
 	go func() {
 		open := false
-		seen := visibleWindows() // windows that appear during the watch are logged, in case a prompt goes unrecognised
+		before := visibleWindows()   // open before the game: never taken for its prompt
+		seen := map[uintptr]string{} // windows that appear during the watch are logged, in case a prompt goes unrecognised
+		for h, d := range before {
+			seen[h] = d
+		}
 		for end := time.Now().Add(30 * time.Second); open || time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
 			select {
 			case <-s.done:
@@ -568,7 +572,7 @@ func (a *App) watchFirewall(s *Session) {
 					logf("window: %s appeared during the game", d)
 				}
 			}
-			if h := firewallAlert(); h != 0 {
+			if h := firewallAlert(before); h != 0 {
 				if !open {
 					open = true
 					// Older RetroArch (Polycade's 1.8.5) puts its full-screen picture straight on
@@ -578,7 +582,7 @@ func (a *App) watchFirewall(s *Session) {
 					ra("FULLSCREEN_TOGGLE")
 					logf("firewall: Windows is asking whether RetroArch may use the network; leaving full screen and bringing the prompt to the front")
 					if a.fwHinted.CompareAndSwap(false, true) {
-						a.emit("notice", map[string]any{"msg": "Windows Firewall asked about RetroArch. Jollycade only talks to RetroArch on this PC, so either answer is fine. Windows asks once for each new copy of RetroArch."})
+						a.emit("state", map[string]any{"ok": true, "msg": "Windows Firewall asked about RetroArch. Jollycade only talks to RetroArch on this PC, so either answer is fine. Windows asks once for each new copy of RetroArch."})
 					}
 				}
 				raiseWindow(h)

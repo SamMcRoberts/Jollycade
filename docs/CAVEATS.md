@@ -47,6 +47,7 @@ Jollycade never writes to Polycade's folders. The one thing it changes about Pol
 ## Known rough edges
 
 - The exe is unsigned, so SmartScreen warns on first run.
+- Windows Defender Firewall asks about each new copy of RetroArch (a new folder counts), because RetroArch listens for Jollycade's commands. Jollycade brings the prompt to the front, taking RetroArch out of full screen until it is answered; either answer works, since the commands stay on this PC. The prompt is recognised by its English title only.
 - Bluetooth, Wi-Fi and the other Windows pages open on top of Jollycade and need a mouse or keyboard.
 - Not every system has been play-tested. When a game will not start, `data\last-run.log` has the emulator's own output.
 - MAME games support resume only, not save slots.

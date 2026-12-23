@@ -74,6 +74,11 @@ shows the marquee art of the game that is up: the one attract mode is on,
 the one whose page is open, the one being played. A game with no marquee art
 gets its name as a lit sign. Settings > Screensavers > Marquee Display turns
 it off and on; the button is only there when a second display is found.
+Moving marquees: a game can also have a video (.mp4, .webm) or an animated
+picture (.gif, .webp). Put it next to the game's marquee picture under the
+same name, or in a folder named "marquee" next to the ROM, named after the
+ROM. It plays in a loop without sound. The still picture stays in use on the
+game page, and on the marquee if the video fails.
 Marquee artwork (new in 1.8.0): Settings > Screensavers > Marquee Artwork
 lists Polycade's marquee decal sets. Choosing one downloads it from
 Polycade's server into screensaver\marquee inside the Jollycade folder, and

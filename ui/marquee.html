@@ -26,14 +26,22 @@ let shown = null;
 function sign(text) { const n = document.createElement('span'); n.className = 'name'; n.textContent = text; n.style.setProperty('--len', Math.max(8, text.length)); return n; }
 function show(m) {
   const set = !m.id && m.set && m.set.length ? m.set : null;
-  const key = m.off ? 'off' : set ? 'set' + m.setId + ':' + set.length : m.id + '|' + m.title; if (key === shown) return; shown = key; clearTimeout(setT);
+  const key = m.off ? 'off' : set ? 'set' + m.setId + ':' + set.length : m.id + '|' + m.title + '|' + m.v; if (key === shown) return; shown = key; clearTimeout(setT);
   const box = document.createElement('div'); box.className = 'sign';
   if (m.off) { document.body.replaceChildren(); return; }
   if (set) return decals(set, 0, key);
   if (!m.id) box.append(sign('Jollycade'));
-  else if (m.art) { const i = new Image(); i.alt = m.title; i.onerror = () => box.replaceChildren(sign(m.title)); i.src = 'img?id=' + encodeURIComponent(m.id) + '&k=marquee'; box.append(i); }
-  else box.append(sign(m.title));
+  else art(box, m, m.motion ? 'motion' : m.art ? 'marquee' : '');
   document.body.replaceChildren(box);
+}
+// one game: its video or animated picture, else its still picture, else its name
+function art(box, m, k) {
+  if (!k) return box.replaceChildren(sign(m.title));
+  let i;
+  if (k === 'motion' && m.motion === 'video') { i = document.createElement('video'); i.muted = true; i.autoplay = true; i.playsInline = true; i.loop = true; }
+  else { i = new Image(); i.alt = m.title; }
+  i.onerror = () => art(box, m, k === 'motion' && m.art ? 'marquee' : '');
+  i.src = 'img?id=' + encodeURIComponent(m.id) + '&k=' + k + '&v=' + encodeURIComponent(m.v || ''); box.replaceChildren(i);
 }
 // a Polycade decal set: pictures hold for a while, videos play through, a single item just stays
 let setT = 0;

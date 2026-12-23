@@ -151,6 +151,10 @@ func TestPCSession(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("did not notice the game closing")
 	}
+	// watchPC clears the session just after closing s.done
+	for end := time.Now().Add(2 * time.Second); a.session() != nil && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if a.session() != nil || a.st.Plays[g.ID].N != 1 {
 		t.Fatalf("session not cleared or play not counted: %+v", a.st.Plays[g.ID])
 	}

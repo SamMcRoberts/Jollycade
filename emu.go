@@ -451,7 +451,7 @@ func (a *App) launch(id, mode string) error {
 		exe, cwd = a.raExe(), a.cfg.RetroArchDir
 		args = []string{"-L", a.corePath(core), g.Path, "--appendconfig", ov, "-v"}
 		if shader != "" {
-			args = append(args, "--set-shader="+shader)
+			args = append(args, "--set-shader", shader) // two arguments: RetroArch 1.8.5 rejects the = form
 		}
 	case "mame":
 		exe, cwd = a.mameExe(), a.cfg.MameDir

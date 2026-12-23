@@ -253,6 +253,9 @@ func scanSystem(dir string, sys *System) []*Game {
 					stem := strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
 					key := strings.ToLower(filepath.Base(d)) + "/" + stem
 					if x == "mp4" || x == "webm" {
+						if strings.HasPrefix(key, "marquee/") || strings.HasPrefix(key, "marquees/") {
+							continue // a moving marquee (see marqueeMotion), not a preview clip
+						}
 						key = "video/" + stem
 					}
 					if _, dup := media[key]; !dup {

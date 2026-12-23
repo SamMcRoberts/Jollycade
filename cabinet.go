@@ -563,6 +563,41 @@ func (a *App) power(what string) error {
 // screen and shows the marquee art of whichever game is up: the one attract mode is on, the
 // one whose page is open, the one being played. Nothing of this is drawn on the main screen.
 
+// marqueeMotion finds a moving marquee for one game: a video or an animated picture beside its marquee
+// picture with the same name, else in the "marquee" folder next to the ROM. It is looked up when the
+// marquee is shown, so a new file needs no rescan. The still picture stays in use everywhere else.
+func marqueeMotion(g *Game) string {
+	var bases []string
+	if g.Marquee != "" && g.Marquee != g.Image { // a video beside the tile picture is a preview clip
+		bases = append(bases, strings.TrimSuffix(g.Marquee, filepath.Ext(g.Marquee)))
+	}
+	if !isPC(g) {
+		n := filepath.Base(g.Path)
+		bases = append(bases, filepath.Join(filepath.Dir(g.Path), "marquee", strings.TrimSuffix(n, filepath.Ext(n))))
+	}
+	for _, b := range bases {
+		for _, x := range []string{".mp4", ".webm", ".gif", ".webp"} {
+			p := b + x
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && p != g.Marquee && p != g.Video {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// fileStamp changes when any of the files is replaced, so the browser cache never hides new art.
+func fileStamp(paths ...string) string {
+	s := ""
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil {
+			s += strconv.FormatInt(st.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(st.Size(), 36)
+		}
+		s += "."
+	}
+	return s
+}
+
 func (a *App) marqueeState(id string) map[string]any {
 	a.stMu.Lock()
 	off := a.st.NoMarq
@@ -570,7 +605,7 @@ func (a *App) marqueeState(id string) map[string]any {
 	a.stMu.Lock()
 	set := a.st.MarqID
 	a.stMu.Unlock()
-	m := map[string]any{"id": "", "title": "", "art": false, "off": off, "set": []any{}}
+	m := map[string]any{"id": "", "title": "", "art": false, "motion": "", "off": off, "set": []any{}}
 	if set != 0 { // the decal set shown while no game is up
 		items := []any{}
 		for i, f := range mediaIn(a.marqDir(set)) {
@@ -583,6 +618,11 @@ func (a *App) marqueeState(id string) map[string]any {
 	a.mu.RUnlock()
 	if g != nil && !off {
 		m["id"], m["title"], m["art"] = g.ID, g.Title, g.Marquee != ""
+		mv := marqueeMotion(g)
+		if mv != "" {
+			m["motion"] = mediaKind(mv) // "video" or "image"
+		}
+		m["v"] = fileStamp(g.Marquee, mv)
 	}
 	return m
 }

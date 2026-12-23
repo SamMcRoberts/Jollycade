@@ -120,3 +120,10 @@ body.trackball,body.trackball *{cursor:none!important}
 .lock-dot{width:4rem;height:4rem;border-radius:var(--r);display:grid;place-items:center;font-size:1.6rem;color:#fff;box-shadow:inset 0 0 0 2px var(--panel2);transition:background-color .12s,box-shadow .12s}
 .lock-dot.on{background:var(--accent);box-shadow:0 3px 15px 2px var(--glow)}
 @media (prefers-reduced-motion:reduce){.lock-dot{transition:none}}
+/* Settings > Games > Tile Pictures: fill the tile. The title sits on the picture. */
+.fill .tile:not(.sys):not(.noimg) .art{position:absolute;inset:0;padding:0}
+.fill .tile:not(.sys):not(.noimg):not(.tall) img{object-fit:cover}
+.fill .tile:not(.sys):not(.noimg) .cap{position:absolute;left:0;right:0;bottom:0;padding:1.6rem .7rem .4rem;background:linear-gradient(transparent,rgba(0,0,0,.82));text-shadow:0 1px 3px rgba(0,0,0,.9)}
+.fill .tile:not(.sys):not(.noimg) .s{color:#fff}
+.fill .tile.sel:not(.sys):not(.noimg) .cap,.fill .tile:not(.sys):not(.noimg):focus-visible .cap{background:linear-gradient(transparent,var(--accent))}
+.fill .tile.sel:not(.sys):not(.noimg),.fill .tile:not(.sys):not(.noimg):focus-visible{box-shadow:0 0 0 .25rem var(--accent),0 .4rem 1.5rem .15rem var(--glow)}

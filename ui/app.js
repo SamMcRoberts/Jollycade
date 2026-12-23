@@ -34,6 +34,7 @@ async function loadBoot() {
   S.sysName = Object.fromEntries(S.boot.systems.map(s => [s.id, s.name]));
   S.allVersions = S.boot.state.allVersions;
   document.body.classList.toggle('trackball', !!S.boot.state.trackball);
+  document.body.classList.toggle('fill', !!S.boot.state.tileFill);
   setStatus();
 }
 const viewKey = () => S.view + '|' + S.sys + '|' + S.q + '|' + (S.col || '');
@@ -134,7 +135,7 @@ function layout(reset) {
   const gap = W * 0.018;
   S.cols = S.kind === 'systems' ? 5 : 4;
   S.tileW = (W - gap * (S.cols - 1)) / S.cols;
-  S.tileH = S.kind === 'systems' ? S.tileW * 0.68 : S.tileW * 0.66;
+  S.tileH = S.tileW * (S.kind === 'systems' ? 0.68 : S.boot?.state.tileFill ? 0.47 : 0.66); // 0.47: the shape of Polycade and Steam header art (460x215)
   S.gap = gap; S.rowH = S.tileH + gap;
   grid.style.height = Math.ceil(S.rows.length / S.cols) * S.rowH + 'px';
   if (reset) { for (const t of S.tiles.values()) t.remove(); S.tiles.clear(); }
@@ -159,6 +160,7 @@ function makeTile(i) {
       const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 240;
       img.src = 'img?id=' + r[0];
       img.onerror = () => { b.classList.add('noimg'); art.replaceChildren(el('span', 'noart', r[1])); };
+      img.onload = () => b.classList.toggle('tall', img.naturalWidth < img.naturalHeight * 1.2); // upright box art is never trimmed to fill a tile
       art.append(img);
     } else { b.classList.add('noimg'); art.append(el('span', 'noart', r[1])); }
     const cap = el('span', 'cap');
@@ -801,6 +803,7 @@ async function renderSection() {
     if (h.unknownFolders.length) add('Assign Folders', h.unknownFolders.length + ' not recognised', assignFolders);
     add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
     add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
+    add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
     if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Hidden');

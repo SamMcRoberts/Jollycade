@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,9 @@ func TestXboxAndGOG(t *testing.T) {
 
 // A store game's session lasts for as long as a program from its folder is running.
 func TestPCSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses the non-Windows fake process and store backend; real store launches are tested by hand")
+	}
 	dir := t.TempDir()
 	flag := filepath.Join(dir, "running")
 	t.Setenv("JOLLYCADE_FAKE_RUNNING", flag)

@@ -395,10 +395,13 @@ func padWatcher(cb func(string)) {
 	var guideWas [4]bool
 	var comboSince [4]time.Time
 	var comboFired [4]bool
-	for {
+	for tick := 0; ; tick++ {
 		time.Sleep(16 * time.Millisecond)
 		down := map[string]bool{}
 		for i := 0; i < 4; i++ {
+			if !present[i] && tick%60 != i*15 { // asking about an empty slot is slow: look about once a second
+				continue
+			}
 			var st xstate
 			r, _, _ := syscall.SyscallN(getState, uintptr(i), uintptr(unsafe.Pointer(&st)))
 			if r != 0 {

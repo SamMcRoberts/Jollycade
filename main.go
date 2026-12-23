@@ -709,6 +709,11 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if tw, _ := strconv.Atoi(q.Get("w")); tw > 0 && q.Get("k") == "" { // a tile: a small copy will do
+		tw = thumbWidth(tw)
+		p = a.thumb(p, tw)
+		a.warmThumbs(tw)
+	}
 	if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
 	}

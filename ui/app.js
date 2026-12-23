@@ -158,7 +158,7 @@ function makeTile(i) {
     const art = el('span', 'art');
     if (r[4]) {
       const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 240;
-      img.src = 'img?id=' + r[0];
+      img.src = 'img?id=' + r[0] + '&w=' + Math.ceil(S.tileW * 1.07 * devicePixelRatio); // 1.07: the tile in focus is drawn larger
       img.onerror = () => { b.classList.add('noimg'); art.replaceChildren(el('span', 'noart', r[1])); };
       img.onload = () => b.classList.toggle('tall', img.naturalWidth < img.naturalHeight * 1.2); // upright box art is never trimmed to fill a tile
       art.append(img);

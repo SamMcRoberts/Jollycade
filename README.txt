@@ -1,8 +1,17 @@
-JOLLYCADE 2.1.0
+JOLLYCADE 2.2.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.2.0
+------------
+  Updates       Jollycade can update itself. About once a week it looks for
+                a newer version and tells you when there is one. Choose
+                Update and it downloads the new version, installs it and
+                restarts. Settings > General > Updates has Check for Updates,
+                the Update button, and Weekly Update Check to turn the
+                weekly look off. See UPDATES below.
 
 NEW IN 2.1.0
 ------------
@@ -196,6 +205,18 @@ TILE PICTURES
   the picture, which suits wide art such as Polycade's and Steam's. Upright box art is still shown
   whole.
 
+UPDATES
+  About once a week, and whenever you choose Settings > General > Check for Updates, Jollycade
+  reads one small file from its page on GitHub that names the newest version. If that is newer
+  than yours, a notice comes up the next time the menu is idle (never over a game), once for each
+  new version. Later puts it off; the Update button stays in Settings > General.
+  Update downloads the new version, checks the download against its published SHA-256, swaps
+  Jollycade.exe and restarts. Games, saves, settings and emulators are not touched. The exe you
+  were running is moved to backup\versions inside the Jollycade folder, not deleted. To go back,
+  close Jollycade and copy that file over Jollycade.exe.
+  With a lock set, Update asks for the code. Weekly Update Check: off stops the weekly look.
+  Versions before 2.2.0 cannot do this: replace their Jollycade.exe with the one from the zip.
+
 DUPLICATES
   Regional and revision copies of a game are grouped and the best one is shown
   (USA > World > Europe > Japan, final over beta, newest revision). Nothing is ever deleted.
@@ -229,12 +250,15 @@ UNINSTALL
 WHAT IT CHANGES ON THE PC
   - its own folder (emulators, saves, cache, config.json)
   - a Start menu shortcut named Jollycade
+  - when you choose Update: Jollycade.exe, README.txt and LICENSE.txt in its own folder
   - only if you turn on Start With Windows: a startup entry for Jollycade, and Polycade's startup
     shortcut is moved to backup\polycade-startup inside the Jollycade folder (moved back when you
     turn it off or uninstall)
   It reads, but never writes, the Polycade app's game list and artwork.
   It sends nothing about you anywhere. Network use: the emulator and box art downloads you
-  ask for, and Polycade's public screensaver list when you open Settings > Screensavers.
+  ask for, Polycade's public screensaver list when you open Settings > Screensavers, and a
+  weekly look at Jollycade's own page on GitHub for a newer version (Settings > General >
+  Weekly Update Check turns that off).
 
 KNOWN LIMITS
   - Developed and tested on one Polycade cabinet.

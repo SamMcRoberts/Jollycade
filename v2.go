@@ -62,7 +62,7 @@ func (a *App) locked() bool {
 
 // guarded routes answer "locked" until the code has been entered.
 var guarded = map[string]bool{"/api/quit": true, "/api/uninstall": true, "/api/reset": true, "/api/power": true, "/api/hide": true,
-	"/api/hidesys": true, "/api/roms": true, "/api/update": true, "/api/autostart": true, "/api/open": true, "/api/assign": true, "/api/install": true}
+	"/api/hidesys": true, "/api/roms": true, "/api/update": true, "/api/autostart": true, "/api/open": true, "/api/assign": true, "/api/install": true, "/api/upinstall": true}
 
 // ---------- play time ----------
 

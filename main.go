@@ -26,7 +26,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "2.1.0"
+const version = "2.2.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -35,6 +35,7 @@ type Config struct {
 	OpenBORExe       string            `json:"openborExe"`
 	ImportFrom       string            `json:"importEmulatorsFrom"`
 	PolycadeAPI      string            `json:"polycadeApi,omitempty"`
+	UpdateURL        string            `json:"updateUrl,omitempty"`        // where release/latest.json and the zips are read from, when not Jollycade's own repository
 	NoMarqueeDisplay bool              `json:"noMarqueeDisplay,omitempty"` // never open a window on a second display
 	Fullscreen       bool              `json:"fullscreen"`
 	CoreURL          string            `json:"coreDownloadUrl"`
@@ -82,6 +83,11 @@ type State struct {
 	CRT          string          `json:"crtLook,omitempty"`      // "", "light" or "heavy"
 	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
 	TileFill     bool            `json:"tileFill,omitempty"`     // game tiles: the picture fills the tile, trimmed to fit
+	// 2.2.0
+	NoUpdateCheck bool   `json:"updateCheckOff,omitempty"` // the weekly look for a newer Jollycade
+	UpdateChecked int64  `json:"updateChecked,omitempty"`  // when it last looked (Unix time)
+	UpdateTold    string `json:"updateTold,omitempty"`     // the newer version the notice was last shown for
+	UpdatedFrom   string `json:"updatedFrom,omitempty"`    // set by an update, cleared at the next start
 }
 
 type App struct {
@@ -109,6 +115,11 @@ type App struct {
 	pcMu        sync.Mutex
 
 	fwHinted atomic.Bool // the Windows Firewall tip was shown
+
+	upMu        sync.Mutex
+	upAvail     *updateInfo // a newer version found by the last check
+	upBusy      bool        // an update is being downloaded or installed
+	updatedFrom string      // this start follows an update from that version
 }
 
 var app *App
@@ -195,6 +206,15 @@ func main() {
 		app.refreshPC() // store games show up at once; the ROM folders take a few seconds longer
 		app.rescan()
 	}()
+	if app.st.UpdatedFrom != "" { // the first start after an update
+		if app.st.UpdatedFrom != version {
+			app.updatedFrom = app.st.UpdatedFrom
+			logf("update: now %s, was %s", version, app.updatedFrom)
+		}
+		app.st.UpdatedFrom = ""
+		app.saveState()
+	}
+	go app.updateWatcher()
 	go padWatcher(app.onPad)
 	go trackballWatcher(app.trackballOn, app.onPad)
 	migrateOldName()
@@ -398,6 +418,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	}
 
 	a.setupRoutes(h)
+	a.updateRoutes(h)
 	a.extraRoutes(h)
 	a.cabinetRoutes(h)
 	a.v2Routes(h)
@@ -557,7 +578,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": !a.st.NoMarq, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": !a.st.NoMarq, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].

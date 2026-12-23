@@ -127,3 +127,5 @@ body.trackball,body.trackball *{cursor:none!important}
 .fill .tile:not(.sys):not(.noimg) .s{color:#fff}
 .fill .tile.sel:not(.sys):not(.noimg) .cap,.fill .tile:not(.sys):not(.noimg):focus-visible .cap{background:linear-gradient(transparent,var(--accent))}
 .fill .tile.sel:not(.sys):not(.noimg),.fill .tile:not(.sys):not(.noimg):focus-visible{box-shadow:0 0 0 .25rem var(--accent),0 .4rem 1.5rem .15rem var(--glow)}
+/* the update notice lists what is new, one line each */
+.dialog .sub{white-space:pre-line}

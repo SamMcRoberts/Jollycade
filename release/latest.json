@@ -1,0 +1,10 @@
+{
+  "version": "2.2.0",
+  "zip": "Jollycade-2.2.0.zip",
+  "sha256": "8fddbc1537747370ac655da205f746aa113c4fb55efaec71c2d82ab26bd09584",
+  "size": 4272396,
+  "notes": [
+    "Jollycade can now update itself: a weekly check, and one button to install",
+    "Settings > General > Updates has Check for Updates and the weekly check switch"
+  ]
+}

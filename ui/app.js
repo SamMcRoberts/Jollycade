@@ -681,6 +681,28 @@ async function uninstall() {
 }
 
 /* ---------- settings ---------- */
+/* ---------- a newer Jollycade ---------- */
+const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+// updateNow asks, then has Jollycade download the new version, swap itself and restart
+async function updateNow(u) {
+  const notes = (u.notes || []).map(n => '• ' + n).join('\n');
+  const sub = (notes ? notes + '\n\n' : '') + 'Jollycade downloads it, installs it and restarts by itself. Games, saves and settings stay as they are. The version in use now is kept in the backup folder.';
+  if (!(await ask('Update to Jollycade ' + u.version + '?', sub, [['Later', 0], ['Update', 1]]))) return false;
+  if (!(await unlock())) return false;
+  const r = await api('upinstall').catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
+  if (!r.ok) { toast(r.error, true); return false; }
+  toast('Downloading Jollycade ' + u.version + '…'); return true;
+}
+// the notice: shown once for each new version, and only while the menu is idle. Settings > General keeps the button.
+let updT = 0;
+function updateNotice() {
+  clearTimeout(updT);
+  const u = S.boot && S.boot.update; if (!u || !u.version || !u.can || u.busy || u.told === u.version) return;
+  if (S.session || S.tool || saver || S.stack.length || S.boot.state.setup) { updT = setTimeout(async () => { await loadBoot().catch(() => {}); updateNotice(); }, 60000); return; }
+  u.told = u.version; api('upcheck', { told: u.version }).catch(() => {});
+  updateNow(u);
+}
+
 const SECTIONS = [['general', 'General'], ['savers', 'Screensavers'], ['games', 'Games'], ['emus', 'Emulators'], ['pad', 'Controller']];
 let prevT = 0, padT = 0, secTok = 0;
 async function showSettings(keep) {
@@ -725,6 +747,15 @@ async function renderSection() {
       if (!b.state.trackball && !(await ask('Use a Trackball or Spinner?', 'Rolling it moves through the menus, the left button selects and the right button goes back. While this is on, the mouse pointer is hidden inside Jollycade.', [['Cancel', 0], ['Turn On', 1]]))) return;
       await api('pref', { trackball: b.state.trackball ? 0 : 1 }); again();
     });
+    btns = group('Updates');
+    const u = b.update;
+    if (u.version) add('Update to ' + u.version, u.busy ? 'working' : 'ready', async () => { if (!u.busy) await updateNow(u); again(); });
+    add('Check for Updates', u.checked ? 'checked ' + dayFmt.format(new Date(u.checked * 1000)) : 'not checked yet', async () => {
+      toast('Checking…'); const r = await api('upcheck', { check: 1 }).catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
+      if (!r.ok) toast(r.error, true); else toast(r.update.version ? 'Jollycade ' + r.update.version + ' is available' : 'Jollycade ' + b.version + ' is the newest version');
+      again();
+    });
+    add('Weekly Update Check', u.auto ? 'on' : 'off', async () => { await api('upcheck', { auto: u.auto ? 0 : 1 }); again(); });
     btns = group('Windows');
     add('Wi-Fi Settings', '', open('wifi')); add('Sound Settings', '', open('sound')); add('Display Settings', '', open('display')); add('Windows Update', '', open('update'));
     btns = group('Power');
@@ -734,6 +765,7 @@ async function renderSection() {
     right.append(el('h2', '', 'About'));
     note(right, `Jollycade ${b.version}, for Polycade cabinets. It reads Polycade's own screensavers, menu tune and platform logos in place and never changes Polycade's files.`);
     note(right, 'The Windows pages open on top of Jollycade and need a mouse or keyboard. Close them to come back.');
+    note(right, u.auto ? 'Jollycade looks for a newer version about once a week and tells you when there is one. Nothing is installed until you choose Update.' : 'The weekly update check is off. Check for Updates still looks when you ask.');
     const g2 = el('div', 'btns'); right.append(g2); btns = g2;
     add('Open Jollycade Folder', '', open('arcade')); add('Open Backup Folder', '', open('backup')); add('Uninstall', '', uninstall);
   }
@@ -1107,6 +1139,7 @@ function listen() {
     }
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);
+    else if (type === 'update') { await loadBoot(); updateNotice(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'general') renderSection(); }
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }
     else if (type === 'prefetch') {
       const st = document.getElementById('preStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
@@ -1124,4 +1157,6 @@ function lastLine(log) { const l = (log || '').trim().split(/\r?\n/).filter(Bool
   if (S.boot.session) { S.session = S.boot.session; showPlaying(S.boot.session.title, 'Now playing. Press Exit for the pause menu.', true); }
   await loadView();
   if (S.boot.state.setup) runSetup();
+  if (S.boot.updatedFrom) toast('Updated to Jollycade ' + S.boot.version);
+  updateNotice();
 })();

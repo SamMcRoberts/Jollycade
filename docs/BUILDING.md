@@ -53,6 +53,7 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 | `sysart.go` | system pictures |
 | `setup.go` | first-run setup, folder picker, box art |
 | `update.go` | emulator and core downloads |
+| `selfupdate.go` | Jollycade updating itself from `release/latest.json` |
 | `platform_windows.go` | window, XInput, registry, processes |
 | `ui/` | the whole interface: one HTML, one CSS, one JS file |
 
@@ -61,3 +62,17 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 One Go process runs a web server on `127.0.0.1` at a random port behind a random path token and shows it in a WebView2 window. The control panel is read with XInput in Go and sent to the page as events. Games run as separate processes. RetroArch is controlled over its UDP network command port (55355).
 
 Save slots: RetroArch 1.22.2 ignored `state_slot` from an appended config, so Jollycade owns the slot files itself (`<game>.slotN.state`). A save tells RetroArch to save, finds the file that changed, and copies it to the slot. A load copies the slot back and tells RetroArch to load.
+
+## Releasing
+
+Installed copies (2.2.0 and later) find new versions by reading `release/latest.json` from the `main` branch, about once a week. A release is one commit on `main` that:
+
+1. sets `const version` in `main.go`, and updates `README.txt` (first line and a `NEW IN` section)
+2. adds `release/Jollycade-<version>.zip`, holding `Jollycade/Jollycade.exe`, `Jollycade/README.txt` and `Jollycade/LICENSE.txt`
+3. rewrites `release/latest.json` to name that zip:
+
+```
+{"version": "2.2.0", "zip": "Jollycade-2.2.0.zip", "sha256": "<sha256 of the zip, hex>", "size": <zip size in bytes>, "notes": ["up to 8 short lines", "shown in the update notice"]}
+```
+
+Jollycade refuses the file unless `version` is plain dotted numbers, `zip` is a bare `Jollycade-<numbers>.zip` name, `sha256` is 64 hex digits and `size` matches the download. Change `latest.json` last and only in the same commit as the zip it names: the moment it is on `main`, cabinets start offering that version. `"updateUrl"` in `config.json` points a copy at another folder of the same shape, for testing.

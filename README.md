@@ -17,6 +17,7 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Collections by players and genre, a random pick, hide games and systems, mark games beaten, play time
 - A stick-code lock for kids and guests, a controls card and manual viewer on the pause menu
 - CRT look, RetroAchievements, trackball and spinner navigation
+- Updates itself: a weekly check, a notice when a new version is out, one button to install it
 - One exe, no installer, no account, no telemetry
 
 It ships with **no games, no BIOS files and no emulators**.

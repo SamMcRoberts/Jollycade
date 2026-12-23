@@ -1,8 +1,32 @@
-JOLLYCADE 2.0.0
+JOLLYCADE 2.1.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.1.0
+------------
+All of it sent in by Jollycade's users (superpea and nathanpalmer on GitHub).
+  Polycade art  On a Polycade, titles, descriptions, pictures, marquees and
+                trailers that your own gamelist and artwork folders leave
+                out come from the game list the Polycade app keeps. Arcade
+                games show full names instead of set names. Read only. Off
+                switch: "skipPolycadeGameList": true in config.json.
+  Bezels        Arcade games show the bezels Polycade put on the cabinet.
+  Tile Pictures Settings > Games > Tile Pictures: whole picture, or wide
+                tiles filled edge to edge with the title on the picture.
+  Scrolling     The game list uses small copies of large artwork, kept in
+                data\thumbs, so holding the stick no longer stutters.
+                Jollycade also uses less of the processor when idle.
+  Marquees      A game's marquee can be a video (.mp4, .webm) or an animated
+                picture (.gif, .webp). See "Moving marquees" below.
+  Fixed         The Exit button locking up MAME games.
+  Fixed         Console games not starting with CRT Look on.
+  Fixed         Save, load, reset, exit and resume doing nothing on RetroArch
+                games that have their own settings (override) file.
+  Fixed         The cabinet looking frozen the first time a RetroArch game
+                starts: Windows Firewall's question was hidden behind the
+                game. Jollycade now brings it to the front.
 
 NEW IN 2.0.0
 ------------
@@ -42,7 +66,7 @@ NEW IN 2.0.0
   Attract Speed Settings > Screensavers, when Attract Mode is on: normal,
                 slow or fast.
 
-Not in 2.0.0: per-game bezels and MAME high score tables.
+Not in 2.0.0: per-game bezels and MAME high score tables. (2.1.0 shows Polycade's bezels.)
 
 NEW IN 1.9.0
 ------------

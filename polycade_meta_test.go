@@ -27,10 +27,13 @@ func fakePolycadeList(t *testing.T) (roms string, assets string) {
 	w(filepath.Join(roms, "arcade", "1942a.zip"), "rom")
 	w(filepath.Join(roms, "snes", "ActRaiser (U) [!].zip"), "rom")
 	w(filepath.Join(roms, "nes", "Contra (U).zip"), "rom")
+	w(filepath.Join(roms, "nes", "Metroid (U).zip"), "rom")
 	w(filepath.Join(assets, "arcade", "1943", "header-1.jpg"), "jpg")
 	w(filepath.Join(assets, "arcade", "1943", "marquee-1.jpeg"), "jpg")
 	w(filepath.Join(assets, "arcade", "1943", "trailerShort-1.mp4"), "mp4")
 	w(filepath.Join(assets, "snes", "actraiser", "hero-1.png"), "png")
+	w(filepath.Join(assets, "nes", "metroid", "header-1.jpg"), "jpg")
+	w(filepath.Join(assets, "nes", "metroid", "logo-1.png"), "png")
 
 	entry := func(rom, title string, images, videos map[string]string) map[string]any {
 		return map[string]any{
@@ -46,6 +49,8 @@ func fakePolycadeList(t *testing.T) (roms string, assets string) {
 			map[string]string{"trailerShort": filepath.Join(assets, "arcade", "1943", "trailerShort-1.mp4")}),
 		"b": entry(filepath.Join("snes", "ActRaiser (U) [!].zip"), "ActRaiser",
 			map[string]string{"header": filepath.Join(assets, "snes", "actraiser", "header-missing.jpg"), "hero": filepath.Join(assets, "snes", "actraiser", "hero-1.png")}, nil),
+		"c": entry(filepath.Join("nes", "Metroid (U).zip"), "Metroid",
+			map[string]string{"header": filepath.Join(assets, "nes", "metroid", "header-1.jpg"), "logo": filepath.Join(assets, "nes", "metroid", "logo-1.png"), "marquee": filepath.Join(assets, "nes", "metroid", "marquee-missing.jpg")}, nil),
 		"steam": map[string]any{"title": "Pinball FX", "steamID": "2328760"}, // no scanPath: ignored
 	}}
 	b, _ := json.Marshal(doc)
@@ -88,7 +93,15 @@ func TestPolycadeGameList(t *testing.T) {
 		t.Fatalf("a missing header falls back to the hero picture, got %q", s.Image)
 	}
 
-	if n := got["Contra (U).zip"]; n.Image != "" || n.Desc != "" {
+	// no marquee art: the logo, else the tile picture
+	if m := got["Metroid (U).zip"]; filepath.Base(m.Marquee) != "logo-1.png" || filepath.Base(m.Image) != "header-1.jpg" {
+		t.Fatalf("a missing marquee falls back to the logo, got %q", m.Marquee)
+	}
+	if s.Marquee != s.Image {
+		t.Fatalf("with no marquee and no logo, the tile picture is the marquee, got %q", s.Marquee)
+	}
+
+	if n := got["Contra (U).zip"]; n.Marquee != "" || n.Image != "" || n.Desc != "" {
 		t.Fatalf("a ROM Polycade does not know is left alone: %+v", n)
 	}
 	if got["1942a.zip"].Title != "1942a" {

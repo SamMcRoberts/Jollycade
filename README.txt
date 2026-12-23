@@ -132,7 +132,8 @@ ROM FOLDER LAYOUT
   On a Polycade, anything those leave out comes from the game list the Polycade app keeps
   (its titles, descriptions, artwork, marquees and trailers), so games Polycade already knows
   have art from the start and arcade games show their full names instead of set names like
-  "1943". Jollycade only reads that list. To turn it off, set "skipPolycadeGameList": true in
+  "1943". A game with no marquee there shows its logo or tile picture on the marquee display.
+  Jollycade only reads that list. To turn it off, set "skipPolycadeGameList": true in
   config.json.
 
 CONTROLS

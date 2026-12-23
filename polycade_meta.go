@@ -20,6 +20,7 @@ type pcMeta struct {
 	Title, Desc, Dev, Pub string
 	Year                  int
 	Image, Marquee, Video string
+	Logo                  string
 }
 
 var (
@@ -109,6 +110,7 @@ func loadPolycadeMeta(off bool) {
 		// header is the wide tile picture Polycade itself shows; hero and logo are fallbacks
 		pm.Image = firstNonEmpty(fileIfExists(jsonStr(g.Images["header"])), fileIfExists(jsonStr(g.Images["hero"])), fileIfExists(jsonStr(g.Images["logo"])))
 		pm.Marquee = fileIfExists(jsonStr(g.Images["marquee"]))
+		pm.Logo = fileIfExists(jsonStr(g.Images["logo"]))
 		pm.Video = firstNonEmpty(fileIfExists(jsonStr(g.Videos["trailerShort"])), fileIfExists(jsonStr(g.Videos["trailerLong"])))
 		m[strings.ToLower(filepath.Clean(sp))] = pm
 	}
@@ -153,7 +155,7 @@ func applyPolycadeMeta(g *Game, sys *System, hadName bool) {
 		g.Image = pm.Image
 	}
 	if g.Marquee == "" {
-		g.Marquee = pm.Marquee
+		g.Marquee = firstNonEmpty(pm.Marquee, pm.Logo, pm.Image) // no marquee art: the logo, else the tile picture
 	}
 	if g.Video == "" {
 		g.Video = pm.Video

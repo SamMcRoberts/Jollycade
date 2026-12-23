@@ -440,8 +440,19 @@ func (a *App) launch(id, mode string) error {
 		if err := os.WriteFile(ov, b.Bytes(), 0o644); err != nil {
 			return err
 		}
+		cfgFlag, cfgFile := "--appendconfig", ov
+		if a.hasCoreOverride(core, g) {
+			// RetroArch before 1.15 drops --appendconfig when it loads an override file, and with it the
+			// pause menu's commands, the save slots and resume. Hand it one complete settings file instead.
+			full := a.p("data", "retroarch-run.cfg")
+			if err := a.writeFullConfig(full, b.Bytes()); err != nil {
+				logf("retroarch: %v, using the short settings file", err)
+			} else {
+				cfgFlag, cfgFile = "--config", full
+			}
+		}
 		exe, cwd = a.raExe(), a.cfg.RetroArchDir
-		args = []string{"-L", a.corePath(core), g.Path, "--appendconfig", ov, "-v"}
+		args = []string{"-L", a.corePath(core), g.Path, cfgFlag, cfgFile, "-v"}
 		if shader != "" {
 			args = append(args, "--set-shader="+shader)
 		}
@@ -494,6 +505,56 @@ func (a *App) launch(id, mode string) error {
 		a.emit("session", ev)
 	}()
 	return nil
+}
+
+// hasCoreOverride: RetroArch loads config\<core>\<core>.cfg, <rom folder>.cfg and <rom>.cfg by itself,
+// on top of its settings.
+func (a *App) hasCoreOverride(core string, g *Game) bool {
+	folder := coreFolder[core]
+	if folder == "" {
+		return false
+	}
+	for _, n := range []string{folder, filepath.Base(filepath.Dir(g.Path)), stem(g.Path)} {
+		if exists(filepath.Join(a.cfg.RetroArchDir, "config", folder, n+".cfg")) {
+			return true
+		}
+	}
+	return false
+}
+
+// writeFullConfig writes a copy of RetroArch's own settings with ours in place of the same keys.
+func (a *App) writeFullConfig(dst string, ours []byte) error {
+	base, err := os.ReadFile(filepath.Join(a.cfg.RetroArchDir, "retroarch.cfg"))
+	if err != nil {
+		return err
+	}
+	key := func(l string) string { k, _, _ := strings.Cut(l, "="); return strings.TrimSpace(k) }
+	set := map[string]bool{}
+	for _, l := range strings.Split(string(ours), "\n") {
+		set[key(l)] = true
+	}
+	const optsKey = "core_options_path"
+	hasOpts := false
+	var out bytes.Buffer
+	for _, l := range strings.Split(strings.ReplaceAll(string(base), "\r\n", "\n"), "\n") {
+		k := key(l)
+		if k == "" || set[k] {
+			continue
+		}
+		if k == optsKey {
+			_, v, _ := strings.Cut(l, "=")
+			if strings.Trim(strings.TrimSpace(v), `"`) == "" {
+				continue
+			}
+			hasOpts = true
+		}
+		out.WriteString(l + "\n")
+	}
+	if !hasOpts { // left empty, RetroArch looks for the core options next to the settings file it was given
+		fmt.Fprintf(&out, "%s = \"%s\"\n", optsKey, filepath.Join(a.cfg.RetroArchDir, "retroarch-core-options.cfg"))
+	}
+	out.Write(ours)
+	return os.WriteFile(dst, out.Bytes(), 0o644)
 }
 
 func tailFile(p string, n int) string {

@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+# The repository uses Git's SHA-256 object format. Without this, checkout's
+# `git init` creates a SHA-1 repository and fetching fails with
+# "mismatched algorithms: client sha1; server sha256".
+env:
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format. checkout fetches the
+      # pushed commit by raw SHA by default, which the server rejects for such
+      # repositories ("couldn't find remote ref <sha>"); fetch the branch ref.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: vet
+        run: go vet ./...
+      # -race is the gate that matters: the session, scan and config code is
+      # shared between HTTP handlers and watcher goroutines.
+      - name: test
+        run: go test -race -count=1 ./...
+      - name: build the Windows exe
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o Jollycade.exe .
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -count=1 ./...
+      - name: build
+        run: go build -trimpath -ldflags "-H windowsgui -s -w" -o Jollycade.exe .

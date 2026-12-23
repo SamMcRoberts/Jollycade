@@ -1,0 +1,163 @@
+package main
+
+// Polycade's own game list. On a Polycade, the AGS app keeps a title, description,
+// artwork, a marquee and sometimes a trailer for every game it has seen, in
+// %AppData%\Polycade AGS\games.json, keyed by the ROM's full path. The art files
+// themselves sit under %AppData%\polycade\assets. Jollycade reads the list in place
+// and never writes to it. It only fills in what a gamelist.xml or media folder next
+// to the ROMs did not give.
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+type pcMeta struct {
+	Title, Desc, Dev, Pub string
+	Year                  int
+	Image, Marquee, Video string
+	Logo                  string
+}
+
+var (
+	pcMetaMu  sync.Mutex
+	pcMetaMap map[string]*pcMeta // lower-case clean ROM path -> metadata
+)
+
+// polycadeGameList is where Polycade AGS keeps its game list, when it is installed.
+func polycadeGameList() string {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "Polycade AGS", "games.json")
+}
+
+func jsonStr(v any) string {
+	if s, ok := v.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
+}
+
+// fileIfExists returns p when it names a file, else "". The list can point at art
+// that Polycade has not downloaded (yet), and a tile with a broken picture is worse
+// than one with none.
+func fileIfExists(p string) string {
+	if p == "" {
+		return ""
+	}
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return p
+	}
+	return ""
+}
+
+// loadPolycadeMeta reads the list once per scan. With off set, or without a
+// Polycade install, the map is empty and the scan is unchanged.
+func loadPolycadeMeta(off bool) {
+	m := map[string]*pcMeta{}
+	defer func() {
+		pcMetaMu.Lock()
+		pcMetaMap = m
+		pcMetaMu.Unlock()
+	}()
+	if off {
+		return
+	}
+	path := polycadeGameList()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return // not a Polycade, or AGS has never run
+	}
+	// Only the fields used here are decoded, each loosely: the file is Polycade's
+	// and its shape is not a contract.
+	var doc struct {
+		GamesMetadata map[string]struct {
+			ScanPath         any            `json:"scanPath"`
+			Title            any            `json:"title"`
+			ShortDescription any            `json:"shortDescription"`
+			LongDescription  any            `json:"longDescription"`
+			Developer        any            `json:"developer"`
+			Publisher        any            `json:"publisher"`
+			ReleaseDate      any            `json:"releaseDate"`
+			Images           map[string]any `json:"images"`
+			Videos           map[string]any `json:"videos"`
+		} `json:"gamesMetadata"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		logf("polycade game list: cannot read %s: %v", path, err)
+		return
+	}
+	for _, g := range doc.GamesMetadata {
+		sp := jsonStr(g.ScanPath)
+		if sp == "" {
+			continue // store and PC games have no ROM path
+		}
+		pm := &pcMeta{
+			Title: jsonStr(g.Title),
+			Desc:  firstNonEmpty(jsonStr(g.LongDescription), jsonStr(g.ShortDescription)),
+			Dev:   jsonStr(g.Developer),
+			Pub:   jsonStr(g.Publisher),
+		}
+		if d := jsonStr(g.ReleaseDate); len(d) >= 4 {
+			pm.Year, _ = strconv.Atoi(d[:4])
+		}
+		// header is the wide tile picture Polycade itself shows; hero and logo are fallbacks
+		pm.Image = firstNonEmpty(fileIfExists(jsonStr(g.Images["header"])), fileIfExists(jsonStr(g.Images["hero"])), fileIfExists(jsonStr(g.Images["logo"])))
+		pm.Marquee = fileIfExists(jsonStr(g.Images["marquee"]))
+		pm.Logo = fileIfExists(jsonStr(g.Images["logo"]))
+		pm.Video = firstNonEmpty(fileIfExists(jsonStr(g.Videos["trailerShort"])), fileIfExists(jsonStr(g.Videos["trailerLong"])))
+		m[strings.ToLower(filepath.Clean(sp))] = pm
+	}
+	logf("polycade game list: %d games from %s", len(m), path)
+}
+
+func polycadeMetaFor(path string) *pcMeta {
+	pcMetaMu.Lock()
+	defer pcMetaMu.Unlock()
+	return pcMetaMap[strings.ToLower(filepath.Clean(path))]
+}
+
+// applyPolycadeMeta fills in what gamelist.xml and the media folders did not give.
+// hadName: gamelist.xml already named the game, so its title stays.
+func applyPolycadeMeta(g *Game, sys *System, hadName bool) {
+	pm := polycadeMetaFor(g.Path)
+	if pm == nil {
+		return
+	}
+	// Arcade sets are named by their short MAME name (1943.zip), so Polycade's title is
+	// far better. Console ROM names already carry the title and their region tags,
+	// which duplicate grouping needs, so those stay.
+	if sys.Arcade && !hadName && pm.Title != "" {
+		g.Title, g.Tags = splitTitle(pm.Title)
+		if k := normKey(g.Title); k != "" {
+			g.Key = k
+		}
+	}
+	if g.Desc == "" {
+		g.Desc = pm.Desc
+	}
+	if g.Dev == "" {
+		g.Dev = pm.Dev
+	}
+	if g.Pub == "" {
+		g.Pub = pm.Pub
+	}
+	if g.Year == 0 {
+		g.Year = pm.Year
+	}
+	if g.Image == "" {
+		g.Image = pm.Image
+	}
+	if g.Marquee == "" {
+		g.Marquee = firstNonEmpty(pm.Marquee, pm.Logo, pm.Image) // no marquee art: the logo, else the tile picture
+	}
+	if g.Video == "" {
+		g.Video = pm.Video
+	}
+}

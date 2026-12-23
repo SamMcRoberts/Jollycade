@@ -39,8 +39,9 @@ type Config struct {
 	Fullscreen       bool              `json:"fullscreen"`
 	CoreURL          string            `json:"coreDownloadUrl"`
 	RetroArchURL     string            `json:"retroarchDownloadUrl"`
-	FolderMap        map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
-	NoPC             bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
+	FolderMap        map[string]string `json:"folderSystems"`                  // full folder path (lower case) -> system id
+	NoPC             bool              `json:"skipPcStores"`                   // true: do not list Steam, Xbox and GOG games
+	NoPolycadeList   bool              `json:"skipPolycadeGameList,omitempty"` // true: do not take titles and art from Polycade's game list
 }
 
 type PlayStat struct {
@@ -669,7 +670,7 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	_, manual := a.manualFor(g)
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
-		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "", "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
+		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
 		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
 	if emuErr != nil {
 		res["problem"] = emuErr.Error()

@@ -129,6 +129,12 @@ ROM FOLDER LAYOUT
   Anything not recognised shows up under Settings > Assign Folders.
   If a gamelist.xml and artwork folders sit next to the ROMs (EmulationStation / Batocera
   style), titles, descriptions, box art, logos and preview videos are picked up automatically.
+  On a Polycade, anything those leave out comes from the game list the Polycade app keeps
+  (its titles, descriptions, artwork, marquees and trailers), so games Polycade already knows
+  have art from the start and arcade games show their full names instead of set names like
+  "1943". A game with no marquee there shows its logo or tile picture on the marquee display.
+  Jollycade only reads that list. To turn it off, set "skipPolycadeGameList": true in
+  config.json.
 
 CONTROLS
   Stick     move                 A   select            B   back
@@ -189,6 +195,7 @@ WHAT IT CHANGES ON THE PC
   - only if you turn on Start With Windows: a startup entry for Jollycade, and Polycade's startup
     shortcut is moved to backup\polycade-startup inside the Jollycade folder (moved back when you
     turn it off or uninstall)
+  It reads, but never writes, the Polycade app's game list and artwork.
   It sends nothing about you anywhere. Network use: the emulator and box art downloads you
   ask for, and Polycade's public screensaver list when you open Settings > Screensavers.
 

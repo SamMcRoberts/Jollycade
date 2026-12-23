@@ -54,6 +54,7 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 | `setup.go` | first-run setup, folder picker, box art |
 | `update.go` | emulator and core downloads |
 | `selfupdate.go` | Jollycade updating itself from `release/latest.json` |
+| `whatsnew.go` | the What's New screen, read from the `NEW IN` section of `README.txt` built into the exe |
 | `platform_windows.go` | window, XInput, registry, processes |
 | `ui/` | the whole interface: one HTML, one CSS, one JS file |
 
@@ -67,7 +68,7 @@ Save slots: RetroArch 1.22.2 ignored `state_slot` from an appended config, so Jo
 
 Installed copies (2.2.0 and later) find new versions by reading `release/latest.json` from the `main` branch, about once a week. A release is one commit on `main` that:
 
-1. sets `const version` in `main.go`, and updates `README.txt` (first line and a `NEW IN` section)
+1. sets `const version` in `main.go`, and updates `README.txt` (first line and a `NEW IN <version>` section). That section is what the What's New screen shows after an update, so keep its layout: an optional opening line at the left edge, then rows with a label of at most 14 characters starting in column 3 and the text starting in column 17, continued on lines indented 16 spaces, and a blank line at the end. `TestWhatsNew` fails when the running version has no such section
 2. adds `release/Jollycade-<version>.zip`, holding `Jollycade/Jollycade.exe`, `Jollycade/README.txt` and `Jollycade/LICENSE.txt`
 3. rewrites `release/latest.json` to name that zip:
 

@@ -1,8 +1,14 @@
-JOLLYCADE 2.2.0
+JOLLYCADE 2.3.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.3.0
+------------
+  What's New    After an update, Jollycade shows what changed in the new
+                version, once. Settings > General > What's New shows it
+                again whenever you like.
 
 NEW IN 2.2.0
 ------------
@@ -215,6 +221,7 @@ UPDATES
   were running is moved to backup\versions inside the Jollycade folder, not deleted. To go back,
   close Jollycade and copy that file over Jollycade.exe.
   With a lock set, Update asks for the code. Weekly Update Check: off stops the weekly look.
+  After the restart a What's New screen lists the changes; Settings > General has it too.
   Versions before 2.2.0 cannot do this: replace their Jollycade.exe with the one from the zip.
 
 DUPLICATES

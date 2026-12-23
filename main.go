@@ -26,7 +26,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "2.2.0"
+const version = "2.3.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -419,6 +419,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 
 	a.setupRoutes(h)
 	a.updateRoutes(h)
+	a.whatsNewRoutes(h)
 	a.extraRoutes(h)
 	a.cabinetRoutes(h)
 	a.v2Routes(h)

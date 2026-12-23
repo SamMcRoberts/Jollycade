@@ -693,6 +693,20 @@ async function updateNow(u) {
   if (!r.ok) { toast(r.error, true); return false; }
   toast('Downloading Jollycade ' + u.version + '…'); return true;
 }
+// What's New: this version's notes, read from the README built into the exe. Shown once after an update, and from Settings.
+async function showWhatsNew(updated) {
+  const w = await api('whatsnew', updated ? { seen: 1 } : undefined).catch(() => null); if (!w) return;
+  if (!w.items.length && !w.intro) { toast((updated ? 'Updated to Jollycade ' : 'Jollycade ') + w.version); return; }
+  return new Promise(resolve => {
+    const dlg = el('div', 'dialog wn'); dlg.append(el('h2', '', (updated ? 'Updated to Jollycade ' : 'New in Jollycade ') + w.version));
+    if (w.intro) dlg.append(el('p', 'sub', w.intro));
+    const list = el('dl', 'wn-list'); for (const [k, v] of w.items) list.append(el('dt', '', k), el('dd', '', v)); dlg.append(list);
+    const btns = el('div', 'btns'), b = el('button', 'btn'); b.append(el('span', 'lbl', 'OK')); btns.append(b); dlg.append(btns);
+    const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'What is new in this version');
+    let o; const done = () => { popOverlay(o); resolve(); };
+    b.onclick = done; o = pushOverlay(wrap, { onBack: done });
+  });
+}
 // the notice: shown once for each new version, and only while the menu is idle. Settings > General keeps the button.
 let updT = 0;
 function updateNotice() {
@@ -767,7 +781,7 @@ async function renderSection() {
     note(right, 'The Windows pages open on top of Jollycade and need a mouse or keyboard. Close them to come back.');
     note(right, u.auto ? 'Jollycade looks for a newer version about once a week and tells you when there is one. Nothing is installed until you choose Update.' : 'The weekly update check is off. Check for Updates still looks when you ask.');
     const g2 = el('div', 'btns'); right.append(g2); btns = g2;
-    add('Open Jollycade Folder', '', open('arcade')); add('Open Backup Folder', '', open('backup')); add('Uninstall', '', uninstall);
+    add('What\'s New', b.version, () => showWhatsNew(false)); add('Open Jollycade Folder', '', open('arcade')); add('Open Backup Folder', '', open('backup')); add('Uninstall', '', uninstall);
   }
 
   else if (id === 'savers') {
@@ -1157,6 +1171,6 @@ function lastLine(log) { const l = (log || '').trim().split(/\r?\n/).filter(Bool
   if (S.boot.session) { S.session = S.boot.session; showPlaying(S.boot.session.title, 'Now playing. Press Exit for the pause menu.', true); }
   await loadView();
   if (S.boot.state.setup) runSetup();
-  if (S.boot.updatedFrom) toast('Updated to Jollycade ' + S.boot.version);
+  if (S.boot.updatedFrom) await showWhatsNew(true);
   updateNotice();
 })();

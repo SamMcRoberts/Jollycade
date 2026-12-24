@@ -114,9 +114,10 @@ type App struct {
 	seMu        sync.Mutex
 	pcMu        sync.Mutex
 
-	fwHinted    atomic.Bool // the Windows Firewall tip was shown
-	steamWatch  atomic.Bool // a reclaimFromSteam watch is running
-	steamHinted atomic.Bool // the "turn off Guide Button Focuses Steam" tip was shown
+	fwHinted    atomic.Bool  // the Windows Firewall tip was shown
+	steamWatch  atomic.Bool  // a reclaimFromSteam watch is running
+	steamUntil  atomic.Int64 // when that watch ends, in Unix nanoseconds; each Exit press moves it on
+	steamHinted atomic.Bool  // the "turn off Guide Button Focuses Steam" tip was shown
 
 	upMu        sync.Mutex
 	upAvail     *updateInfo // a newer version found by the last check

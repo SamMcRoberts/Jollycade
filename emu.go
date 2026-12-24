@@ -340,7 +340,9 @@ func (a *App) saveSlot(s *Session, slot string) error {
 	}
 	s.scratch = scratch
 	dst := a.statePath(s.g, slot)
-	if err := copyFile(scratch, dst); err != nil {
+	// replaceFile, not copyFile: a failed copy or a power cut mid-save must not
+	// destroy the save that was already in this slot.
+	if err := replaceFile(scratch, dst); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -348,7 +350,7 @@ func (a *App) saveSlot(s *Session, slot string) error {
 	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(80 * time.Millisecond) { // its screenshot lands a moment later
 		if fi, err := os.Stat(scratch + ".png"); err == nil && fi.ModTime().After(started.Add(-time.Second)) && fi.Size() > 0 {
 			time.Sleep(120 * time.Millisecond)
-			if copyFile(scratch+".png", dst+".png") == nil {
+			if replaceFile(scratch+".png", dst+".png") == nil {
 				os.Chtimes(dst+".png", now, now)
 			}
 			break

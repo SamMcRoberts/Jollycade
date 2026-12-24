@@ -205,3 +205,40 @@ func TestSlotNamesDoNotCollide(t *testing.T) {
 		t.Fatalf("slot files mistaken for RetroArch scratch: %v", n)
 	}
 }
+
+// A save that fails part-way must leave the save already in the slot alone,
+// and must not leave temporary files behind in the saves folder.
+func TestReplaceFileKeepsOldOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "Game.slot1.state")
+	os.WriteFile(dst, []byte("old save"), 0o644)
+
+	if err := replaceFile(filepath.Join(dir, "missing"), dst); err == nil {
+		t.Fatal("copying a missing file should fail")
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "old save" {
+		t.Fatalf("old save was damaged: %q", b)
+	}
+	// a source that cannot be read (a folder) fails after the temp file exists
+	if err := replaceFile(dir, dst); err == nil {
+		t.Fatal("copying a folder should fail")
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "old save" {
+		t.Fatalf("old save was damaged: %q", b)
+	}
+
+	src := filepath.Join(dir, "scratch")
+	os.WriteFile(src, []byte("new save"), 0o644)
+	if err := replaceFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "new save" {
+		t.Fatalf("slot not replaced: %q", b)
+	}
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Fatalf("temporary file left behind: %s", e.Name())
+		}
+	}
+}

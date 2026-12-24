@@ -930,6 +930,39 @@ func copyFile(src, dst string) error {
 	return err
 }
 
+// replaceFile copies src over dst without ever leaving dst half-written: the
+// copy goes to a temporary file next to dst, is flushed to disk, and only then
+// renamed over dst. If the copy fails or the power goes mid-way, the old dst
+// is still there untouched.
+func replaceFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	os.MkdirAll(filepath.Dir(dst), 0o755)
+	out, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := out.Name()
+	out.Chmod(0o644) // CreateTemp makes it owner-only; match what os.Create gives
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func defaultRoots() []string {

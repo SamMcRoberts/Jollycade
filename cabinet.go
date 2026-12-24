@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -32,9 +33,11 @@ type playlist struct {
 }
 
 var (
-	catMu   sync.Mutex
-	catList = map[string][]playlist{}
-	catAt   = map[string]time.Time{}
+	catMu    sync.Mutex
+	catList  = map[string][]playlist{}
+	catAt    = map[string]time.Time{}
+	catErr   = map[string]error{} // the last failed fetch, answered for a minute
+	catErrAt = map[string]time.Time{}
 )
 
 func (a *App) polycadeAPI() string {
@@ -51,12 +54,30 @@ func (a *App) catalog() ([]playlist, error) { return a.catalogOf("Standard") }
 // marquees is the same list for marquee displays: Polycade's decal sets.
 func (a *App) marquees() ([]playlist, error) { return a.catalogOf("Marquee") }
 
+// catMu is held across the fetch on purpose: callers that arrive meanwhile wait
+// for that one request instead of starting their own. A failure is remembered
+// for a minute, so with Polycade's server unreachable they do not then each wait
+// out the 20-second timeout in turn.
 func (a *App) catalogOf(format string) ([]playlist, error) {
 	catMu.Lock()
 	defer catMu.Unlock()
 	if catList[format] != nil && time.Since(catAt[format]) < 20*time.Minute {
 		return catList[format], nil
 	}
+	if err := catErr[format]; err != nil && time.Since(catErrAt[format]) < time.Minute {
+		return nil, err
+	}
+	out, err := a.fetchCatalog(format)
+	if err != nil {
+		catErr[format], catErrAt[format] = err, time.Now()
+		return nil, err
+	}
+	catList[format], catAt[format] = out, time.Now()
+	delete(catErr, format)
+	return out, nil
+}
+
+func (a *App) fetchCatalog(format string) ([]playlist, error) {
 	req, _ := http.NewRequest("GET", a.polycadeAPI()+"/playlist?format="+format, nil)
 	req.Header.Set("User-Agent", "Jollycade/"+version)
 	cl := &http.Client{Timeout: 20 * time.Second}
@@ -110,7 +131,6 @@ func (a *App) catalogOf(format string) ([]playlist, error) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Title) < strings.ToLower(out[j].Title) })
-	catList[format], catAt[format] = out, time.Now()
 	return out, nil
 }
 
@@ -213,7 +233,7 @@ func fetchMedia(url, dst string, progress func(done, total int64)) error {
 			}
 		}
 		if rerr != nil {
-			if rerr.Error() != "EOF" {
+			if !errors.Is(rerr, io.EOF) {
 				out.Close()
 				return rerr
 			}

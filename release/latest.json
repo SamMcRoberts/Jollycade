@@ -1,8 +1,8 @@
 {
   "version": "2.5.0",
   "zip": "Jollycade-2.5.0.zip",
-  "sha256": "250ab7cc9aa7ad6b86c2e86d2d26ec2a6a309e05c33ed1e69eab66fcc6f1afc6",
-  "size": 4324715,
+  "sha256": "4e9bb70f83a387488bb73e053954a050ccefd46d518af0837a1fefc9ae2f9d6a",
+  "size": 4325252,
   "notes": [
     "Art Folder: a place for your own tile pictures, marquees, clips and bezels",
     "Fixed: setup on a new install stopped at Choose Folder",

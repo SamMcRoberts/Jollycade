@@ -11,7 +11,8 @@ Sent in by superpea on GitHub.
                 artwork, kept apart from the ROMs: tile pictures,
                 marquees (still or moving), preview clips and MAME
                 bezels. What is in it wins over all other art. Off until
-                you choose a folder. See ART FOLDER below for the layout.
+                you choose a folder. README.txt has the layout, under
+                YOUR OWN ARTWORK.
 
 NEW IN 2.4.1
 ------------

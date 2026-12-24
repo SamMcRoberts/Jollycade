@@ -399,7 +399,7 @@ func (a *App) resetThing(what string) (string, error) {
 	if a.gameRunning() {
 		return "", errors.New("close the game first")
 	}
-	ra := a.cfg.RetroArchDir
+	ra := a.retroArchDir()
 	poly := ""
 	if a.cfg.ImportFrom != "" {
 		poly = filepath.Join(a.cfg.ImportFrom, "retroarch")
@@ -495,10 +495,11 @@ func (a *App) openPlace(what string) error {
 		dir := a.dir
 		switch what {
 		case "roms":
-			if len(a.cfg.RomRoots) == 0 {
+			roots := a.romRoots()
+			if len(roots) == 0 {
 				return errors.New("no ROM folder is set")
 			}
-			dir = a.cfg.RomRoots[0]
+			dir = roots[0]
 		case "arcade":
 		default:
 			dir = a.p(what)
@@ -537,7 +538,7 @@ func (a *App) runTool() error {
 	ov := a.p("data", "retroarch-menu.cfg")
 	os.WriteFile(ov, []byte("network_cmd_enable = \"true\"\nnetwork_cmd_port = \"55355\"\nconfig_save_on_exit = \"true\"\nvideo_fullscreen = \"true\"\nquit_press_twice = \"false\"\n"), 0o644)
 	cmd := exec.Command(a.raExe(), "--menu", "--appendconfig", ov)
-	cmd.Dir = a.cfg.RetroArchDir
+	cmd.Dir = a.retroArchDir()
 	procAttr(cmd)
 	if err := cmd.Start(); err != nil {
 		a.seMu.Unlock()

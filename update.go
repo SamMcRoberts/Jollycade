@@ -15,6 +15,13 @@ import (
 )
 
 func (a *App) saveConfig() {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.saveConfigLocked()
+}
+
+// saveConfigLocked writes config.json. The caller holds cfgMu.
+func (a *App) saveConfigLocked() {
 	b, _ := json.MarshalIndent(a.cfg, "", "  ")
 	if err := writeFileSync(a.p("config.json"), b, 0o644); err != nil {
 		logf("config: cannot save: %v", err)
@@ -143,7 +150,7 @@ func (a *App) updateRetroArch() error {
 		ver = m[1]
 	}
 	newDir := a.p("emulators", "retroarch-"+ver)
-	if strings.EqualFold(a.cfg.RetroArchDir, newDir) && exists(filepath.Join(newDir, "retroarch.exe")) {
+	if strings.EqualFold(a.retroArchDir(), newDir) && exists(filepath.Join(newDir, "retroarch.exe")) {
 		return nil
 	}
 	arc := a.p("data", "dl", "RetroArch-"+ver+".7z")
@@ -166,7 +173,7 @@ func (a *App) updateRetroArch() error {
 	}
 	a.status("Installing RetroArch " + ver + "…")
 	copyTree(filepath.Dir(exe), newDir, true)
-	old := a.cfg.RetroArchDir
+	old := a.retroArchDir()
 	for _, d := range []string{"cores", "system", "config"} {
 		copyTree(filepath.Join(old, d), filepath.Join(newDir, d), true)
 	}
@@ -178,14 +185,13 @@ func (a *App) updateRetroArch() error {
 	if !exists(filepath.Join(newDir, "retroarch.exe")) {
 		return errors.New("install failed: retroarch.exe missing in " + newDir)
 	}
-	a.cfg.RetroArchDir = newDir
-	a.saveConfig()
+	a.setRetroArchDir(newDir)
 	logf("update: RetroArch %s active in %s (previous kept in %s)", ver, newDir, old)
 	return nil
 }
 
 func (a *App) installOpenBOR() error {
-	if exists(a.cfg.OpenBORExe) {
+	if exists(a.openBORExe()) {
 		return nil
 	}
 	rels, err := ghReleases("DCurrent/openbor")
@@ -211,8 +217,7 @@ func (a *App) installOpenBOR() error {
 			if exe == "" {
 				return errors.New("OpenBOR.exe not found in " + as.Name)
 			}
-			a.cfg.OpenBORExe = exe
-			a.saveConfig()
+			a.setOpenBORExe(exe)
 			logf("update: OpenBOR %s installed at %s", r.Tag, exe)
 			return nil
 		}

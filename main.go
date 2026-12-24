@@ -94,6 +94,7 @@ type State struct {
 type App struct {
 	dir   string
 	cfg   Config
+	cfgMu sync.RWMutex // guards the cfg fields that change while the app runs; see romRoots and the others
 	mu    sync.RWMutex
 	games []*Game
 	byID  map[string]*Game
@@ -310,6 +311,67 @@ func (a *App) loadConfig() {
 	a.saveConfig() // also adds settings introduced by newer versions
 }
 
+// Most of cfg is read once at start and never changes. These fields are set
+// again while the app runs (first-run setup, Settings, emulator updates) and
+// read at the same time by the scanner, launches and the UI, so they go
+// through cfgMu: RomRoots, FolderMap, RetroArchDir and OpenBORExe.
+
+func (a *App) romRoots() []string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return append([]string(nil), a.cfg.RomRoots...)
+}
+
+func (a *App) setRomRoots(roots []string) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.cfg.RomRoots = roots
+	a.saveConfigLocked()
+}
+
+// folderSystem is the system the owner assigned to a folder, "" for none.
+func (a *App) folderSystem(dir string) string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg.FolderMap[strings.ToLower(dir)]
+}
+
+func (a *App) setFolderSystem(dir, sys string) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	if a.cfg.FolderMap == nil {
+		a.cfg.FolderMap = map[string]string{}
+	}
+	a.cfg.FolderMap[strings.ToLower(dir)] = sys
+	a.saveConfigLocked()
+}
+
+func (a *App) retroArchDir() string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg.RetroArchDir
+}
+
+func (a *App) setRetroArchDir(dir string) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.cfg.RetroArchDir = dir
+	a.saveConfigLocked()
+}
+
+func (a *App) openBORExe() string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg.OpenBORExe
+}
+
+func (a *App) setOpenBORExe(exe string) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.cfg.OpenBORExe = exe
+	a.saveConfigLocked()
+}
+
 func (a *App) loadState() {
 	p := a.p("data", "state.json")
 	if b, err := os.ReadFile(p); err == nil {
@@ -443,7 +505,7 @@ func (a *App) rescan() {
 	a.scanning = true
 	a.mu.Unlock()
 	t0 := time.Now()
-	games, unk := a.scanRoots(a.cfg.RomRoots, func(sys string, done, total int) {
+	games, unk := a.scanRoots(a.romRoots(), func(sys string, done, total int) {
 		a.mu.Lock()
 		a.scanMsg = fmt.Sprintf("Scanning %s (%d of %d)", sys, done+1, total)
 		a.mu.Unlock()
@@ -692,8 +754,9 @@ func (a *App) boot() map[string]any {
 		}
 	}
 	a.stMu.Lock()
-	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutes(), "sysSort": a.st.SysSort,
+	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutesLocked(), "sysSort": a.st.SysSort,
 		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill}
+	marqOn := !a.st.NoMarq
 	var all [][2]string
 	for _, s := range systems {
 		if s.Emu != "pc" {
@@ -707,7 +770,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": !a.st.NoMarq, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].

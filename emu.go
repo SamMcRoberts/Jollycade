@@ -20,10 +20,10 @@ import (
 
 // ---------- emulator discovery ----------
 
-func (a *App) raExe() string   { return filepath.Join(a.cfg.RetroArchDir, "retroarch.exe") }
+func (a *App) raExe() string   { return filepath.Join(a.retroArchDir(), "retroarch.exe") }
 func (a *App) mameExe() string { return filepath.Join(a.cfg.MameDir, "mame.exe") }
 func (a *App) corePath(c string) string {
-	return filepath.Join(a.cfg.RetroArchDir, "cores", c+"_libretro.dll")
+	return filepath.Join(a.retroArchDir(), "cores", c+"_libretro.dll")
 }
 
 // errCopying says an emulator is missing only because it is still being copied
@@ -42,7 +42,7 @@ func (a *App) emuFor(s *System) (string, error) {
 			return "", errCopying{"RetroArch"}
 		}
 		if !exists(a.raExe()) {
-			return "", errors.New("RetroArch is not installed in " + a.cfg.RetroArchDir)
+			return "", errors.New("RetroArch is not installed in " + a.retroArchDir())
 		}
 		for _, c := range s.Cores {
 			if exists(a.corePath(c)) {
@@ -61,8 +61,8 @@ func (a *App) emuFor(s *System) (string, error) {
 	case "pc":
 		return "installed on this PC", nil
 	case "openbor":
-		if !exists(a.cfg.OpenBORExe) {
-			return "", errors.New("OpenBOR.exe is not installed (" + a.cfg.OpenBORExe + ")")
+		if exe := a.openBORExe(); !exists(exe) {
+			return "", errors.New("OpenBOR.exe is not installed (" + exe + ")")
 		}
 		return "OpenBOR", nil
 	}
@@ -75,7 +75,7 @@ func (a *App) missingBIOS(s *System) []string {
 		alts := strings.Split(group, "|")
 		ok := false
 		for _, f := range alts {
-			if exists(filepath.Join(a.cfg.RetroArchDir, "system", filepath.FromSlash(f))) {
+			if exists(filepath.Join(a.retroArchDir(), "system", filepath.FromSlash(f))) {
 				ok = true
 				break
 			}
@@ -122,7 +122,7 @@ func (a *App) health() map[string]any {
 		rows = append(rows, row)
 	}
 	return map[string]any{"systems": rows, "ready": ready, "total": total, "missingCores": uniq(needCores), "unknownFolders": unk,
-		"pads": padsConnected(), "retroarchDir": a.cfg.RetroArchDir, "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.cfg.RetroArchDir, "system"), "coreUrl": a.cfg.CoreURL}
+		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL}
 }
 
 func uniq(in []string) []string {
@@ -146,7 +146,7 @@ func (a *App) setupEmulators() {
 		return
 	}
 	jobs := []struct{ name, from, to, probe string }{
-		{"RetroArch", filepath.Join(src, "retroarch"), a.cfg.RetroArchDir, "retroarch.exe"},
+		{"RetroArch", filepath.Join(src, "retroarch"), a.retroArchDir(), "retroarch.exe"},
 		{"MAME", filepath.Join(src, "mame"), a.cfg.MameDir, "mame.exe"},
 	}
 	skip := map[string]bool{"retroarch_debug.exe": true, "mame.sym": true, "logs": true, "recordings": true, "screenshots": true, ".ds_store": true, "retroarch.cfg-old": true}
@@ -506,7 +506,7 @@ func (a *App) launch(id, mode string) error {
 				cfgFlag, cfgFile = "--config", full
 			}
 		}
-		exe, cwd = a.raExe(), a.cfg.RetroArchDir
+		exe, cwd = a.raExe(), a.retroArchDir()
 		args = []string{"-L", a.corePath(core), g.Path, cfgFlag, cfgFile, "-v"}
 		if shader != "" {
 			args = append(args, "--set-shader", shader) // two arguments: RetroArch 1.8.5 rejects the = form
@@ -524,7 +524,8 @@ func (a *App) launch(id, mode string) error {
 			args = append(args, "-state", "")
 		}
 	case "openbor":
-		exe, cwd = a.cfg.OpenBORExe, filepath.Dir(a.cfg.OpenBORExe)
+		exe = a.openBORExe()
+		cwd = filepath.Dir(exe)
 		args = []string{g.Path}
 	}
 	cmd := exec.Command(exe, args...)
@@ -576,7 +577,7 @@ func (a *App) hasCoreOverride(core string, g *Game) bool {
 		return false
 	}
 	for _, n := range []string{folder, filepath.Base(filepath.Dir(g.Path)), stem(g.Path)} {
-		if exists(filepath.Join(a.cfg.RetroArchDir, "config", folder, n+".cfg")) {
+		if exists(filepath.Join(a.retroArchDir(), "config", folder, n+".cfg")) {
 			return true
 		}
 	}
@@ -585,7 +586,7 @@ func (a *App) hasCoreOverride(core string, g *Game) bool {
 
 // writeFullConfig writes a copy of RetroArch's own settings with ours in place of the same keys.
 func (a *App) writeFullConfig(dst string, ours []byte) error {
-	base, err := os.ReadFile(filepath.Join(a.cfg.RetroArchDir, "retroarch.cfg"))
+	base, err := os.ReadFile(filepath.Join(a.retroArchDir(), "retroarch.cfg"))
 	if err != nil {
 		return err
 	}
@@ -612,7 +613,7 @@ func (a *App) writeFullConfig(dst string, ours []byte) error {
 		out.WriteString(l + "\n")
 	}
 	if !hasOpts { // left empty, RetroArch looks for the core options next to the settings file it was given
-		fmt.Fprintf(&out, "%s = \"%s\"\n", optsKey, filepath.Join(a.cfg.RetroArchDir, "retroarch-core-options.cfg"))
+		fmt.Fprintf(&out, "%s = \"%s\"\n", optsKey, filepath.Join(a.retroArchDir(), "retroarch-core-options.cfg"))
 	}
 	out.Write(ours)
 	return os.WriteFile(dst, out.Bytes(), 0o644)

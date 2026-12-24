@@ -232,6 +232,15 @@ func foregroundExe() string {
 	return exeOfWindow(fg)
 }
 
+// foregroundPID is the process that owns the window in front, or 0.
+func foregroundPID() int {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 {
+		return 0
+	}
+	return pidOfWindow(fg)
+}
+
 // exeOfWindow is the lower-case file name of the program that owns a window,
 // or "" when it cannot be told.
 func exeOfWindow(h uintptr) string {

@@ -126,17 +126,38 @@ func loadPolycadeMeta(off bool) {
 		// game's own asset folder: art tools write marquee-, header- and logo- files
 		// and MAME bezels there, and Polycade AGS shows them. Only the gaps are filled.
 		dir := polycadeAssetDir(path, jsonStr(g.GameType), jsonStr(g.Game.Slug))
-		loose := looseArt(dir)
-		header := firstNonEmpty(fileIfExists(jsonStr(g.Images["header"])), loose["header"])
-		pm.Logo = firstNonEmpty(fileIfExists(jsonStr(g.Images["logo"])), loose["logo"])
+		// This runs for every entry at every start, so nothing is looked at that cannot change the
+		// answer: the folder is read only when the list leaves a gap, and a fallback file is only
+		// checked when the one before it is missing.
+		var loose map[string]string
+		looked := false
+		gap := func(kind string) string {
+			if !looked {
+				loose, looked = looseArt(dir), true
+			}
+			return loose[kind]
+		}
+		header := fileIfExists(jsonStr(g.Images["header"]))
+		if header == "" {
+			header = gap("header")
+		}
+		if pm.Logo = fileIfExists(jsonStr(g.Images["logo"])); pm.Logo == "" {
+			pm.Logo = gap("logo")
+		}
 		// header is the wide tile picture Polycade itself shows; hero and logo are fallbacks
-		pm.Image = firstNonEmpty(header, fileIfExists(jsonStr(g.Images["hero"])), pm.Logo)
-		pm.Marquee = firstNonEmpty(fileIfExists(jsonStr(g.Images["marquee"])), loose["marquee"])
+		if pm.Image = header; pm.Image == "" {
+			pm.Image = firstNonEmpty(fileIfExists(jsonStr(g.Images["hero"])), pm.Logo)
+		}
+		if pm.Marquee = fileIfExists(jsonStr(g.Images["marquee"])); pm.Marquee == "" {
+			pm.Marquee = gap("marquee")
+		}
 		pm.Bezel = fileIfExists(jsonStr(g.Images["bezel"]))
 		if pm.Bezel == "" && dir != "" {
 			pm.Bezel = fileIfExists(filepath.Join(dir, stem(sp)+".zip")) // MAME only opens artwork named after the set
 		}
-		pm.Video = firstNonEmpty(fileIfExists(jsonStr(g.Videos["trailerShort"])), fileIfExists(jsonStr(g.Videos["trailerLong"])))
+		if pm.Video = fileIfExists(jsonStr(g.Videos["trailerShort"])); pm.Video == "" {
+			pm.Video = fileIfExists(jsonStr(g.Videos["trailerLong"]))
+		}
 		m[strings.ToLower(filepath.Clean(sp))] = pm
 	}
 	logf("polycade game list: %d games from %s", len(m), path)

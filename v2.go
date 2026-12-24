@@ -77,18 +77,26 @@ func (a *App) addPlaytime(id string, d time.Duration) {
 		a.st.Plays[id] = ps
 	}
 	ps.Secs += int64(d.Seconds())
-	a.saveState()
-	a.stMu.Unlock()
+	a.saveStateUnlock()
 }
 
 // ---------- collections ----------
 
+// maxPlayers is the largest number up to 16 in a players value such as "1-2" or "4 players". It
+// runs for every game when a players collection is listed, so it allocates nothing.
 func maxPlayers(s string) int {
-	n := 0
-	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
-		if v, err := strconv.Atoi(f); err == nil && v > n && v <= 16 {
+	n, v, digits := 0, 0, 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			if digits++; v <= 16 { // past 16 it can only grow: stop counting, it is not wanted
+				v = v*10 + int(s[i]-'0')
+			}
+			continue
+		}
+		if digits > 0 && v > n && v <= 16 {
 			n = v
 		}
+		v, digits = 0, 0
 	}
 	return n
 }
@@ -407,8 +415,7 @@ func (a *App) v2Routes(h func(string, http.HandlerFunc)) {
 		} else {
 			delete(*m, id)
 		}
-		a.saveState()
-		a.stMu.Unlock()
+		a.saveStateUnlock()
 	}
 	h("/api/hide", func(w http.ResponseWriter, r *http.Request) {
 		flag(&a.st.HideGame, r.URL.Query().Get("id"), r.URL.Query().Get("on") == "1")
@@ -504,8 +511,7 @@ func (a *App) v2Routes(h func(string, http.HandlerFunc)) {
 		a.stMu.Lock()
 		a.st.Lock = code
 		a.unlockUntil = time.Now().Add(10 * time.Minute)
-		a.saveState()
-		a.stMu.Unlock()
+		a.saveStateUnlock()
 		logf("lock: %v", code != "")
 		ok(w, nil)
 	})

@@ -4,6 +4,7 @@ package main
 // gallery, the control panel readout, shortcuts into Windows, and the reset tools.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,8 +138,18 @@ func (a *App) fetchCatalog(format string) ([]playlist, error) {
 func (a *App) saverDir(id int) string { return a.p("screensaver", "polycade", strconv.Itoa(id)) }
 func (a *App) marqDir(id int) string  { return a.p("screensaver", "marquee", strconv.Itoa(id)) }
 
-func mediaIn(dir string) (files []saverFile) {
-	es, _ := os.ReadDir(dir)
+// mediaIn lists the pictures and videos in a folder. Telling which is which means opening every
+// file (see mediaKind), and this is asked for each request a playing video makes, so the answer
+// is kept for as long as the folder lists the same names, sizes and times.
+func mediaIn(dir string) []saverFile {
+	es, sum := readDirSum(dir)
+	mediaMu.Lock()
+	c, ok := mediaSeen[dir]
+	mediaMu.Unlock()
+	if ok && c.sum == sum {
+		return append([]saverFile(nil), c.files...)
+	}
+	var files []saverFile
 	for _, e := range es {
 		if e.IsDir() {
 			continue
@@ -149,8 +160,21 @@ func mediaIn(dir string) (files []saverFile) {
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].path < files[j].path })
-	return
+	mediaMu.Lock()
+	mediaSeen[dir] = mediaList{sum, files}
+	mediaMu.Unlock()
+	return append([]saverFile(nil), files...)
 }
+
+type mediaList struct {
+	sum   uint64
+	files []saverFile
+}
+
+var (
+	mediaMu   sync.Mutex
+	mediaSeen = map[string]mediaList{}
+)
 
 // fetchSaver downloads one Polycade screensaver into the Jollycade folder. It
 // writes into a side folder first so a half-finished download is never used.
@@ -203,12 +227,24 @@ func (a *App) fetchSet(pl playlist, dst, event string) error {
 }
 
 // fetchMedia downloads one picture or video and checks that it really is one.
+// Like downloadFile it gives up when nothing arrives for downloadIdle: every download of a set
+// waits behind fetchMu, and one that hung used to hold the rest for half an hour.
 func fetchMedia(url, dst string, progress func(done, total int64)) error {
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "Jollycade/"+version)
-	resp, err := (&http.Client{Timeout: 30 * time.Minute}).Do(req)
-	if err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	idle := time.AfterFunc(downloadIdle, cancel) // also covers the wait for the server's first answer
+	defer idle.Stop()
+	stalled := func(err error) error {
+		if ctx.Err() != nil {
+			return fmt.Errorf("the download stopped (nothing arrived for %s)", downloadIdle)
+		}
 		return err
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req.Header.Set("User-Agent", "Jollycade/"+version)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return stalled(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -222,6 +258,7 @@ func fetchMedia(url, dst string, progress func(done, total int64)) error {
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			idle.Reset(downloadIdle)
 			if _, werr := out.Write(buf[:n]); werr != nil {
 				out.Close()
 				return werr
@@ -235,7 +272,7 @@ func fetchMedia(url, dst string, progress func(done, total int64)) error {
 		if rerr != nil {
 			if !errors.Is(rerr, io.EOF) {
 				out.Close()
-				return rerr
+				return stalled(rerr)
 			}
 			break
 		}
@@ -329,8 +366,7 @@ func (a *App) prefetchSets(force bool) {
 	if ok {
 		a.stMu.Lock()
 		a.st.Fetched = true
-		a.saveState()
-		a.stMu.Unlock()
+		a.saveStateUnlock()
 	}
 	logf("prefetch: %d sets wanted, %d failed, list errors: %v %v", len(jobs), failed, err1, err2)
 	preMu.Lock()
@@ -625,10 +661,7 @@ func fileStamp(paths ...string) string {
 
 func (a *App) marqueeState(id string) map[string]any {
 	a.stMu.Lock()
-	off := a.st.NoMarq
-	a.stMu.Unlock()
-	a.stMu.Lock()
-	set := a.st.MarqID
+	off, set := a.st.NoMarq, a.st.MarqID
 	a.stMu.Unlock()
 	m := map[string]any{"id": "", "title": "", "art": false, "motion": "", "off": off, "set": []any{}}
 	if set != 0 { // the decal set shown while no game is up
@@ -652,11 +685,14 @@ func (a *App) marqueeState(id string) map[string]any {
 	return m
 }
 
-func (a *App) showMarquee(id string) {
+// showMarquee returns what it sent to the marquee display.
+func (a *App) showMarquee(id string) map[string]any {
 	a.seMu.Lock()
 	a.marq = id
 	a.seMu.Unlock()
-	a.emit("marquee", a.marqueeState(id))
+	m := a.marqueeState(id)
+	a.emit("marquee", m)
+	return m
 }
 
 // ---------- routes ----------
@@ -712,8 +748,7 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		set := func(mode string, id int, title string) {
 			a.stMu.Lock()
 			a.st.SaverMode, a.st.SaverID, a.st.SaverTitle = mode, id, title
-			a.saveState()
-			a.stMu.Unlock()
+			a.saveStateUnlock()
 		}
 		switch mode {
 		case "games", "folder", "current", "":
@@ -750,12 +785,10 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 	})
 	h("/api/marquee", func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Has("id") {
-			a.showMarquee(q.Get("id"))
+			writeJSON(w, a.showMarquee(q.Get("id"))) // worked out once, not once to send and once to answer
+			return
 		}
-		a.seMu.Lock()
-		id := a.marq
-		a.seMu.Unlock()
-		writeJSON(w, a.marqueeState(id))
+		writeJSON(w, a.marqueeState(a.marqNow()))
 	})
 	h("/api/marquees", func(w http.ResponseWriter, r *http.Request) {
 		a.stMu.Lock()
@@ -804,8 +837,7 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		set := func(id int, title string) {
 			a.stMu.Lock()
 			a.st.MarqID, a.st.MarqTitle = id, title
-			a.saveState()
-			a.stMu.Unlock()
+			a.saveStateUnlock()
 			a.seMu.Lock()
 			cur := a.marq
 			a.seMu.Unlock()

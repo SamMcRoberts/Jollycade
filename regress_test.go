@@ -69,7 +69,7 @@ func TestAnswersHoldNoUnexpectedNulls(t *testing.T) {
 			}
 		}
 	}
-	start := []string{"boot", "health", "games?view=all", "games?view=systems", "games?view=fav", "games?view=recent", "collections", "extras", "savers", "marquees", "saver", "tune", "upcheck", "whatsnew", "pads", "marquee", "browse?path="}
+	start := []string{"boot", "health", "games?view=all", "games?q=zz+no+such+game", "games?q=a&count=1", "games?view=systems", "games?view=fav", "games?view=recent", "collections", "extras", "savers", "marquees", "saver", "tune", "upcheck", "whatsnew", "pads", "marquee", "browse?path="}
 
 	fresh, _ := uiApp(t)
 	check("fresh install", fresh, start)

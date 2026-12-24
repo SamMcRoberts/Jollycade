@@ -24,7 +24,9 @@ type gogEntry struct{ ID, Name, Exe, Dir, WorkDir, Args, DependsOn string }
 var reVdfKV = regexp.MustCompile(`"([^"\\]*(?:\\.[^"\\]*)*)"[ \t]+"([^"\\]*(?:\\.[^"\\]*)*)"`)
 var rePCMarks = strings.NewReplacer("™", "", "®", "", "©", "", "\u00a0", " ")
 
-func vdfUnescape(s string) string { return strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(s) }
+var vdfEscapes = strings.NewReplacer(`\\`, `\`, `\"`, `"`)
+
+func vdfUnescape(s string) string { return vdfEscapes.Replace(s) }
 
 // vdfFirst returns the first value of each key in a Valve key/value file, keys lower-cased.
 func vdfFirst(b []byte) map[string]string {
@@ -349,16 +351,27 @@ func (a *App) scanPC() []*Game {
 }
 
 // withPC returns the ROM games in the list plus a fresh scan of the PC stores, de-duped and sorted.
-func (a *App) withPC(games []*Game) []*Game {
-	out := make([]*Game, 0, len(games)+32)
+func (a *App) withPC(games []*Game) []*Game { return a.mergePC(games, a.scanPC()) }
+
+// mergePC is the library with its store games replaced by pc. Every game goes in as a copy:
+// mergeGames marks the best version of each game (markPrimaries), and the games passed in may be
+// the very ones the menu is showing and other requests are reading.
+func (a *App) mergePC(games, pc []*Game) []*Game {
+	out := make([]*Game, 0, len(games)+len(pc))
 	seen := map[string]bool{}
 	for _, g := range games {
 		if !isPC(g) {
-			out = append(out, g)
+			c := *g
+			out = append(out, &c)
 			seen[g.ID] = true
 		}
 	}
-	return a.mergeGames(out, seen, a.scanPC())
+	add := make([]*Game, len(pc))
+	for i, g := range pc {
+		c := *g
+		add[i] = &c
+	}
+	return a.mergeGames(out, seen, add)
 }
 
 func (a *App) mergeGames(out []*Game, seen map[string]bool, add []*Game) []*Game {
@@ -377,15 +390,18 @@ func (a *App) mergeGames(out []*Game, seen map[string]bool, add []*Game) []*Game
 func (a *App) withPCList(pc []*Game) []*Game { return a.mergeGames(nil, map[string]bool{}, pc) }
 
 // refreshPC re-reads the stores without rescanning the ROM folders.
-func (a *App) refreshPC() {
+// It returns the store games it found.
+func (a *App) refreshPC() []*Game {
 	a.pcMu.Lock()
 	defer a.pcMu.Unlock()
 	a.mu.RLock()
 	cur, unk := a.games, a.unk
 	a.mu.RUnlock()
-	games := a.withPC(cur)
+	pc := a.scanPC()
+	games := a.mergePC(cur, pc)
 	a.setGames(games, unk)
 	a.emit("library", map[string]any{"count": len(games)})
+	return pc
 }
 
 // ---------- running a PC game ----------
@@ -533,6 +549,5 @@ func (a *App) countPlay(id string) {
 	}
 	ps.N++
 	ps.Last = time.Now().Unix()
-	a.saveState()
-	a.stMu.Unlock()
+	a.saveStateUnlock()
 }

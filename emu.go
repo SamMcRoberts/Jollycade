@@ -397,7 +397,7 @@ type Session struct {
 	cmd        *exec.Cmd
 	started    time.Time
 	menu       bool
-	menuShown  atomic.Bool // s.menu, for goroutines that do not run the menu
+	menuShown  atomic.Bool // the pause menu is open
 	suspended  bool
 	lowered    []uintptr // the game's always-on-top windows, lowered while the pause menu is open
 	scratch    string    // the state file RetroArch itself writes this session
@@ -414,7 +414,7 @@ type Session struct {
 }
 
 func (s *Session) info() map[string]any {
-	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menu}
+	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menuShown.Load()}
 }
 
 // ownsForeground reports whether the window in front belongs to the game itself.
@@ -663,7 +663,7 @@ func (a *App) onPad(ev string) {
 	// While the pause menu is open they are the menu's even if another program (Steam, say)
 	// took the front, but not while the game itself or Windows Firewall's prompt is in front.
 	if strings.HasPrefix(ev, "nav:") {
-		open := s != nil && s.menu
+		open := s != nil && s.menuShown.Load()
 		if uiIsForeground() || (open && !s.firewallUp.Load() && !s.ownsForeground()) {
 			a.emit("pad", map[string]any{"a": ev[4:]})
 		}
@@ -685,7 +685,7 @@ func (a *App) onPad(ev string) {
 		a.emit("pad", map[string]any{"a": "exit"})
 		return
 	}
-	if s.menu {
+	if s.menuShown.Load() {
 		a.sessionCmd("resume", 0)
 		a.reclaimFromSteam(s)
 	} else {
@@ -867,6 +867,7 @@ func (a *App) reclaimFromSteam(s *Session) {
 				continue
 			}
 			if !minimizeForeground("steam.exe", "steamwebhelper.exe") { // something else is in front by now: leave it alone
+				time.Sleep(100 * time.Millisecond) // and wait like every other turn: without this the loop ran a processor core flat out
 				continue
 			}
 			took++
@@ -917,9 +918,12 @@ func (a *App) refocusGame(s *Session) {
 	logf("firewall: RetroArch did not take the front back; %q is in front", foregroundExe())
 }
 
+// The Exit button reaches here from the controller watcher and the page's own keys from a request,
+// so two can arrive together: only the one that finds the menu shut opens it.
 func (a *App) openMenu(s *Session) {
-	s.menu = true
-	s.menuShown.Store(true)
+	if !s.menuShown.CompareAndSwap(false, true) {
+		return
+	}
 	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
 		// Take the screen before freezing the game. A frozen window cannot be lowered or give up
 		// focus: MAME's always-on-top window would cover the menu, and focusUI would wait on it for good.
@@ -970,7 +974,6 @@ func (a *App) closeMenu(s *Session) {
 		raiseWindows(s.lowered)
 		s.lowered = nil
 	}
-	s.menu = false
 	s.menuShown.Store(false)
 	a.emit("menu", map[string]any{"open": false})
 	if s.pc {
@@ -995,9 +998,7 @@ func (a *App) sessionCmd(cmd string, slot int) error {
 	case "resume":
 		a.closeMenu(s)
 	case "menu":
-		if !s.menu {
-			a.openMenu(s)
-		}
+		a.openMenu(s)
 	case "save", "load", "reset":
 		if s.sys.Emu != "retroarch" {
 			return errors.New("not available for this emulator")

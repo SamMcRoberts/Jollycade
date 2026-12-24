@@ -40,6 +40,8 @@ type Game struct {
 	Exe     string   `json:"-"`
 	Args    string   `json:"-"`
 	Work    string   `json:"-"`
+
+	low string // Title and Tags in lower case, for search; set once by setGames
 }
 
 type glGame struct {
@@ -92,9 +94,11 @@ func splitTitle(base string) (title, tags string) {
 	return
 }
 
+var keyMarks = strings.NewReplacer("&", "and", "'", "", "’", "") // built once: normKey runs for every ROM
+
 func normKey(s string) string {
 	s = strings.ToLower(s)
-	s = strings.NewReplacer("&", "and", "'", "", "’", "").Replace(s)
+	s = keyMarks.Replace(s)
 	s = reNonAN.ReplaceAllString(s, " ")
 	f := strings.Fields(s)
 	out := f[:0]
@@ -221,6 +225,7 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 	}
 	a.mu.Lock()
 	a.scanFolders, a.scanReused = next, reused
+	a.scanSame = reused == len(jobs) && len(prev) == len(next) // every folder as it was, and none gone
 	a.mu.Unlock()
 	if reused > 0 {
 		logf("scan: reused %d of %d unchanged system folders", reused, len(jobs))
@@ -284,7 +289,11 @@ func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListin
 	// Europe/images/x.png both survive; media holds the first one seen anywhere.
 	media := map[string]string{}
 	mediaAt := map[string]map[string]string{}
-	var files []string
+	type romFile struct {
+		path string
+		size int64 // -1: not known from the listing
+	}
+	var files []romFile
 	var walk func(d string, depth int, inMedia bool, owner string)
 	walk = func(d string, depth int, inMedia bool, owner string) {
 		ents := readDir(d)
@@ -328,7 +337,15 @@ func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListin
 				continue
 			}
 			if ext[x] {
-				files = append(files, p)
+				// On Windows the listing carries each file's size, so asking again for every ROM is
+				// one wasted call per ROM. A link is the exception: its own size is not the file's.
+				size := int64(-1)
+				if e.Type()&os.ModeSymlink == 0 {
+					if fi, err := e.Info(); err == nil {
+						size = fi.Size()
+					}
+				}
+				files = append(files, romFile{p, size})
 			}
 		}
 	}
@@ -372,14 +389,17 @@ func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListin
 
 	own := &artIndex{root: art, readDir: readDir, seen: map[string]map[string]string{}}
 	var out []*Game
-	for _, p := range files {
+	for _, rf := range files {
+		p := rf.path
 		rel, _ := filepath.Rel(dir, p)
 		relKey := strings.ToLower(filepath.ToSlash(rel))
 		name := filepath.Base(p)
 		stem := strings.TrimSuffix(name, filepath.Ext(name))
 		ls := strings.ToLower(stem)
 		g := &Game{ID: gameID(p), Sys: sys.ID, Path: p}
-		if st, err := os.Stat(p); err == nil {
+		if rf.size >= 0 {
+			g.Size = rf.size
+		} else if st, err := os.Stat(p); err == nil {
 			g.Size = st.Size()
 		}
 		m := meta[relKey]

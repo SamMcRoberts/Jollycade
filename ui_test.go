@@ -159,6 +159,31 @@ func TestUILibraryAndSettings(t *testing.T) {
 	b.key("Escape")
 	b.until("the page to close", `!S.stack.length`)
 
+	// Search (2.5.5 asks only for the number of matches while a name is typed): the count shows,
+	// Cancel changes nothing, and Search lists the match
+	b.eval(`document.querySelector('.side button[data-view=search]').click()`)
+	b.untilDialog("Search")
+	b.press("A")
+	b.press("L")
+	b.until("the number of matches", `document.querySelector('.dialog .sub').textContent === '1 match'`)
+	b.press("Cancel")
+	b.until("the search box to close", `!S.stack.length`)
+	if n := b.eval(`document.querySelectorAll('#grid .tile').length`); n != float64(3) {
+		t.Fatalf("cancelling a search changed the list: %v tiles", n)
+	}
+	b.eval(`document.querySelector('.side button[data-view=search]').click()`)
+	b.untilDialog("Search")
+	b.press("Z")
+	b.until("no matches to be said", `document.querySelector('.dialog .sub').textContent === 'No matches'`)
+	b.press("Delete")
+	b.press("A")
+	b.press("L")
+	b.until("the number of matches", `document.querySelector('.dialog .sub').textContent === '1 match'`)
+	b.press("Search")
+	b.until("the one match to be listed", `!S.stack.length && document.querySelectorAll('#grid .tile').length === 1`)
+	b.eval(`document.querySelector('.side button[data-view=all]').click()`)
+	b.until("all three games again", `document.querySelectorAll('#grid .tile').length === 3`)
+
 	b.eval(`document.querySelector('.side button[data-view=systems]').click()`)
 	b.until("the systems", `document.querySelectorAll('#grid .tile').length === 2`)
 	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)

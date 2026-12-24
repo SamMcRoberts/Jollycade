@@ -137,6 +137,9 @@ func findFile(root, name string, prefer string) string {
 			if best == "" || (prefer != "" && strings.Contains(strings.ToLower(p), prefer) && !strings.Contains(strings.ToLower(best), prefer)) {
 				best = p
 			}
+			if prefer == "" || strings.Contains(strings.ToLower(best), prefer) {
+				return filepath.SkipAll // nothing further on can be a better match
+			}
 		}
 		return nil
 	})
@@ -160,6 +163,17 @@ func copyTree(src, dst string, overwrite bool) {
 		copyFile(p, d)
 		return nil
 	})
+}
+
+// moveTree puts the folder src at dst. When dst is not there yet it is one rename, which on the
+// same disk takes no time and no extra space; RetroArch unpacked is some ten thousand files, and
+// copying them took a minute or more and left a second copy behind. Otherwise, and whenever the
+// rename is refused, it is copied as before.
+func moveTree(src, dst string) {
+	if !exists(dst) && os.MkdirAll(filepath.Dir(dst), 0o755) == nil && os.Rename(src, dst) == nil {
+		return
+	}
+	copyTree(src, dst, true)
 }
 
 var reRAVer = regexp.MustCompile(`/stable/([0-9.]+)/`)
@@ -195,7 +209,7 @@ func (a *App) updateRetroArch() error {
 		return errors.New("retroarch.exe not found in the download")
 	}
 	a.status("Installing RetroArch " + ver + "…")
-	copyTree(filepath.Dir(exe), newDir, true)
+	moveTree(filepath.Dir(exe), newDir)
 	old := a.retroArchDir()
 	for _, d := range []string{"cores", "system", "config"} {
 		copyTree(filepath.Join(old, d), filepath.Join(newDir, d), true)

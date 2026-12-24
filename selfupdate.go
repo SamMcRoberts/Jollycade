@@ -118,8 +118,7 @@ func (a *App) checkUpdate() (*updateInfo, error) {
 	in, err := a.fetchUpdateInfo()
 	a.stMu.Lock()
 	a.st.UpdateChecked = time.Now().Unix()
-	a.saveState()
-	a.stMu.Unlock()
+	a.saveStateUnlock()
 	if err != nil {
 		logf("update check: %v", err)
 		return nil, err
@@ -266,8 +265,7 @@ func (a *App) installUpdate() (string, error) {
 	}
 	a.stMu.Lock()
 	a.st.UpdatedFrom = version
-	a.saveState()
-	a.stMu.Unlock()
+	a.saveStateUnlock()
 	logf("update: %s installed over %s; the old exe is %s", in.Version, version, old)
 	a.status("")
 	relaunch(exe)

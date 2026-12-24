@@ -16,12 +16,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 //go:embed ui
@@ -102,6 +104,13 @@ type App struct {
 	unk   []string
 	st    State
 	stMu  sync.Mutex
+	// Saving state.json: the file is written after stMu is let go, so a slow disk never holds up
+	// what reads the state. stSeq numbers each save (under stMu); stSaveMu lets one write happen at a
+	// time and stWritten (under stSaveMu) is the newest one on disk, so an older save never lands
+	// over a newer one.
+	stSaveMu  sync.Mutex
+	stSeq     uint64
+	stWritten uint64
 
 	scanning  bool
 	scanMsg   string
@@ -114,7 +123,9 @@ type App struct {
 	// What the last scan found in each system folder, so the next one can reuse
 	// folders that did not change (see scan_cache.go). Guarded by mu.
 	scanFolders map[string]*folderScan
-	scanReused  int // folders the last scan reused
+	scanReused  int  // folders the last scan reused
+	scanSame    bool // the last scan reused every folder and found no other: the library is what it was
+	cacheOK     bool // library.gob on disk holds what scanFolders and games hold (under mu)
 
 	subsMu sync.Mutex
 	subs   map[chan string]bool
@@ -247,8 +258,8 @@ func main() {
 	}
 	go app.setupEmulators()
 	go func() {
-		app.refreshPC() // store games show up at once; the ROM folders take a few seconds longer
-		app.rescan()
+		pc := app.refreshPC() // store games show up at once; the ROM folders take a few seconds longer
+		app.rescanWith(pc, true)
 	}()
 	if app.st.UpdatedFrom != "" { // the first start after an update
 		if app.st.UpdatedFrom != version {
@@ -427,16 +438,47 @@ func writeFileSync(path string, b []byte, perm os.FileMode) error {
 	return err
 }
 
-// saveState writes the small user-state file atomically. Caller holds stMu.
+// saveState writes the small user-state file atomically. Caller holds stMu, and still holds it
+// when this returns. Where the save is the last thing done under the lock, saveStateUnlock is the
+// one to use: it does not keep everything that reads the state waiting on the disk.
 func (a *App) saveState() {
+	if seq, b := a.encodeState(); b != nil {
+		a.writeState(seq, b)
+	}
+}
+
+// saveStateUnlock is saveState followed by stMu.Unlock(), with the file written after the lock is
+// let go. It returns once this state, or a newer one, is on disk.
+func (a *App) saveStateUnlock() {
+	seq, b := a.encodeState()
+	a.stMu.Unlock()
+	if b != nil {
+		a.writeState(seq, b)
+	}
+}
+
+// encodeState takes the picture of the state that a save will write. Caller holds stMu.
+func (a *App) encodeState() (uint64, []byte) {
 	b, err := json.Marshal(a.st)
 	if err != nil {
 		logf("state: cannot encode: %v", err)
+		return 0, nil
+	}
+	a.stSeq++
+	return a.stSeq, b
+}
+
+func (a *App) writeState(seq uint64, b []byte) {
+	a.stSaveMu.Lock()
+	defer a.stSaveMu.Unlock()
+	if seq <= a.stWritten { // a newer picture is on disk already, and it holds this change too
 		return
 	}
 	if err := writeFileSync(a.p("data", "state.json"), b, 0o644); err != nil {
 		logf("state: cannot save: %v", err)
+		return
 	}
+	a.stWritten = seq
 }
 
 type cacheFile struct {
@@ -489,7 +531,7 @@ func (a *App) loadCache() {
 		}
 	}
 	a.mu.Lock()
-	a.scanFolders = folders
+	a.scanFolders, a.cacheOK = folders, true
 	a.mu.Unlock()
 	a.setGames(c.Games, c.Unknown)
 	logf("cache: %d games", len(c.Games))
@@ -530,21 +572,31 @@ next:
 	}
 	f.Close()
 	if err == nil {
-		os.Rename(tmp, a.p("data", "library.gob"))
+		err = os.Rename(tmp, a.p("data", "library.gob"))
 	}
+	a.mu.Lock()
+	a.cacheOK = err == nil
+	a.mu.Unlock()
 }
 
 func (a *App) setGames(games []*Game, unk []string) {
 	m := make(map[string]*Game, len(games))
 	for _, g := range games {
 		m[g.ID] = g
+		if g.low == "" { // only ever written here, before the game is shown; a game shown before has it already
+			g.low = strings.ToLower(g.Title + " " + g.Tags)
+		}
 	}
 	a.mu.Lock()
 	a.games, a.byID, a.unk = games, m, unk
 	a.mu.Unlock()
 }
 
-func (a *App) rescan() {
+func (a *App) rescan() { a.rescanWith(nil, false) }
+
+// rescanWith is rescan with the store games given when havePC is set: at start they have only just
+// been read by refreshPC, and reading three stores twice in a row is wasted work.
+func (a *App) rescanWith(pc []*Game, havePC bool) {
 	a.mu.Lock()
 	if a.scanning {
 		a.mu.Unlock()
@@ -560,13 +612,24 @@ func (a *App) rescan() {
 		a.emit("scan", map[string]any{"msg": a.scanMsg})
 	})
 	a.pcMu.Lock()
-	a.setGames(a.withPC(games), unk)
+	if !havePC {
+		pc = a.scanPC()
+	}
+	a.mu.RLock()
+	sameUnk := slices.Equal(a.unk, unk)
+	a.mu.RUnlock()
+	a.setGames(a.mergePC(games, pc), unk)
 	a.pcMu.Unlock()
 	a.mu.Lock()
 	a.scanning, a.scanMsg = false, ""
+	unchanged := a.scanSame && a.cacheOK && sameUnk
 	a.mu.Unlock()
 	logf("scan: %d games in %s (%d unknown folders)", len(games), time.Since(t0).Round(time.Millisecond), len(unk))
-	a.saveCache()
+	if unchanged {
+		logf("cache: nothing changed, library.gob left as it is")
+	} else {
+		a.saveCache()
+	}
 	a.emit("library", map[string]any{"count": len(games)})
 }
 
@@ -637,8 +700,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		} else {
 			delete(a.st.Fav, id)
 		}
-		a.saveState()
-		a.stMu.Unlock()
+		a.saveStateUnlock()
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/pref", func(w http.ResponseWriter, r *http.Request) {
@@ -660,7 +722,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		}
 		if v := r.URL.Query().Get("marquee"); v != "" {
 			a.st.NoMarq = v != "1"
-			defer a.showMarquee(a.marq)
+			defer func() { a.showMarquee(a.marqNow()) }() // runs after stMu is let go: marq is under seMu, which launch holds while it takes stMu
 		}
 		if v := r.URL.Query().Get("trackball"); v != "" {
 			a.st.Trackball = v == "1"
@@ -688,8 +750,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 				}
 			}
 		}
-		a.saveState()
-		a.stMu.Unlock()
+		a.saveStateUnlock()
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/launch", func(w http.ResponseWriter, r *http.Request) {
@@ -827,23 +888,34 @@ func (a *App) boot() map[string]any {
 	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "artFolder": a.artFolder(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
-// hGames returns a compact list: rows of [id, title, tags, sys, hasImage].
+// hGames returns a compact list: rows of [id, title, tags, sys, hasImage, beaten]. With count=1 it
+// answers only how many there are, which is all the search box needs while a name is being typed:
+// on a library of 60,000 the full list is four megabytes.
 func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	sys, view, all, col := q.Get("sys"), q.Get("view"), q.Get("all") == "1", q.Get("col")
 	hid, beaten := a.hiddenSnap(), a.beatenSnap()
 	terms := strings.Fields(strings.ToLower(q.Get("q")))
+	// only what this view reads is copied
+	var fav map[string]bool
+	var plays map[string]int64
 	a.stMu.Lock()
-	fav := make(map[string]bool, len(a.st.Fav))
-	for k := range a.st.Fav {
-		fav[k] = true
-	}
-	plays := make(map[string]int64, len(a.st.Plays))
-	for k, v := range a.st.Plays {
-		plays[k] = v.Last
+	art := a.st.Art
+	switch view {
+	case "fav":
+		fav = make(map[string]bool, len(a.st.Fav))
+		for k := range a.st.Fav {
+			fav[k] = true
+		}
+	case "recent":
+		plays = make(map[string]int64, len(a.st.Plays))
+		for k, v := range a.st.Plays {
+			plays[k] = v.Last
+		}
 	}
 	a.stMu.Unlock()
 
+	countOnly, n := q.Get("count") == "1", 0
 	a.mu.RLock()
 	var list []*Game
 	for _, g := range a.games {
@@ -876,7 +948,10 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(terms) > 0 {
-			t := strings.ToLower(g.Title + " " + g.Tags)
+			t := g.low // lower-cased once, when the library was set (setGames)
+			if t == "" {
+				t = strings.ToLower(g.Title + " " + g.Tags)
+			}
 			ok := true
 			for _, x := range terms {
 				if !strings.Contains(t, x) {
@@ -888,30 +963,100 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		list = append(list, g)
+		if n++; !countOnly {
+			list = append(list, g)
+		}
 	}
 	a.mu.RUnlock()
+	if countOnly {
+		if view == "recent" { // that list stops at 60
+			n = min(n, 60)
+		}
+		writeJSON(w, map[string]any{"count": n})
+		return
+	}
 	if view == "recent" {
 		sort.SliceStable(list, func(i, j int) bool { return plays[list[i].ID] > plays[list[j].ID] })
 		if len(list) > 60 {
 			list = list[:60]
 		}
 	}
-	rows := make([][6]any, len(list))
+	// Written out by hand: encoding/json spends more time on reflection here than everything
+	// above takes together. TestGamesListIsValidJSON holds it to what encoding/json would send.
+	buf := make([]byte, 0, 32+len(list)*80)
+	buf = append(buf, `{"rows":[`...)
 	for i, g := range list {
-		img := 0
+		img := byte('0')
 		if g.Image != "" {
-			img = 1
-		} else if a.artWanted(g) {
-			img = 2
+			img = '1'
+		} else if art && (thumbSys[g.Sys] != "" || g.Sys == "steam") { // artWanted, without a lock for every game
+			img = '2'
 		}
-		done := 0
+		done := byte('0')
 		if beaten[g.ID] {
-			done = 1
+			done = '1'
 		}
-		rows[i] = [6]any{g.ID, g.Title, g.Tags, g.Sys, img, done}
+		if i > 0 {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, '[')
+		buf = appendJSONString(buf, g.ID)
+		buf = append(buf, ',')
+		buf = appendJSONString(buf, g.Title)
+		buf = append(buf, ',')
+		buf = appendJSONString(buf, g.Tags)
+		buf = append(buf, ',')
+		buf = appendJSONString(buf, g.Sys)
+		buf = append(buf, ',', img, ',', done, ']')
 	}
-	writeJSON(w, map[string]any{"rows": rows})
+	buf = append(buf, "]}\n"...)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(buf)
+}
+
+// appendJSONString adds s to b as a JSON string. Bytes that are not UTF-8 become U+FFFD, as
+// encoding/json does.
+func appendJSONString(b []byte, s string) []byte {
+	const hex = "0123456789abcdef"
+	b = append(b, '"')
+	start := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c >= 0x20 && c != '"' && c != '\\' {
+				i++
+				continue
+			}
+			b = append(b, s[start:i]...)
+			switch c {
+			case '"', '\\':
+				b = append(b, '\\', c)
+			case '\n':
+				b = append(b, '\\', 'n')
+			case '\r':
+				b = append(b, '\\', 'r')
+			case '\t':
+				b = append(b, '\\', 't')
+			default:
+				b = append(b, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xf])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			b = append(b, s[start:i]...)
+			b = append(b, `\ufffd`...)
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	b = append(b, s[start:]...)
+	return append(b, '"')
 }
 
 func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
@@ -968,11 +1113,13 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := g.Image
+	motion, haveMotion := "", false
 	switch q.Get("k") {
 	case "marquee":
 		p = g.Marquee
 	case "motion":
-		p = a.marqueeMotion(g)
+		motion, haveMotion = a.marqueeMotion(g), true
+		p = motion
 	case "video":
 		p = g.Video
 	case "state":
@@ -982,7 +1129,7 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p == "" && q.Get("k") == "" && a.artWanted(g) {
-		p = a.fetchArt(g)
+		p = a.fetchArt(r.Context(), g) // given up when the page stops waiting: the tile was scrolled away
 	}
 	if p == "" {
 		http.NotFound(w, r)
@@ -990,14 +1137,21 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	}
 	if tw, _ := strconv.Atoi(q.Get("w")); tw > 0 && q.Get("k") == "" { // a tile: a small copy will do
 		tw = thumbWidth(tw)
+		thumbLive.Add(1) // warmThumbs waits while a tile on screen is being served
 		p = a.thumb(p, tw)
+		thumbLive.Add(-1)
 		a.warmThumbs(tw)
 	}
 	if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
 	}
-	if v := q.Get("v"); v != "" && v != fileStamp(g.Marquee, a.marqueeMotion(g)) { // replaced since the address was made
-		w.Header().Set("Cache-Control", "no-store")
+	if v := q.Get("v"); v != "" {
+		if !haveMotion {
+			motion = a.marqueeMotion(g)
+		}
+		if v != fileStamp(g.Marquee, motion) { // replaced since the address was made
+			w.Header().Set("Cache-Control", "no-store")
+		}
 	}
 	http.ServeFile(w, r, p)
 }
@@ -1093,4 +1247,11 @@ func defaultRoots() []string {
 		return []string{`C:\ROMs`}
 	}
 	return []string{}
+}
+
+// marqNow is the game the marquee display is showing.
+func (a *App) marqNow() string {
+	a.seMu.Lock()
+	defer a.seMu.Unlock()
+	return a.marq
 }

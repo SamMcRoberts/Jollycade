@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,7 +28,15 @@ var (
 	thumbBusy  = map[string]chan struct{}{}
 	thumbNone  = map[string]bool{} // originals that are fine as they are, or unreadable
 	thumbWarm  = map[int]bool{}
+	thumbLive  atomic.Int32 // tiles on screen being served right now: warmThumbs stands back for them
 )
+
+// thumbKey names the copy of src at width w. It changes when the original does.
+func thumbKey(src string, st os.FileInfo, w int) string {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%s|%d|%d|%d", src, st.Size(), st.ModTime().UnixNano(), w)
+	return fmt.Sprintf("%016x", h.Sum64())
+}
 
 // thumbWidth rounds a requested tile width up to one of a few sizes, 0 for none.
 func thumbWidth(px int) int {
@@ -48,9 +57,7 @@ func (a *App) thumb(src string, w int) string {
 	if err != nil || w <= 0 {
 		return src
 	}
-	h := fnv.New64a()
-	fmt.Fprintf(h, "%s|%d|%d|%d", src, st.Size(), st.ModTime().UnixNano(), w)
-	key := fmt.Sprintf("%016x", h.Sum64())
+	key := thumbKey(src, st, w)
 	base := a.p("data", "thumbs", key)
 	for {
 		for _, x := range []string{".jpg", ".png"} {
@@ -72,9 +79,18 @@ func (a *App) thumb(src string, w int) string {
 		thumbBusy[key] = c
 		thumbMu.Unlock()
 
-		thumbSlots <- struct{}{}
-		made := makeThumb(src, base, w)
-		<-thumbSlots
+		// "<key>.orig" says the original is the one to serve. It is kept on disk so that a picture
+		// that needs no copy is not opened and measured again after every restart.
+		made := ""
+		if !exists(base + ".orig") {
+			thumbSlots <- struct{}{}
+			var final bool
+			made, final = makeThumb(src, base, w)
+			<-thumbSlots
+			if made == "" && final && os.MkdirAll(filepath.Dir(base), 0o755) == nil {
+				os.WriteFile(base+".orig", nil, 0o644)
+			}
+		}
 
 		thumbMu.Lock()
 		if made == "" {
@@ -90,43 +106,45 @@ func (a *App) thumb(src string, w int) string {
 	}
 }
 
-// makeThumb writes the copy and returns its path, "" when the original should be used.
-func makeThumb(src, base string, w int) (path string) {
+// makeThumb writes the copy and returns its path, "" when the original should be used. final
+// says that answer will not change while the original stays as it is (it is small enough already,
+// or cannot be read as a picture); a copy that could not be written is tried again another time.
+func makeThumb(src, base string, w int) (path string, final bool) {
 	defer func() {
 		if e := recover(); e != nil { // a damaged picture must not take the menu down
 			logf("thumb: %s: %v", src, e)
-			path = ""
+			path, final = "", true
 		}
 	}()
 	f, err := os.Open(src)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer f.Close()
 	cfg, _, err := image.DecodeConfig(bufio.NewReader(f))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > 60_000_000 {
-		return ""
+		return "", true
 	}
 	// wide enough for the tile, and tall enough to cover it
 	scale := max(float64(w)/float64(cfg.Width), 0.66*float64(w)/float64(cfg.Height))
 	if scale > 0.75 {
-		return ""
+		return "", true
 	}
 	if _, err := f.Seek(0, 0); err != nil {
-		return ""
+		return "", false
 	}
 	img, _, err := image.Decode(bufio.NewReader(f))
 	if err != nil {
-		return ""
+		return "", true
 	}
 	small := shrink(img, max(1, int(float64(cfg.Width)*scale+0.5)), max(1, int(float64(cfg.Height)*scale+0.5)))
 	if os.MkdirAll(filepath.Dir(base), 0o755) != nil {
-		return ""
+		return "", false
 	}
 	tmp := base + ".tmp"
 	out, err := os.Create(tmp)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	path = base + ".jpg"
 	if small.Opaque() {
@@ -143,12 +161,18 @@ func makeThumb(src, base string, w int) (path string) {
 	}
 	if err != nil {
 		os.Remove(tmp)
-		return ""
+		return "", false
 	}
-	return path
+	return path, false
 }
 
 // shrink averages every source pixel that falls under each new one.
+//
+// It goes through the source one row at a time, the way the row lies in memory: each row is
+// squeezed to the new width, then added to the one or two new rows it falls under. The first
+// version went down every column of the whole picture instead, which for a 2000 pixel cover is
+// sixteen megabytes read out of order; this one gives the same bytes in about a quarter of the
+// time (TestShrinkMatchesReference, BenchmarkShrink).
 func shrink(img image.Image, w, h int) *image.RGBA {
 	b := img.Bounds()
 	src, ok := img.(*image.RGBA)
@@ -157,22 +181,37 @@ func shrink(img image.Image, w, h int) *image.RGBA {
 		draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
 	}
 	sw, sh := b.Dx(), b.Dy()
-	mid := make([]float32, w*sh*4) // columns first, then rows
-	across(sw, w, func(x, from int, weight float32) {
-		for y := 0; y < sh; y++ {
-			s, d := src.Pix[y*src.Stride+from*4:], mid[(y*w+x)*4:]
-			for c := 0; c < 4; c++ {
-				d[c] += float32(s[c]) * weight
+	type span struct {
+		to, from int // offsets into a row of the result and a row of the source
+		weight   float32
+	}
+	var xs []span
+	across(sw, w, func(to, from int, weight float32) { xs = append(xs, span{to * 4, from * 4, weight}) })
+	type part struct {
+		to     int // row of the result
+		weight float32
+	}
+	ys := make([][]part, sh)
+	across(sh, h, func(to, from int, weight float32) { ys[from] = append(ys[from], part{to, weight}) })
+	row := make([]float32, w*4)
+	sum := make([]float32, w*h*4)
+	for y := 0; y < sh; y++ {
+		clear(row)
+		s := src.Pix[y*src.Stride : y*src.Stride+sw*4]
+		for _, x := range xs {
+			p, d := s[x.from:x.from+4:x.from+4], row[x.to:x.to+4:x.to+4]
+			d[0] += float32(p[0]) * x.weight
+			d[1] += float32(p[1]) * x.weight
+			d[2] += float32(p[2]) * x.weight
+			d[3] += float32(p[3]) * x.weight
+		}
+		for _, p := range ys[y] {
+			d := sum[p.to*w*4 : (p.to+1)*w*4]
+			for i, v := range row {
+				d[i] += v * p.weight
 			}
 		}
-	})
-	sum := make([]float32, w*h*4)
-	across(sh, h, func(y, from int, weight float32) {
-		s, d := mid[from*w*4:(from+1)*w*4], sum[y*w*4:(y+1)*w*4]
-		for i, v := range s {
-			d[i] += v * weight
-		}
-	})
+	}
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i, v := range sum {
 		out.Pix[i] = uint8(min(255, v+0.5))
@@ -180,7 +219,8 @@ func shrink(img image.Image, w, h int) *image.RGBA {
 	return out
 }
 
-// across calls add for each old position under each new one, with its share of it.
+// across calls add for every old pixel (or row) that falls under each new one, with the share of
+// the new one it covers.
 func across(old, now int, add func(to, from int, weight float32)) {
 	step := float64(old) / float64(now)
 	for to := 0; to < now; to++ {
@@ -209,9 +249,35 @@ func (a *App) warmThumbs(w int) {
 		a.mu.RLock()
 		games := a.games
 		a.mu.RUnlock()
+		// One listing of the folder says which copies exist. Asking about each file by name was
+		// two or three disk lookups for every picture in the library, at every start.
+		have := map[string]bool{}
+		if es, err := os.ReadDir(a.p("data", "thumbs")); err == nil {
+			for _, e := range es {
+				have[e.Name()] = true
+			}
+		}
 		n := 0
 		for _, g := range games {
-			if g.Image != "" && a.thumb(g.Image, w) != g.Image {
+			if g.Image == "" {
+				continue
+			}
+			st, err := os.Stat(g.Image)
+			if err != nil {
+				continue
+			}
+			key := thumbKey(g.Image, st, w)
+			if have[key+".jpg"] || have[key+".png"] {
+				n++
+				continue
+			}
+			if have[key+".orig"] {
+				continue
+			}
+			for thumbLive.Load() > 0 { // the tiles on screen come first
+				time.Sleep(20 * time.Millisecond)
+			}
+			if a.thumb(g.Image, w) != g.Image {
 				n++
 			}
 		}

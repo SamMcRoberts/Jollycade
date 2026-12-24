@@ -129,8 +129,7 @@ func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
 	h("/api/setupdone", func(w http.ResponseWriter, r *http.Request) {
 		a.stMu.Lock()
 		a.st.Setup = true
-		a.saveState()
-		a.stMu.Unlock()
+		a.saveStateUnlock()
 		go ensureShortcut()
 		ok(w)
 	})
@@ -198,6 +197,14 @@ var thumbSys = map[string]string{
 }
 
 var artSem = make(chan struct{}, 4)
+
+// artClient keeps a connection open for each of the four downloads that run at once. The default
+// keeps two to a server and closes the rest, so half of them were set up again for every cover.
+var artClient = &http.Client{Timeout: 10 * time.Second, Transport: func() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = cap(artSem)
+	return t
+}()}
 var thumbBad = strings.NewReplacer("&", "_", "*", "_", "/", "_", ":", "_", "`", "_", "<", "_", ">", "_", "?", "_", "\\", "_", "|", "_")
 
 func (a *App) artWanted(g *Game) bool {
@@ -243,28 +250,44 @@ func (a *App) artCache(g *Game) (string, []string) {
 // fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.
 // Only a cover the server answered 404 for every name is marked missing, and only for a day;
 // being offline, rate limited or a server error just tries again next time.
-func (a *App) fetchArt(g *Game) string {
+//
+// ctx is the request the cover is wanted for. The page asks for a cover per tile and drops the
+// request when the tile scrolls away; without ctx every one of those still waited its turn and
+// then asked GitHub up to four times, while the page's few connections to Jollycade sat behind them.
+func (a *App) fetchArt(ctx context.Context, g *Game) string {
 	p, urls := a.artCache(g)
 	if exists(p) {
 		return p
 	}
-	if st, err := os.Stat(p + ".none"); err == nil && time.Since(st.ModTime()) < artMissFor {
+	missing := func() bool {
+		st, err := os.Stat(p + ".none")
+		return err == nil && time.Since(st.ModTime()) < artMissFor
+	}
+	if missing() {
 		return ""
 	}
-	artSem <- struct{}{}
+	select {
+	case artSem <- struct{}{}:
+	case <-ctx.Done():
+		return ""
+	}
 	defer func() { <-artSem }()
 	if exists(p) { // fetched while this one waited its turn
 		return p
 	}
-	cl := http.Client{Timeout: 10 * time.Second}
+	if missing() { // or found to be missing
+		return ""
+	}
 	os.MkdirAll(filepath.Dir(p), 0o755)
 	for _, u := range urls {
-		b, status, err := getArt(&cl, u)
+		b, status, err := getArt(ctx, artClient, u)
 		if status == 404 {
 			continue
 		}
 		if err != nil {
-			logf("art: %s: %v", g.Title, err)
+			if ctx.Err() == nil { // not wanted any more is no fault
+				logf("art: %s: %v", g.Title, err)
+			}
 			return "" // try again another time
 		}
 		if os.WriteFile(p+".part", b, 0o644) != nil || os.Rename(p+".part", p) != nil {
@@ -278,8 +301,8 @@ func (a *App) fetchArt(g *Game) string {
 }
 
 // getArt downloads one picture. A page that is not an image (an HTML error page, say) is an error.
-func getArt(cl *http.Client, u string) ([]byte, int, error) {
-	req, err := http.NewRequest("GET", u, nil)
+func getArt(ctx context.Context, cl *http.Client, u string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, 0, err
 	}

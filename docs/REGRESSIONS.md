@@ -43,6 +43,15 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | A power cut during the self-update leaving no working exe (the new one was copied into place after the old one was moved away) | 2.5.3 | `TestUpdateSurvivesPowerCut`, `TestUpdatePutsOldExeBack` |
 | A download that stops arriving holding the update, or an emulator install, for ever | 2.5.3 | `TestDownloadGivesUpWhenNothingArrives` |
 | A game that opens slowly left behind Jollycade, or raised over the pause menu or another program | 2.5.4, #34 | `TestStartWatch` |
+| The pause menu's open flag written by the controller watcher and the page and read by every request about the session, with no lock (a data race; two Exit presses at once could open the menu twice) | 2.5.5 | `TestPauseMenuFlagIsSafeToShare` under `-race` |
+| Settings > marquee switch reading which game the marquee shows without its lock | 2.5.5 | `TestMarqueePrefIsSafeToShare` under `-race` |
+| Re-reading the stores re-marked the best version of every game on the games the menu was showing | 2.5.5 | `TestStoreRefreshLeavesShownGamesAlone` under `-race` |
+| Box art still fetched for tiles that had scrolled away, each one holding a connection the menu needed | 2.5.5 | `TestArtFetchStopsWhenNotWanted` |
+| A screensaver or marquee download that stops arriving holding every other one for up to half an hour | 2.5.5 | `TestGalleryDownloadGivesUpWhenNothingArrives` |
+| The search box loading the whole game list for every pause in typing (4 MB with 60,000 games) | 2.5.5 | `TestGamesCount`, `TestUILibraryAndSettings` |
+| The library cache written out and flushed at every start though nothing had changed | 2.5.5 | `TestCacheIsLeftAloneWhenNothingChanged` |
+| An older save of state.json landing over a newer one (possible once saves are written outside the state lock, as they are from 2.5.5) | 2.5.5 | `TestStateSavesLandInOrder` |
+| The 2.5.5 speed work giving a different answer from the code it replaced: the picture resizer, the hand-written game list, the kept media listings, pictures noted as needing no small copy, moving an unpacked emulator into place | 2.5.5 | `TestShrinkMatchesReference`, `TestGamesListIsValidJSON`, `TestMediaListFollowsTheFolder`, `TestThumbRemembersOriginals`, `TestMoveTree`, `TestMaxPlayers` |
 
 ## Only a cabinet can show
 
@@ -50,6 +59,8 @@ Windows-only code: window focus, real emulators, real Steam. Check these on a ca
 
 | Bug | Fixed in | How to check |
 |---|---|---|
+| With Steam in front and refusing to be minimized, Jollycade ran one processor core flat out for up to four seconds after every Exit press | 2.5.5 | With Steam running and in front, press Exit: in Task Manager Jollycade stays near 0% CPU |
+| A RetroArch update copied some ten thousand unpacked files one by one and left the unpacked copy behind | 2.5.5 | Settings > Emulators > update RetroArch: `emulators\retroarch-<version>` holds retroarch.exe and its folders, and `data\dl\ra-<version>` is gone or empty. `TestMoveTree` covers the move itself; Windows refusing the rename (it then copies as before) is what only a cabinet shows |
 | A game that opens slowly left running behind Jollycade | 2.5.4, #34 | Restart the cabinet and start a console game first, then an arcade game: each one is in front by itself. If Jollycade had to step in, `data\arcade.log` says "opened behind Jollycade; brought to the front" |
 | Exit during a MAME game froze the cabinet | 2.1.0, #5 | Start a MAME game, press Exit: the pause menu comes up in front. Return to Game and Exit Game both work |
 | First RetroArch start looked frozen (Windows Firewall prompt behind the game) | 2.1.0, #6 | Start a game from a RetroArch folder Windows has not asked about: the prompt comes to the front, and the game returns full screen once it is answered |

@@ -139,10 +139,16 @@ function layout(reset) {
   S.tileH = S.tileW * (S.kind === 'systems' ? 0.68 : S.boot?.state.tileFill ? 0.47 : 0.66); // 0.47: the shape of Polycade and Steam header art (460x215)
   S.gap = gap; S.rowH = S.tileH + gap;
   grid.style.height = Math.ceil(S.rows.length / S.cols) * S.rowH + 'px';
-  if (reset) { for (const t of S.tiles.values()) t.remove(); S.tiles.clear(); }
+  if (reset) { for (const t of S.tiles.values()) dropTile(t); S.tiles.clear(); }
   ensureVisible(true); renderTiles();
   requestAnimationFrame(() => { ensureVisible(true); renderTiles(); });
 }
+const tilePx = () => Math.ceil(S.tileW * 1.07 * devicePixelRatio); // the width tile pictures are asked for; 1.07: the tile in focus is drawn larger
+// A tile that scrolls away stops waiting for its picture, so the server can stop fetching it.
+function dropTile(t) { const im = t.querySelector('img'); if (im && !im.complete) { im.onerror = im.onload = null; im.removeAttribute('src'); } t.remove(); }
+// nearView runs fn the first time the element comes within a screen of being seen.
+const nearIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { nearIO.unobserve(e.target); const f = e.target._near; e.target._near = null; if (f) f(); } }, { rootMargin: '100% 0px' }) : null;
+function nearView(node, fn) { if (!nearIO) return fn(); node._near = fn; nearIO.observe(node); }
 function makeTile(i) {
   const r = S.rows[i]; const b = el('button', 'tile'); b.dataset.i = i; b.tabIndex = -1;
   if (S.kind === 'systems') {
@@ -159,7 +165,7 @@ function makeTile(i) {
     const art = el('span', 'art');
     if (r[4]) {
       const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 240;
-      img.src = 'img?id=' + r[0] + '&w=' + Math.ceil(S.tileW * 1.07 * devicePixelRatio); // 1.07: the tile in focus is drawn larger
+      img.src = 'img?id=' + r[0] + '&w=' + tilePx();
       img.onerror = () => { b.classList.add('noimg'); art.replaceChildren(el('span', 'noart', r[1])); };
       img.onload = () => b.classList.toggle('tall', img.naturalWidth < img.naturalHeight * 1.2); // upright box art is never trimmed to fill a tile
       art.append(img);
@@ -178,7 +184,7 @@ function renderTiles() {
   const top = scroller.scrollTop, h = scroller.clientHeight;
   const first = Math.max(0, (Math.floor(top / S.rowH) - 2) * S.cols);
   const last = Math.min(S.rows.length - 1, (Math.ceil((top + h) / S.rowH) + 2) * S.cols - 1);
-  for (const [i, t] of S.tiles) if (i < first || i > last) { t.remove(); S.tiles.delete(i); }
+  for (const [i, t] of S.tiles) if (i < first || i > last) { dropTile(t); S.tiles.delete(i); }
   for (let i = first; i <= last; i++) if (!S.tiles.has(i)) { const t = makeTile(i); S.tiles.set(i, t); grid.append(t); }
   for (const [i, t] of S.tiles) t.classList.toggle('sel', i === S.sel && S.zone === 'grid');
   markLetter();
@@ -214,7 +220,7 @@ function applyFocus() {
   else if (S.zone === 'grid') { ensureVisible(); renderTiles(); const t = S.tiles.get(S.sel); if (t) t.focus({ preventScroll: true }); }
   else if (S.zone === 'bar') { const items = barItems(); mark(items[S.barSel] || items[0]); }
   else if (S.zone === 'settings') { const items = setItems(), t = S.setCol ? items[S.setSel] || items[0] : items[S.setSec]; mark(t, S.setCol ? 'center' : 'nearest'); if (S.setCol && S.onSetFocus) S.onSetFocus(t); }
-  renderTiles();
+  if (S.zone !== 'grid') renderTiles(); // the grid drew its tiles above
 }
 const barItems = () => [...bar.querySelectorAll('button:not([disabled])')];
 const setItems = () => S.setCol ? paneItems() : [...document.querySelectorAll('#settings .set-tab')];
@@ -382,7 +388,7 @@ async function openDetail(id) {
   setMarquee(id);
   const d = await api('game', { id }); const g = d.game;
   const node = el('div', 'ov detail'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-label', g.title);
-  if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}")`; node.append(bg); }
+  if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}&w=${tilePx()}")`; /* blurred and faint: the small copy the tile already uses, not a 2000 pixel original */ node.append(bg); }
   const left = el('div', 'd-left'), right = el('div', 'd-right');
   const title = el('div', 'd-title');
   if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
@@ -603,7 +609,7 @@ function openSearch() {
   const paint = () => {
     box.replaceChildren(q ? document.createTextNode(q) : el('span', 'ph', 'Type a game name…'), el('span', 'caret'));
     clearTimeout(countT);
-    countT = setTimeout(async () => { if (!q) return sub.textContent = ' '; const p = { q, all: S.allVersions ? 1 : 0 }; if (S.sys) p.sys = S.sys; const n = (await api('games', p)).rows.length; sub.textContent = n ? nf.format(n) + (n === 1 ? ' match' : ' matches') : 'No matches'; }, 140);
+    countT = setTimeout(async () => { if (!q) return sub.textContent = ' '; const p = { q, all: S.allVersions ? 1 : 0 }; if (S.sys) p.sys = S.sys; p.count = 1; const n = (await api('games', p)).count; sub.textContent = n ? nf.format(n) + (n === 1 ? ' match' : ' matches') : 'No matches'; }, 140);
   };
   const type = ch => { if (q.length < 40) { q += ch; paint(); } };
   const done = () => { popOverlay(o); S.q = q.trim(); S.view = 'all'; S.zone = 'grid'; loadView(); };
@@ -822,7 +828,8 @@ async function renderSection() {
           const m = el(t.kind === 'image' ? 'img' : 'video'); m.alt = '';
           if (t.kind !== 'image') { m.muted = true; m.loop = true; m.playsInline = true; m.preload = 'metadata'; }
           m.onerror = () => th.replaceChildren(el('span', 'slabel', t.title));
-          m.src = t.src + (t.kind !== 'image' ? '#t=1' : ''); th.append(m);
+          th.append(m);
+          if (t.kind === 'image') m.src = t.src; else nearView(m, () => { m.src = t.src + '#t=1'; }); // a video is only opened once its tile is near the screen
         } else th.append(el('span', 'slabel', t.label || t.title));
         if (t.on) th.append(el('span', 'sbadge', 'In Use'));
         const cap = el('div', 'scap'); cap.append(el('span', 't', t.title)); if (t.small) cap.append(el('span', 's', t.small));

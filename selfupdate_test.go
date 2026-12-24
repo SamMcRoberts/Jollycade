@@ -245,3 +245,39 @@ func TestUpdateRoutes(t *testing.T) {
 		t.Fatalf("no network: %v", m)
 	}
 }
+
+// After an update only the exe that was just replaced stays in backup\versions. Anything that
+// is not one of the updater's own files is left alone.
+func TestPruneOldExes(t *testing.T) {
+	a := v2App(t)
+	dir := a.p("backup", "versions")
+	os.MkdirAll(filepath.Join(dir, "Jollycade-1.0.0-20250101-000000.exe.d"), 0o755)
+	names := []string{
+		"Jollycade-2.0.0-20261223-161600.exe",
+		"Jollycade-2.2.0-20261223-162732.exe",
+		"Jollycade-2.10.0-20270102-090000.exe",
+		"Jollycade-2.3.0-20261223-184049.exe",
+		"notes.txt",
+		"Jollycade-mine.exe",
+		"Jollycade-2.3.0-20261223-184049.exe.bak",
+	}
+	for _, n := range names {
+		os.WriteFile(filepath.Join(dir, n), []byte("MZ"), 0o644)
+	}
+	a.pruneOldExes(1)
+	want := map[string]bool{"Jollycade-2.10.0-20270102-090000.exe": true, "notes.txt": true, "Jollycade-mine.exe": true,
+		"Jollycade-2.3.0-20261223-184049.exe.bak": true, "Jollycade-1.0.0-20250101-000000.exe.d": true}
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != len(want) {
+		t.Errorf("%d entries left, want %d", len(ents), len(want))
+	}
+	for _, e := range ents {
+		if !want[e.Name()] {
+			t.Errorf("%s should have been removed", e.Name())
+		}
+	}
+	a.pruneOldExes(1) // nothing more to do
+	if ents2, _ := os.ReadDir(dir); len(ents2) != len(want) {
+		t.Errorf("a second run changed the folder")
+	}
+}

@@ -700,7 +700,7 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeri
 // updateNow asks, then has Jollycade download the new version, swap itself and restart
 async function updateNow(u) {
   const notes = (u.notes || []).map(n => '• ' + n).join('\n');
-  const sub = (notes ? notes + '\n\n' : '') + 'Jollycade downloads it, installs it and restarts by itself. Games, saves and settings stay as they are. The version in use now is kept in the backup folder.';
+  const sub = (notes ? notes + '\n\n' : '') + 'Jollycade downloads it, installs it and restarts by itself. Games, saves and settings stay as they are. The version in use now is kept in the backup folder, in place of the one before it.';
   if (!(await ask('Update to Jollycade ' + u.version + '?', sub, [['Later', 0], ['Update', 1]]))) return false;
   if (!(await unlock())) return false;
   const r = await api('upinstall').catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));

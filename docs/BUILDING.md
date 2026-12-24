@@ -76,7 +76,8 @@ Installed copies (2.2.0 and later) find new versions by reading `release/latest.
 
 1. sets `const version` in `main.go`, and updates `README.txt` (first line and a `NEW IN <version>` section). That section is what the What's New screen shows after an update, so keep its layout: an optional opening line at the left edge, then rows with a label of at most 14 characters starting in column 3 and the text starting in column 17, continued on lines indented 16 spaces, and a blank line at the end. `TestWhatsNew` fails when the running version has no such section
 2. adds `release/Jollycade-<version>.zip`, holding `Jollycade/Jollycade.exe`, `Jollycade/README.txt` and `Jollycade/LICENSE.txt`
-3. rewrites `release/latest.json` to name that zip:
+3. removes every zip from `release/` except the new one and the one before it. The one before stays because GitHub's file servers hand out the old `latest.json` for a few minutes after a push, and a cabinet updating in that window still asks for the old zip. Older versions are in the git history if one is ever needed
+4. rewrites `release/latest.json` to name that zip:
 
 ```
 {"version": "2.2.0", "zip": "Jollycade-2.2.0.zip", "sha256": "<sha256 of the zip, hex>", "size": <zip size in bytes>, "notes": ["up to 8 short lines", "shown in the update notice"]}

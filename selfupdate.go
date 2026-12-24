@@ -4,7 +4,8 @@ package main
 // its GitHub repository, which names the newest version, its zip and that zip's SHA-256. When
 // that version is newer than this one, the menu says so. Update (Settings > General, or the
 // notice itself) downloads the zip, checks it against the SHA-256, swaps Jollycade.exe and
-// starts the new one. The old exe is moved to backup\versions, never deleted.
+// starts the new one. The old exe is moved to backup\versions. Once the new version has started,
+// older copies there are removed: only the one just replaced is kept, to go back to.
 //
 // The check sends nothing but an ordinary web request for that file. "updateUrl" in config.json
 // points it somewhere else (a fork, a test server); Settings > General > Weekly Update Check
@@ -21,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -260,6 +262,38 @@ func (a *App) installUpdate() (string, error) {
 	a.status("")
 	relaunch(exe)
 	return in.Version, nil
+}
+
+// reOldExe: the name installUpdate gives the exe it moves aside. Nothing else in backup\versions is touched.
+var reOldExe = regexp.MustCompile(`^Jollycade-[0-9]+(\.[0-9]+){1,3}-([0-9]{8}-[0-9]{6})\.exe$`)
+
+// pruneOldExes removes the exes earlier updates left in backup\versions, keeping the newest
+// `keep` of them by the date in their names. It runs at the first start after an update, so the
+// copy kept is the version that was just replaced, and only once the new one has shown it starts.
+func (a *App) pruneOldExes(keep int) {
+	dir := a.p("backup", "versions")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type old struct{ name, stamp string }
+	var olds []old
+	for _, e := range ents {
+		if m := reOldExe.FindStringSubmatch(e.Name()); m != nil && e.Type().IsRegular() {
+			olds = append(olds, old{e.Name(), m[2]})
+		}
+	}
+	sort.Slice(olds, func(i, j int) bool { return olds[i].stamp > olds[j].stamp })
+	for i, o := range olds {
+		if i < keep {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, o.name)); err != nil {
+			logf("update: could not remove the old %s: %v", o.name, err)
+		} else {
+			logf("update: removed the old %s", o.name)
+		}
+	}
 }
 
 // looksLikeExe: a Windows program of a believable size.

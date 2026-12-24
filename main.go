@@ -27,7 +27,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "2.5.0"
+const version = "2.5.1"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -254,6 +254,7 @@ func main() {
 		if app.st.UpdatedFrom != version {
 			app.updatedFrom = app.st.UpdatedFrom
 			logf("update: now %s, was %s", version, app.updatedFrom)
+			app.pruneOldExes(1)
 		}
 		app.st.UpdatedFrom = ""
 		app.saveState()

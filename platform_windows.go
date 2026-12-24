@@ -311,6 +311,15 @@ func raiseWindow(h uintptr) {
 	forceForeground(h)
 }
 
+// minimizeForeground minimizes whatever window is in front, never Jollycade's own.
+func minimizeForeground() {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 || fg == uiHWND {
+		return
+	}
+	pShowWindow.Call(fg, 6) // SW_MINIMIZE
+}
+
 func closeProcessWindow(pid int) {
 	eachWindow(func(h uintptr) bool {
 		if pidOfWindow(h) == pid {

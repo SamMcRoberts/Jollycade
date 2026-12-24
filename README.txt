@@ -1,8 +1,30 @@
-JOLLYCADE 2.3.0
+JOLLYCADE 2.3.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.3.1
+------------
+Fixes sent in by nathanpalmer on GitHub.
+  Power cuts    A cabinet switched off at the wall no longer risks losing
+                its settings. Settings are saved in one safe step, and a
+                settings file that cannot be read is kept, not replaced.
+                The log no longer grows without limit on a cabinet that
+                stays on for weeks.
+  Save slots    Two games with the same file name in one system no longer
+                share save slots. Saves made before this still load.
+  Steam         After a Steam game has run, Steam could come up when you
+                pressed Exit in another game. Jollycade now takes the
+                screen back for the pause menu or the game.
+  Updating      Update Emulators cannot be started twice at once. Fixed a
+                rare crash when pressing Exit twice on a store game.
+  First start   While Polycade's emulators are being copied, systems say
+                Copying, not Needs setup.
+  Starting up   Store games are found faster on PCs with empty card
+                readers or lost network drives.
+  Screensavers  With Polycade's server down, the screensaver pages no
+                longer hang for a long time.
 
 NEW IN 2.3.0
 ------------

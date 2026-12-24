@@ -1,10 +1,12 @@
 {
-  "version": "2.3.0",
-  "zip": "Jollycade-2.3.0.zip",
-  "sha256": "8fbec120ddc2e8495ffdc64713da3fca5536a343d5f1c1a86932665f6d137a22",
-  "size": 4283644,
+  "version": "2.3.1",
+  "zip": "Jollycade-2.3.1.zip",
+  "sha256": "cd385baf88ab4b8722ca6cd06489eeae42c2356f2c735b3b9c3c188fc84e0b35",
+  "size": 4303645,
   "notes": [
-    "A What's New screen after each update",
-    "Settings > General > What's New shows it again any time"
+    "Settings survive a cabinet switched off at the wall",
+    "Games with the same file name no longer share save slots",
+    "Steam no longer steals the Exit button from other games",
+    "Faster start, and no long waits when Polycade's server is down"
   ]
 }

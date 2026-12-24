@@ -27,7 +27,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "2.3.0"
+const version = "2.3.1"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`

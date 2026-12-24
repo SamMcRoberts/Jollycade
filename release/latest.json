@@ -1,11 +1,10 @@
 {
-  "version": "2.5.0",
-  "zip": "Jollycade-2.5.0.zip",
-  "sha256": "4e9bb70f83a387488bb73e053954a050ccefd46d518af0837a1fefc9ae2f9d6a",
-  "size": 4325252,
+  "version": "2.5.1",
+  "zip": "Jollycade-2.5.1.zip",
+  "sha256": "661b7f86bb1119c7847c4bdc4d1e65e4fe55df903710128463586e78d4c062af",
+  "size": 4326685,
   "notes": [
-    "Art Folder: a place for your own tile pictures, marquees, clips and bezels",
-    "Fixed: setup on a new install stopped at Choose Folder",
-    "Fixed: with no games yet, Systems and Settings > Emulators did not open"
+    "After an update, only the version you just replaced is kept in the backup folder",
+    "Older copies left by earlier updates are removed"
   ]
 }

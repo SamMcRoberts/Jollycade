@@ -415,6 +415,7 @@ async function openDetail(id) {
   right.append(media, facts); if (g.desc) right.append(el('p', 'desc', g.desc));
   node.append(left, right);
   const o = pushOverlay(node, { name: 'detail', onBack: () => popOverlay(o) });
+  o.gameId = id; o.copying = !!d.copying;
   if (d.problem) select(o, ovItems(o)[0]);
 }
 const playedFor = secs => { const h = Math.floor(secs / 3600), m = Math.round(secs % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
@@ -1146,7 +1147,10 @@ function listen() {
     const { type, data } = JSON.parse(m.data);
     if (type === 'scan') { S.boot.scanning = true; S.boot.scanMsg = data.msg; setStatus(); if (!S.rows.length && S.kind === 'games') showEmpty(); }
     else if (type === 'setup') { S.boot.setupMsg = data.msg; setStatus(); }
-    else if (type === 'library') { await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true); }
+    else if (type === 'library') {
+      await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true);
+      const dc = S.stack.find(o => o.name === 'detail' && o.copying); if (dc && S.stack[S.stack.length - 1] === dc) { popOverlay(dc); openDetail(dc.gameId); } // its emulator may have arrived: show Play
+    }
     else if (type === 'cores') { S.coreMsg = data.msg; setStatus(); if (data.done) { const pr = data.problems || []; toast(pr.length ? 'Finished with problems:\n' + pr.join('\n') : `Emulators are up to date (${data.installed} of ${data.wanted} cores installed)`, pr.length > 0 || data.installed < data.wanted); if (S.view === 'settings') showSettings(true); } }
     else if (type === 'session') {
       if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); setTimeout(() => { if (S.session && !menuOv) showPlaying(data.session.title, 'Now playing. Press Exit for the pause menu.', true); }, 2500); }

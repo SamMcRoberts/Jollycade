@@ -104,8 +104,8 @@ type App struct {
 	scanning  bool
 	scanMsg   string
 	setupMu   sync.Mutex
-	setupMsg  string // what first-run setup is doing, under setupMu
-	importing string // the emulator being copied from Polycade right now ("RetroArch", "MAME"), under setupMu
+	setupMsg  string          // what first-run setup is doing, under setupMu
+	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex
 	jobs      map[string]bool // names of background jobs running (see startExclusive)
 
@@ -145,17 +145,20 @@ func openLog(path string) {
 		logFile.Close()
 		logFile = nil
 	}
+	stuck := false
 	if st, err := os.Stat(path); err == nil && st.Size() > maxLogBytes {
-		os.Rename(path, path+".old") // replaces the previous .old on Windows too
+		stuck = os.Rename(path, path+".old") != nil // replaces the previous .old on Windows too
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
 	}
 	logFile, logBytes = f, 0
-	if st, err := f.Stat(); err == nil {
+	if st, err := f.Stat(); err == nil && !stuck {
 		logBytes = st.Size()
 	}
+	// stuck: the old log could not be moved aside (something has it open). Count from zero, so the
+	// move is tried again after another megabyte and not on every line.
 }
 
 func logf(format string, a ...any) {
@@ -329,11 +332,12 @@ func (a *App) loadState() {
 // cabinet is often switched off at the wall, and a half-written state.json or
 // config.json loses every favourite, play count and setting.
 func writeFileSync(path string, b []byte, perm os.FileMode) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
+	// a temporary file of its own for every call: two saves at once must not write into the same one
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	_, err = f.Write(b)
 	if err == nil {
 		err = f.Sync()
@@ -341,11 +345,16 @@ func writeFileSync(path string, b []byte, perm os.FileMode) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil {
+		err = os.Chmod(tmp, perm)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
 	if err != nil {
 		os.Remove(tmp)
-		return err
 	}
-	return os.Rename(tmp, path)
+	return err
 }
 
 // saveState writes the small user-state file atomically. Caller holds stMu.
@@ -590,14 +599,14 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {
-			writeJSON(w, map[string]any{"ok": false, "error": "an update is already running"})
+			writeJSON(w, map[string]any{"ok": false, "error": "An update is already running"})
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/cores/install", func(w http.ResponseWriter, r *http.Request) {
-		if !a.startExclusive("cores", a.installMissingCores) {
-			writeJSON(w, map[string]any{"ok": false, "error": "a core install is already running"})
+		if !a.startExclusive("update", a.installMissingCores) { // the same name as Update Emulators: both write the core files
+			writeJSON(w, map[string]any{"ok": false, "error": "An update is already running"})
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true})
@@ -636,13 +645,20 @@ func (a *App) startExclusive(name string, fn func()) bool {
 	return true
 }
 
-func (a *App) setSetupMsg(m string)  { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
-func (a *App) getSetupMsg() string   { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
-func (a *App) setImporting(n string) { a.setupMu.Lock(); a.importing = n; a.setupMu.Unlock() }
+func (a *App) setSetupMsg(m string) { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
+func (a *App) getSetupMsg() string  { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
+func (a *App) setImporting(n string, on bool) {
+	a.setupMu.Lock()
+	if a.importing == nil {
+		a.importing = map[string]bool{}
+	}
+	a.importing[n] = on
+	a.setupMu.Unlock()
+}
 func (a *App) isImporting(n string) bool {
 	a.setupMu.Lock()
 	defer a.setupMu.Unlock()
-	return a.importing == n
+	return a.importing[n]
 }
 
 func (a *App) boot() map[string]any {

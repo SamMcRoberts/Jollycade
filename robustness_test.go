@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -50,8 +51,25 @@ func TestWriteFileSyncReplacesAtomically(t *testing.T) {
 	if b, _ := os.ReadFile(p); string(b) != "new" {
 		t.Fatalf("content: %q", b)
 	}
-	if _, err := os.Stat(p + ".tmp"); !os.IsNotExist(err) {
-		t.Fatal("temporary file left behind")
+	if left, _ := filepath.Glob(p + ".*"); len(left) != 0 {
+		t.Fatalf("temporary file left behind: %v", left)
+	}
+	// many saves at once: whichever lands last, the file is one whole write
+	var wg sync.WaitGroup
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			writeFileSync(p, []byte(strings.Repeat(string(rune('a'+i%26)), 1+i*500)), 0o644)
+		}()
+	}
+	wg.Wait()
+	b, _ := os.ReadFile(p)
+	if len(b) == 0 || strings.Trim(string(b), string(b[0])) != "" {
+		t.Fatalf("mixed-up content after saves at once: %d bytes", len(b))
+	}
+	if left, _ := filepath.Glob(p + ".*"); len(left) != 0 {
+		t.Fatalf("temporary files left behind: %v", left)
 	}
 }
 

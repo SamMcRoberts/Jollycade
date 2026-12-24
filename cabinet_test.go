@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 var png1 = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
@@ -180,5 +182,51 @@ func TestResetMovesNotDeletes(t *testing.T) {
 	a.sess = &Session{}
 	if _, err = a.resetThing("mame"); err == nil {
 		t.Fatal("reset must refuse while a game runs")
+	}
+}
+
+// With Polycade's server down, one failed request answers everyone for a minute;
+// after that it is tried again, and a good answer clears the failure.
+func TestCatalogFailureIsRemembered(t *testing.T) {
+	var hits atomic.Int32
+	var down atomic.Bool
+	down.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if down.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte(`{"success":true,"data":{"count":0,"rows":[]}}`))
+	}))
+	defer srv.Close()
+	catMu.Lock()
+	catList, catErr, catErrAt = map[string][]playlist{}, map[string]error{}, map[string]time.Time{}
+	catMu.Unlock()
+	a := &App{dir: t.TempDir()}
+	a.cfg.PolycadeAPI = srv.URL
+	for i := 0; i < 5; i++ {
+		if _, err := a.catalog(); err == nil {
+			t.Fatal("a failing server gave no error")
+		}
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("the server was asked %d times within the minute, want 1", n)
+	}
+	if _, err := a.marquees(); err == nil || hits.Load() != 2 {
+		t.Fatalf("the marquee list is remembered apart from the screensaver list: %v, %d requests", err, hits.Load())
+	}
+	catMu.Lock()
+	catErrAt["Standard"] = time.Now().Add(-2 * time.Minute) // the minute is up
+	catMu.Unlock()
+	down.Store(false)
+	if _, err := a.catalog(); err != nil || hits.Load() != 3 {
+		t.Fatalf("after the minute it should be tried again and work: %v, %d requests", err, hits.Load())
+	}
+	catMu.Lock()
+	left := catErr["Standard"]
+	catMu.Unlock()
+	if left != nil {
+		t.Fatalf("a good answer should clear the remembered failure: %v", left)
 	}
 }

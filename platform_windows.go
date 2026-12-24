@@ -311,13 +311,22 @@ func raiseWindow(h uintptr) {
 	forceForeground(h)
 }
 
-// minimizeForeground minimizes whatever window is in front, never Jollycade's own.
-func minimizeForeground() {
+// minimizeForeground minimizes the window in front when it belongs to one of the named programs
+// (lower-case exe names), and says whether it did. The program is checked on the very window that
+// gets minimized: by the time this runs, a different one may have come to the front.
+func minimizeForeground(exes ...string) bool {
 	fg, _, _ := pGetForegroundWindow.Call()
 	if fg == 0 || fg == uiHWND {
-		return
+		return false
 	}
-	pShowWindow.Call(fg, 6) // SW_MINIMIZE
+	exe := exeOfWindow(fg)
+	for _, want := range exes {
+		if exe == want {
+			pShowWindow.Call(fg, 6) // SW_MINIMIZE
+			return true
+		}
+	}
+	return false
 }
 
 func closeProcessWindow(pid int) {

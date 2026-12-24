@@ -32,6 +32,9 @@ func TestStartExclusiveRunsOneAtATime(t *testing.T) {
 	if ran.Load() != 1 {
 		t.Fatalf("the rejected job ran anyway: %d", ran.Load())
 	}
+	if !a.startExclusive("job", func() {}) {
+		t.Fatal("a finished job could not be started again")
+	}
 	if !a.startExclusive("other", func() {}) {
 		t.Fatal("a different job was blocked")
 	}

@@ -150,7 +150,7 @@ func (a *App) setupEmulators() {
 		{"MAME", filepath.Join(src, "mame"), a.cfg.MameDir, "mame.exe"},
 	}
 	skip := map[string]bool{"retroarch_debug.exe": true, "mame.sym": true, "logs": true, "recordings": true, "screenshots": true, ".ds_store": true, "retroarch.cfg-old": true}
-	copied := false
+	todo := jobs[:0:0]
 	for _, j := range jobs {
 		if exists(filepath.Join(j.to, j.probe)) {
 			logf("setup: %s already in %s", j.name, j.to)
@@ -160,8 +160,11 @@ func (a *App) setupEmulators() {
 			logf("setup: no %s to copy: %s not found", j.name, filepath.Join(j.from, j.probe))
 			continue
 		}
+		todo = append(todo, j)
+		a.setImporting(j.name, true) // the second one waits its turn: it is on its way too, not missing
+	}
+	for _, j := range todo {
 		logf("setup: copying %s from %s", j.name, j.from)
-		a.setImporting(j.name)
 		msg := "Copying Polycade's " + j.name + "…"
 		a.setSetupMsg(msg)
 		a.emit("setup", map[string]any{"msg": msg})
@@ -196,19 +199,16 @@ func (a *App) setupEmulators() {
 		if err == nil {
 			err = copyFile(filepath.Join(j.from, j.probe), tmpProbe)
 		}
-		a.setImporting("")
+		a.setImporting(j.name, false)
 		if err != nil {
 			logf("setup: %s copy failed: %v", j.name, err)
 		} else {
 			logf("setup: %s ready (%d files)", j.name, n)
 		}
-		copied = true
+		a.emit("library", map[string]any{}) // its systems can play now: refresh what the screen shows
 	}
 	a.setSetupMsg("")
 	a.emit("setup", map[string]any{"msg": ""})
-	if copied { // systems that said "still being copied" can play now: refresh what the screen shows
-		a.emit("library", map[string]any{})
-	}
 }
 
 // ---------- save states ----------
@@ -750,8 +750,10 @@ func (a *App) reclaimFromSteam(s *Session) {
 				time.Sleep(100 * time.Millisecond)
 				continue
 			}
+			if !minimizeForeground("steam.exe", "steamwebhelper.exe") { // something else is in front by now: leave it alone
+				continue
+			}
 			took++
-			minimizeForeground()
 			if s != nil && !s.menuShown.Load() && s.cmd != nil && s.cmd.Process != nil {
 				if took == 1 {
 					logf("pad: Steam (%s) took the front after Exit; minimizing it and bringing the game back", exe)

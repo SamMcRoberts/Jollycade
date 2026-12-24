@@ -277,7 +277,8 @@ Settings is now split into sections, all of them usable from the control panel.
                 the current files are moved into a dated folder under backup.
   General       Start with Windows, menu sounds, Wi-Fi, sound, display,
                 Windows Update, restart and shut down.
-  Games         ROM folder, scan, assign folders, duplicates, box art.
+  Games         ROM folder, scan, assign folders, duplicates, and an
+                Artwork group: art folder, box art, missing art, tile shape.
 
 Not included: Polycade's marquee artwork for cabinets with a second screen,
 player accounts, the Polycade game store, and commercial (coin) options.
@@ -325,6 +326,19 @@ YOUR OWN ARTWORK
   "extra" inside it, laid out the same way (Art\extra\arcade\marquees\dkong.png). It is looked in
   first, and scrapers may clear the folders next to their own.
   Jollycade only reads the art folder. In config.json it is "artFolder".
+
+MISSING ART FROM STEAMGRIDDB
+  Settings > Games > Find Missing Art looks up the games that have no marquee or tile picture
+  on SteamGridDB (steamgriddb.com), a free community art site. It needs your own API key: make
+  an account there, copy the key from Preferences > API, and save it on its own line in
+  steamgriddb-key.txt in the Jollycade folder.
+  A marquee is made from the game's widest SteamGridDB picture, cut to the marquee's shape, with
+  the game's logo over it; with no picture, the logo alone on black. Tile pictures are the wide
+  kind Polycade uses. What is found goes in data\art\found, laid out like the art folder, and
+  only fills gaps: every other kind of art wins over it, and nothing is replaced or deleted. A
+  game SteamGridDB has nothing for is asked about again after 30 days. With Download Box Art on,
+  console covers are left to it, and SteamGridDB is asked only when it has none. Delete data\art\found
+  to start over.
 
 CONTROLS
   Stick     move                 A   select            B   back
@@ -422,6 +436,7 @@ KNOWN LIMITS
 
 FILES
   config.json          ROM folder, art folder, emulator paths, download addresses
+  steamgriddb-key.txt  your SteamGridDB API key, for Find Missing Art (only if you add it)
   data\state.json      favorites, play counts, preferences
   data\arcade.log      short log
   Source code (Go + HTML/CSS/JS, MIT licence): https://github.com/SamMcRoberts/Jollycade

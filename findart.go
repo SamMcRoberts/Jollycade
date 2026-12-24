@@ -1,0 +1,581 @@
+package main
+
+// Find Missing Art: looks up the games that have no marquee or tile picture of their
+// own on SteamGridDB (steamgriddb.com), with the owner's own API key, and builds what
+// is missing. Found art is kept in data\art\found, laid out like the art folder, and
+// only fills gaps: every other source wins over it, and nothing is ever replaced or
+// deleted. The marquee recipe follows the Polycade community art downloader: the
+// SteamGridDB hero picture closest to the marquee's shape, cut to 1920x360, with the
+// game's logo over it; with no hero, the logo alone on black.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	_ "image/png" // decodes SteamGridDB's PNGs
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	sgdbKeyFile  = "steamgriddb-key.txt" // in the Jollycade folder: the owner's API key, nothing else
+	marqueeW     = 1920
+	marqueeH     = 360
+	foundMissFor = 30 * 24 * time.Hour // a game SteamGridDB had nothing for is asked about again after this
+)
+
+var (
+	sgdbBase = "https://www.steamgriddb.com/api/v2/"
+	sgdbGap  = 300 * time.Millisecond // between requests: one owner's key, used gently
+)
+
+// foundRoot is where found art lives, laid out like the art folder (see artfolder.go).
+func (a *App) foundRoot() string { return a.p("data", "art", "found") }
+
+// sgdbKey reads the owner's key, "" when there is none.
+func (a *App) sgdbKey() string {
+	b, err := os.ReadFile(a.p(sgdbKeyFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) // Notepad may add a byte-order mark
+}
+
+// needsMarquee: the game shows no marquee, or only its logo or tile picture in place of one.
+func needsMarquee(g *Game) bool {
+	if g.Marquee == "" || g.Marquee == g.Image {
+		return true
+	}
+	if pm := polycadeMetaFor(g.Path); pm != nil && pm.Marquee == "" && g.Marquee == pm.Logo {
+		return true
+	}
+	return false
+}
+
+// needsPicture: the game has no tile picture, and Download Box Art has not got one
+// and will not try for it. With box art on, a console game is left to it until its
+// cover is known to be missing, so the two never fetch a picture for the same game.
+func (a *App) needsPicture(g *Game, boxArt bool) bool {
+	if g.Image != "" {
+		return false
+	}
+	p, _ := a.artCache(g)
+	if exists(p) {
+		return false
+	}
+	return !(boxArt && thumbSys[g.Sys] != "" && !exists(p+".none"))
+}
+
+func (a *App) boxArtOn() bool {
+	a.stMu.Lock()
+	defer a.stMu.Unlock()
+	return a.st.Art
+}
+
+// artWants lists what Find Missing Art would look for: ROM games only, since store
+// games bring their own pictures.
+func (a *App) artWants() (marquees, images int, games []*Game) {
+	boxArt := a.boxArtOn()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, g := range a.games {
+		if g.Hidden || isPC(g) {
+			continue
+		}
+		m, i := needsMarquee(g), a.needsPicture(g, boxArt)
+		if m {
+			marquees++
+		}
+		if i {
+			images++
+		}
+		if m || i {
+			games = append(games, g)
+		}
+	}
+	return
+}
+
+// ---------- SteamGridDB ----------
+
+var errSGDBKey = errors.New("SteamGridDB did not accept the key")
+
+type sgdbClient struct {
+	key  string
+	cl   http.Client
+	last time.Time
+}
+
+type sgdbImage struct {
+	URL    string `json:"url"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Mime   string `json:"mime"`
+}
+
+func (c *sgdbClient) get(path string, out any) error {
+	if d := sgdbGap - time.Since(c.last); d > 0 {
+		time.Sleep(d)
+	}
+	for try := 0; ; try++ {
+		c.last = time.Now()
+		req, err := http.NewRequest("GET", sgdbBase+path, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.key)
+		req.Header.Set("User-Agent", "Jollycade/"+version)
+		resp, err := c.cl.Do(req)
+		if err != nil {
+			return err
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == 401 || resp.StatusCode == 403:
+			return errSGDBKey
+		case resp.StatusCode == 404:
+			return nil // no such game, or nothing of that kind: out stays empty
+		case resp.StatusCode == 429 && try == 0:
+			time.Sleep(10 * sgdbGap)
+			continue
+		case resp.StatusCode != 200:
+			return fmt.Errorf("SteamGridDB answered HTTP %d", resp.StatusCode)
+		case err != nil:
+			return err
+		}
+		return json.Unmarshal(b, out)
+	}
+}
+
+// pictures asks for the still PNG and JPEG pictures of one kind (heroes, logos, grids).
+func (c *sgdbClient) pictures(kind string, id int) ([]sgdbImage, error) {
+	var r struct {
+		Data []sgdbImage `json:"data"`
+	}
+	mimes := "image/png,image/jpeg"
+	if kind == "logos" {
+		mimes = "image/png" // logos come as PNG or WebP only, and asking for JPEG is refused
+	}
+	err := c.get(fmt.Sprintf("%s/game/%d?types=static&nsfw=false&humor=false&mimes=%s", kind, id, url.QueryEscape(mimes)), &r)
+	return r.Data, err
+}
+
+// sgdbNorm keeps letters and digits only, lower case, for comparing titles.
+func sgdbNorm(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// findGame looks the title up and returns the SteamGridDB game id, 0 when there is no
+// good match. Wrong art is worse than none, so only the same name counts (letters and
+// digits compared), tried whole and then without its subtitle. With the year known, a
+// game released within three years of it comes first, then one with no release date,
+// then a store re-release from later; one from another time and no store is another
+// game of the same name and is not taken.
+func (c *sgdbClient) findGame(title string, year int) (int, error) {
+	queries := []string{title}
+	for _, sep := range []string{" - ", ": ", " / ", "  "} { // Polycade's titles have two spaces where a slash was
+		if i := strings.Index(title, sep); i > 0 {
+			queries = append(queries, title[:i])
+		}
+	}
+	tried := map[string]bool{}
+	for _, q := range queries {
+		q = strings.TrimSpace(q)
+		nq := sgdbNorm(q)
+		if len(nq) < 3 || tried[nq] {
+			continue
+		}
+		tried[nq] = true
+		var r struct {
+			Data []struct {
+				ID      int      `json:"id"`
+				Name    string   `json:"name"`
+				Release int64    `json:"release_date"` // Unix time; missing for many old games
+				Types   []string `json:"types"`        // the stores that sell it, such as steam
+			} `json:"data"`
+		}
+		if err := c.get("search/autocomplete/"+url.PathEscape(q), &r); err != nil {
+			return 0, err
+		}
+		best, bestD := 0, math.MaxInt
+		for _, d := range r.Data {
+			if sgdbNorm(d.Name) != nq {
+				continue
+			}
+			gap := 0 // no year for the game: nothing to tell them apart by, so the first
+			if year > 0 {
+				gap = 4 // no release date: taken only when none is near the year
+				if d.Release > 0 {
+					ry := time.Unix(d.Release, 0).UTC().Year()
+					switch {
+					case ry >= year-3 && ry <= year+3:
+						gap = max(ry-year, year-ry)
+					case ry > year && len(d.Types) > 0:
+						gap = 5 // sold in a store years later: a re-release of the old game, taken last
+					default:
+						continue // another game of the same name
+					}
+				}
+			}
+			if gap < bestD {
+				best, bestD = d.ID, gap
+			}
+		}
+		if best != 0 {
+			return best, nil
+		}
+	}
+	return 0, nil
+}
+
+// closestTo picks the picture whose shape is nearest the ratio, the larger of two
+// equally near. Pictures narrower than min are skipped.
+func closestTo(pics []sgdbImage, ratio, min float64) *sgdbImage {
+	var best *sgdbImage
+	bestD, bestA := math.Inf(1), 0
+	for i := range pics {
+		p := &pics[i]
+		if p.URL == "" || p.Width <= 0 || p.Height <= 0 {
+			continue
+		}
+		r := float64(p.Width) / float64(p.Height)
+		if min > 0 && r < min {
+			continue
+		}
+		d, area := math.Abs(r-ratio), p.Width*p.Height
+		if best == nil || d < bestD || (d == bestD && area > bestA) {
+			best, bestD, bestA = p, d, area
+		}
+	}
+	return best
+}
+
+func (c *sgdbClient) download(u string) (image.Image, []byte, string, error) {
+	if d := sgdbGap - time.Since(c.last); d > 0 {
+		time.Sleep(d)
+	}
+	c.last = time.Now()
+	b, _, err := getArt(context.Background(), &c.cl, u)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	img, format, err := image.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return img, b, format, nil
+}
+
+// ---------- pictures ----------
+
+// drawScaled draws src into r of dst, smoothly: each pixel of r averages a few
+// samples spread over the part of src it covers.
+func drawScaled(dst *image.RGBA, r image.Rectangle, src image.Image) {
+	sb := src.Bounds()
+	if r.Empty() || sb.Empty() {
+		return
+	}
+	sx := float64(sb.Dx()) / float64(r.Dx())
+	sy := float64(sb.Dy()) / float64(r.Dy())
+	n := int(math.Ceil(math.Max(sx, sy)))
+	if n < 2 {
+		n = 2
+	}
+	if n > 6 {
+		n = 6
+	}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			var rr, gg, bb, aa float64
+			for j := 0; j < n; j++ {
+				for i := 0; i < n; i++ {
+					px := sb.Min.X + int((float64(x-r.Min.X)+(float64(i)+0.5)/float64(n))*sx)
+					py := sb.Min.Y + int((float64(y-r.Min.Y)+(float64(j)+0.5)/float64(n))*sy)
+					if px >= sb.Max.X {
+						px = sb.Max.X - 1
+					}
+					if py >= sb.Max.Y {
+						py = sb.Max.Y - 1
+					}
+					c := color.NRGBA64Model.Convert(src.At(px, py)).(color.NRGBA64)
+					a := float64(c.A)
+					rr += float64(c.R) * a
+					gg += float64(c.G) * a
+					bb += float64(c.B) * a
+					aa += a
+				}
+			}
+			if aa == 0 {
+				continue
+			}
+			alpha := aa / float64(n*n) / 0xffff
+			over := color.NRGBA{uint8(rr / aa / 257), uint8(gg / aa / 257), uint8(bb / aa / 257), uint8(alpha*255 + 0.5)}
+			if over.A == 255 {
+				dst.Set(x, y, over)
+				continue
+			}
+			draw.Draw(dst, image.Rect(x, y, x+1, y+1), image.NewUniform(over), image.Point{}, draw.Over)
+		}
+	}
+}
+
+// fitRect is the largest rectangle with src's shape that fits in box, centred.
+func fitRect(src image.Rectangle, box image.Rectangle) image.Rectangle {
+	s := math.Min(float64(box.Dx())/float64(src.Dx()), float64(box.Dy())/float64(src.Dy()))
+	w, h := int(math.Round(float64(src.Dx())*s)), int(math.Round(float64(src.Dy())*s))
+	x, y := box.Min.X+(box.Dx()-w)/2, box.Min.Y+(box.Dy()-h)/2
+	return image.Rect(x, y, x+w, y+h)
+}
+
+// coverRect is the part of src, centred, with the shape of a w by h picture.
+func coverRect(src image.Rectangle, w, h int) image.Rectangle {
+	if float64(src.Dx())/float64(src.Dy()) > float64(w)/float64(h) {
+		cw := int(math.Round(float64(src.Dy()) * float64(w) / float64(h)))
+		x := src.Min.X + (src.Dx()-cw)/2
+		return image.Rect(x, src.Min.Y, x+cw, src.Max.Y)
+	}
+	ch := int(math.Round(float64(src.Dx()) * float64(h) / float64(w)))
+	y := src.Min.Y + (src.Dy()-ch)/2
+	return image.Rect(src.Min.X, y, src.Max.X, y+ch)
+}
+
+type subImager interface {
+	SubImage(r image.Rectangle) image.Image
+}
+
+// buildMarquee makes a 1920x360 marquee from a hero picture, a logo, or both.
+func buildMarquee(hero, logo image.Image) *image.RGBA {
+	m := image.NewRGBA(image.Rect(0, 0, marqueeW, marqueeH))
+	draw.Draw(m, m.Bounds(), image.Black, image.Point{}, draw.Src)
+	if hero != nil {
+		hb := hero.Bounds()
+		if float64(hb.Dx())/float64(hb.Dy()) >= 2.5 { // a wide banner: fill the marquee, trimming top and bottom
+			if si, ok := hero.(subImager); ok {
+				hero = si.SubImage(coverRect(hb, marqueeW, marqueeH))
+			}
+			drawScaled(m, m.Bounds(), hero)
+		} else {
+			drawScaled(m, fitRect(hb, m.Bounds()), hero)
+		}
+	}
+	if logo != nil {
+		box := image.Rect(40, 20, marqueeW-40, marqueeH-20) // the logo alone fills the marquee
+		if hero != nil {
+			box = image.Rect(marqueeW/2-560, 30, marqueeW/2+560, marqueeH-30) // over the hero: large, centred
+		}
+		drawScaled(m, fitRect(logo.Bounds(), box), logo)
+	}
+	return m
+}
+
+// usableWidth is the share of a picture's width that is not black, measured as the
+// community art downloader does: on a 240x45 copy, the columns with at least two
+// pixels brighter than near-black.
+func usableWidth(img image.Image) float64 {
+	s := image.NewRGBA(image.Rect(0, 0, 240, 45))
+	drawScaled(s, s.Bounds(), img)
+	left, right := 240, -1
+	for x := 0; x < 240; x++ {
+		lit := 0
+		for y := 0; y < 45; y++ {
+			c := s.RGBAAt(x, y)
+			if c.A > 20 && max(c.R, c.G, c.B) > 32 {
+				lit++
+			}
+		}
+		if lit >= 2 {
+			left, right = min(left, x), x
+		}
+	}
+	if right < left {
+		return 0
+	}
+	return float64(right-left+1) / 240
+}
+
+// ---------- the job ----------
+
+func writeFileAtomic(p string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p+".part", b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(p+".part", p)
+}
+
+// missedRecently: SteamGridDB had nothing for this game and kind not long ago.
+func missedRecently(p string) bool {
+	st, err := os.Stat(p + ".none")
+	return err == nil && time.Since(st.ModTime()) < foundMissFor
+}
+
+// findArtFor looks up one game and saves what it can of what is missing.
+// It reports which of the two it saved.
+func (a *App) findArtFor(c *sgdbClient, g *Game, wantMarquee, wantImage bool) (gotMarquee, gotImage bool, err error) {
+	sys, name := artPlace(g)
+	if sys == "" {
+		return
+	}
+	mq := filepath.Join(a.foundRoot(), sys, "marquees", name+".jpg")
+	im := filepath.Join(a.foundRoot(), sys, "images", name)
+	wantMarquee = wantMarquee && !missedRecently(mq) && artFile(a.foundRoot(), g, "marquees", stillExts...) == ""
+	wantImage = wantImage && !missedRecently(im) && artFile(a.foundRoot(), g, "images", stillExts...) == ""
+	if !wantMarquee && !wantImage {
+		return
+	}
+	miss := func(p string) { writeFileAtomic(p+".none", nil) }
+	id, err := c.findGame(g.Title, g.Year)
+	if err != nil || id == 0 {
+		if err == nil {
+			if wantMarquee {
+				miss(mq)
+			}
+			if wantImage {
+				miss(im)
+			}
+		}
+		return
+	}
+	if wantMarquee {
+		var hero, logo image.Image
+		heroes, err := c.pictures("heroes", id)
+		if err != nil {
+			return gotMarquee, gotImage, err
+		}
+		if p := closestTo(heroes, float64(marqueeW)/marqueeH, 0); p != nil {
+			hero, _, _, _ = c.download(p.URL)
+		}
+		logos, err := c.pictures("logos", id)
+		if err != nil {
+			return gotMarquee, gotImage, err
+		}
+		for _, p := range logos { // SteamGridDB lists the best first
+			if logo, _, _, err = c.download(p.URL); err == nil {
+				break
+			}
+		}
+		if hero == nil && logo == nil {
+			miss(mq)
+		} else {
+			m := buildMarquee(hero, logo)
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, m, &jpeg.Options{Quality: 90}); err == nil && writeFileAtomic(mq, buf.Bytes()) == nil {
+				gotMarquee = true
+				logf("findart: %s: marquee (hero %v, logo %v, usable width %.0f%%)", g.Title, hero != nil, logo != nil, usableWidth(m)*100)
+			}
+		}
+	}
+	if wantImage {
+		grids, err := c.pictures("grids", id)
+		if err != nil {
+			return gotMarquee, gotImage, err
+		}
+		// the wide grid shape Polycade's own tiles use; upright covers are skipped
+		if p := closestTo(grids, 460.0/215.0, 1.5); p != nil {
+			if img, b, format, err := c.download(p.URL); err == nil {
+				ext := ".png"
+				if format == "jpeg" {
+					ext = ".jpg"
+				}
+				if bb := img.Bounds(); float64(bb.Dx())/float64(bb.Dy()) >= 1.5 && writeFileAtomic(im+ext, b) == nil {
+					gotImage = true
+				}
+			}
+		}
+		if !gotImage {
+			miss(im)
+		}
+	}
+	return gotMarquee, gotImage, nil
+}
+
+// findMissingArt is the job behind Find Missing Art. It reports progress as
+// "findart" events and rescans when it found anything.
+func (a *App) findMissingArt() {
+	say := func(m string) { a.setFindMsg(m); a.emit("findart", map[string]any{"msg": m}) }
+	defer a.setFindMsg("")
+	key := a.sgdbKey()
+	if key == "" {
+		a.emit("findart", map[string]any{"done": true, "error": "No SteamGridDB key yet."})
+		return
+	}
+	_, _, games := a.artWants()
+	boxArt := a.boxArtOn()
+	c := &sgdbClient{key: key, cl: http.Client{Timeout: 20 * time.Second}}
+	var marquees, images, failed int
+	var stop error
+	for i, g := range games {
+		say(fmt.Sprintf("Looking up %d of %d: %s", i+1, len(games), g.Title))
+		m, im, err := a.findArtFor(c, g, needsMarquee(g), a.needsPicture(g, boxArt))
+		if m {
+			marquees++
+		}
+		if im {
+			images++
+		}
+		if errors.Is(err, errSGDBKey) {
+			stop = err
+			break
+		}
+		if err != nil {
+			failed++
+			logf("findart: %s: %v", g.Title, err)
+			if failed >= 5 && marquees+images == 0 { // offline, or SteamGridDB is down: stop rather than crawl through the list
+				stop = err
+				break
+			}
+		}
+	}
+	logf("findart: %d games looked up, %d marquees and %d tile pictures found, %d errors, stopped: %v", len(games), marquees, images, failed, stop)
+	if marquees+images > 0 {
+		a.rescan()
+	}
+	res := map[string]any{"done": true, "marquees": marquees, "images": images, "looked": len(games)}
+	if stop != nil {
+		res["error"] = stop.Error()
+	}
+	a.emit("findart", res)
+}
+
+func (a *App) setFindMsg(m string) { a.setupMu.Lock(); a.findMsg = m; a.setupMu.Unlock() }
+func (a *App) getFindMsg() string  { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.findMsg }
+
+// hFindArt: GET tells what Find Missing Art would do; ?go=1 starts it.
+func (a *App) hFindArt(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("go") == "1" {
+		if a.sgdbKey() == "" {
+			writeJSON(w, map[string]any{"ok": false, "error": "No SteamGridDB key yet."})
+			return
+		}
+		if !a.startExclusive("findart", a.findMissingArt) {
+			writeJSON(w, map[string]any{"ok": false, "error": "Already looking for art."})
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+		return
+	}
+	m, i, _ := a.artWants()
+	msg := a.getFindMsg()
+	writeJSON(w, map[string]any{"key": a.sgdbKey() != "", "keyFile": a.p(sgdbKeyFile), "marquees": m, "images": i, "busy": msg != "", "msg": msg})
+}

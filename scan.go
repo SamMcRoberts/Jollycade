@@ -213,7 +213,7 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 			reused++
 		} else {
 			var dirs []dirListing
-			found, dirs = scanSystemListed(j.dir, j.sys, art)
+			found, dirs = scanSystemListed(j.dir, j.sys, art, a.foundRoot())
 			next[key] = &folderScan{Key: key, Sig: fsig, Dirs: dirs, games: found}
 		}
 		for _, g := range found {
@@ -236,14 +236,15 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 }
 
 func scanSystem(dir string, sys *System) []*Game {
-	games, _ := scanSystemListed(dir, sys, "")
+	games, _ := scanSystemListed(dir, sys, "", "")
 	return games
 }
 
 // scanSystemListed is scanSystem that also returns every folder it read, with a
 // sum of what it saw there, so a later scan can tell whether anything changed.
-// art is the owner's art folder, "" for none.
-func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListing) {
+// art is the owner's art folder and found where Find Missing Art keeps what it found,
+// "" for none.
+func scanSystemListed(dir string, sys *System, art, found string) ([]*Game, []dirListing) {
 	ext := map[string]bool{}
 	for _, e := range sys.Ext {
 		ext[e] = true
@@ -388,6 +389,7 @@ func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListin
 	}
 
 	own := &artIndex{root: art, readDir: readDir, seen: map[string]map[string]string{}}
+	got := &artIndex{root: found, readDir: readDir, seen: map[string]map[string]string{}}
 	var out []*Game
 	for _, rf := range files {
 		p := rf.path
@@ -452,7 +454,15 @@ func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListin
 		if g.Video == "" {
 			g.Video = find(filepath.Dir(p), "video/"+ls, "video/"+ls+"-video")
 		}
-		applyPolycadeMeta(g, sys, m != nil && strings.TrimSpace(m.Name) != "")
+		// found art only fills gaps: it comes after every other source but the stand-ins
+		foundMarquee := got.file(g, "marquees", stillExts...)
+		applyPolycadeMeta(g, sys, m != nil && strings.TrimSpace(m.Name) != "", foundMarquee)
+		if g.Marquee == "" {
+			g.Marquee = foundMarquee
+		}
+		if g.Image == "" {
+			g.Image = got.file(g, "images", stillExts...)
+		}
 		applyArt(g, own.file)
 		if g.Hidden {
 			g.Score -= 200

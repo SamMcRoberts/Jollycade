@@ -869,15 +869,29 @@ async function renderSection() {
     add('Scan for Games', nf.format(b.total) + ' files', async () => { await api('rescan'); toast('Scanning ' + b.romRoots.join(', ') + '…'); });
     if (h.unknownFolders.length) add('Assign Folders', h.unknownFolders.length + ' not recognised', assignFolders);
     add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
-    add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
-    add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
+    if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
+    btns = group('Artwork');
     add('Art Folder', b.artFolder || 'none', async () => {
       const what = b.artFolder ? await ask('Art Folder', b.artFolder, [['Choose Another Folder', 'pick'], ['Stop Using It', 'none', 'the files stay'], ['Cancel', null]]) : 'pick';
       if (!what) return;
       const p = what === 'none' ? '' : await pickFolder(b.artFolder, true); if (p === null) return;
       const r = await api('artfolder', { set: p }); if (r.ok) { toast(p ? 'Looking for art in ' + p + '…' : 'Art folder no longer used'); again(); }
     });
-    if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
+    add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
+    const fa = await api('findart'); if (tok !== secTok) return;
+    const wants = [fa.marquees ? fa.marquees + (fa.marquees === 1 ? ' marquee' : ' marquees') : '', fa.images ? fa.images + (fa.images === 1 ? ' picture' : ' pictures') : ''].filter(Boolean).join(', ');
+    add('Find Missing Art', fa.busy ? 'working' : !fa.key ? 'needs a key' : wants ? wants + ' missing' : 'nothing missing', async () => {
+      if (fa.busy) return;
+      if (!fa.key) {
+        if (await ask('Find Missing Art', `This looks up marquees and tile pictures on SteamGridDB. Make a free account at steamgriddb.com, copy your API key from Preferences, API, and save it on its own in ${fa.keyFile}. Then choose this again.`, [['OK', 0], ['Open Jollycade Folder', 1]])) open('arcade')();
+        return;
+      }
+      if (!wants) return toast('Every game has a marquee and a picture');
+      if (!(await ask('Find Missing Art?', `Looks up ${wants} on SteamGridDB. What is found only fills gaps: art you already have is never replaced.`, [['Cancel', 0], ['Find Art', 1]]))) return;
+      const r = await api('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
+    });
+    const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
+    add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Hidden');
     add('Show or Hide Systems', ex.hiddenSystems ? ex.hiddenSystems + ' hidden' : '', async () => { await hideSystems(); again(); });
@@ -885,10 +899,13 @@ async function renderSection() {
     right.append(el('h2', '', 'How to Add Games'));
     note(right, `Drop the files into the matching system folder under ${b.romRoots.join(', ') || 'your ROM folder'}, then choose Scan for Games. A folder Jollycade does not recognise shows up under Assign Folders.`);
     note(right, 'Nothing is ever deleted. Extra regional copies of a game are hidden, and Show All Versions brings them back.');
-    note(right, 'Art Folder is for artwork of your own, such as better marquees. It wins over all other art. README.txt has the layout.');
     note(right, 'Steam, Xbox and GOG games installed on this PC are listed automatically.');
     note(right, 'To hide one game, open it and choose More, then Hide This Game.');
     if (h.unknownFolders.length) note(right, 'Folders not recognised: ' + h.unknownFolders.join(', ') + '.');
+    right.append(el('h2', '', 'Where Art Comes From'));
+    note(right, 'Each game shows the first art found: your Art Folder, then artwork next to the ROMs (gamelist.xml), then Polycade\'s own.');
+    note(right, 'What is still missing can be downloaded. Download Box Art fetches console covers as you browse. Find Missing Art looks up marquees and tile pictures on SteamGridDB, with your own free key. Downloads only fill gaps, and the two never fetch for the same game.');
+    if (b.marqueeDisplay) note(right, 'The marquee display shows the marquee of the game that is up. Between games it shows the set chosen in Screensavers, Marquee Artwork.');
   }
 
   else if (id === 'emus') {
@@ -949,6 +966,7 @@ async function renderSection() {
 
   if (tok !== secTok) return;
   S.secShown = S.setSec; pane.dataset.sec = id; pane.replaceChildren(...(id === 'savers' ? [left] : [left, right]));
+  if (right.isConnected && right.offsetHeight < pane.clientHeight - 30) right.classList.add('pin'); // notes that fit stay put while a long list of choices scrolls
   if (S.followPick) { S.followPick = false; const i = paneItems().findIndex(x => x.classList.contains('on')); if (i >= 0 && S.setCol) S.setSel = i; } // the tile just chosen moved to the front: stay on it
   pane.scrollTop = 0; applyFocus(); hints();
 }
@@ -1210,6 +1228,10 @@ function listen() {
     else if (type === 'prefetch') {
       const st = document.getElementById('preStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
       if (data.done) { if (data.got || data.failed) toast(data.failed ? `${data.got} screensavers downloaded, ${data.failed} failed. Download All tries again.` : `${data.got} screensavers and marquees downloaded`, !!data.failed); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); }
+    }
+    else if (type === 'findart') {
+      const st = document.getElementById('findStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
+      if (data.done) { if (data.error) toast(data.error, true); else toast(data.marquees || data.images ? `Found ${data.marquees} marquees and ${data.images} pictures` : 'SteamGridDB had nothing new for these games'); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection(); }
     }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
     else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }

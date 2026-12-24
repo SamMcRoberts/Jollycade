@@ -210,8 +210,9 @@ func (a *App) mameBezelDir(g *Game) string {
 }
 
 // applyPolycadeMeta fills in what gamelist.xml and the media folders did not give.
-// hadName: gamelist.xml already named the game, so its title stays.
-func applyPolycadeMeta(g *Game, sys *System, hadName bool) {
+// hadName: gamelist.xml already named the game, so its title stays. foundMarquee is a
+// marquee Find Missing Art made, which beats the logo and tile picture as stand-ins.
+func applyPolycadeMeta(g *Game, sys *System, hadName bool, foundMarquee string) {
 	pm := polycadeMetaFor(g.Path)
 	if pm == nil {
 		return
@@ -241,7 +242,7 @@ func applyPolycadeMeta(g *Game, sys *System, hadName bool) {
 		g.Image = pm.Image
 	}
 	if g.Marquee == "" {
-		g.Marquee = firstNonEmpty(pm.Marquee, pm.Logo, pm.Image) // no marquee art: the logo, else the tile picture
+		g.Marquee = firstNonEmpty(pm.Marquee, foundMarquee, pm.Logo, pm.Image) // no marquee art: one found, else the logo, else the tile picture
 	}
 	if g.Video == "" {
 		g.Video = pm.Video

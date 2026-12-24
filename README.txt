@@ -1,8 +1,17 @@
-JOLLYCADE 2.5.1
+JOLLYCADE 2.5.2
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.5.2
+------------
+Sent in by nathanpalmer on GitHub.
+  Polycade art  Fixed: marquees, tile pictures, logos and MAME bezels
+                saved straight into a game's folder under Polycade's
+                assets, without being added to Polycade's game list,
+                did not show. Art tools save them that way. They show
+                now. Art the game list names still comes first.
 
 NEW IN 2.5.1
 ------------

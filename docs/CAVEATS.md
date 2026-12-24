@@ -19,6 +19,7 @@ Everything was developed against a single Polycade cabinet running Polycade soft
 These pass automated tests or a headless browser run, and have **not** been confirmed on real hardware:
 
 - The Polycade screensaver gallery download (tested against a stand-in server with the same response shape)
+- **2.5.2** (pull request #33, Polycade art the game list does not name). Its author ran it on a Polycade with 375 ROMs and gives before and after counts in the pull request. Here it was checked by its test (which fails without the change), the full suite and a Windows compile, then installed on a second Polycade with a 1,700-entry game list
 - **2.5.1.** Removing older exes from `backup\versions` after an update is covered by an automated test for which files go and which stay. Deleting them on a real Windows install was first run on a cabinet with the 2.5.0 to 2.5.1 update
 - **2.5.0** (pull request #32, the Art Folder). Its author runs this branch on a Polycade with 479 games and 761 art files. Here it was checked by automated tests, the menu tests and a Windows compile
 - **2.4.1.** 2.4.0 went out with first-run setup broken on a new install. Nothing tested a fresh install. From 2.4.1 the menu itself is run in a browser by the tests, fresh install included; see `docs/REGRESSIONS.md`. That covers the page and its data, not Windows behaviour

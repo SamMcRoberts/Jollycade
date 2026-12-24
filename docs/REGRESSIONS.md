@@ -9,6 +9,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Bug | Fixed in | Test |
 |---|---|---|
 | First-run setup: Choose Folder closed the dialog and setup stopped (`romRoots` went to the page as `null`) | 2.4.1, #31 | `TestUIFirstRunSetup`, `TestRomRootsEmptyIsAList`, `TestAnswersHoldNoUnexpectedNulls` |
+| Polycade art saved into a game's asset folder but not named in Polycade's game list did not show (marquees, tile pictures, logos, MAME bezels) | 2.5.2, #33 | `TestPolycadeLooseArt` |
 | With no games yet, the Systems view and Settings > Emulators threw (`health.systems` was `null`) | 2.4.1 | `TestUIEmptyLibrary`, `TestAnswersHoldNoUnexpectedNulls` |
 | Any list the page reads arriving as `null` | 2.4.1 | `TestAnswersHoldNoUnexpectedNulls` (fresh install and with a library) |
 | Any screen of the menu throwing when opened | 2.4.1 | `TestUILibraryAndSettings`, `TestUIEmptyLibrary` |

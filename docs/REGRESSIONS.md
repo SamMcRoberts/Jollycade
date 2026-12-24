@@ -40,6 +40,8 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | The screen left stale after missed events | 2.4.0, #27 | `TestEmitClosesSlowListener`, `TestEventsStreamEndsWhenDropped` |
 | Escape (sent by the Exit button on some cabinets) quitting the game or closing the pause menu | 2.4.0, #28 | `TestUIGameSession`, `TestLaunchArguments` |
 | The screen behind a running game: wrong buttons, or acting on Escape | 2.4.0, #29 | `TestUIGameSession` |
+| A power cut during the self-update leaving no working exe (the new one was copied into place after the old one was moved away) | 2.5.3 | `TestUpdateSurvivesPowerCut`, `TestUpdatePutsOldExeBack` |
+| A download that stops arriving holding the update, or an emulator install, for ever | 2.5.3 | `TestDownloadGivesUpWhenNothingArrives` |
 
 ## Only a cabinet can show
 

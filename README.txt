@@ -1,8 +1,18 @@
-JOLLYCADE 2.5.2
+JOLLYCADE 2.5.3
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.5.3
+------------
+  Updates       Safer: a power cut while Jollycade updates itself can no
+                longer leave a half-written Jollycade.exe. The new
+                version is written to disk in full before the old one is
+                moved aside.
+  Downloads     A download that stops arriving is given up after a
+                minute. Before, it could wait for ever and block the
+                next update until Jollycade was restarted.
 
 NEW IN 2.5.2
 ------------

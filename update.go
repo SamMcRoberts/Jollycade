@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,12 +34,26 @@ func (a *App) status(msg string) {
 	a.emit("cores", map[string]any{"msg": msg})
 }
 
+// downloadIdle is how long a download may go without a single byte arriving before it is given
+// up. It is not a limit on the whole download: a slow line that keeps sending is left to finish.
+var downloadIdle = 60 * time.Second // shortened in tests
+
 func downloadFile(url, dst string, progress func(done, total int64)) error {
-	req, _ := http.NewRequest("GET", url, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	idle := time.AfterFunc(downloadIdle, cancel) // also covers the wait for the server's first answer
+	defer idle.Stop()
+	stalled := func(err error) error {
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s: the download stopped (nothing arrived for %s)", url, downloadIdle)
+		}
+		return err
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	req.Header.Set("User-Agent", "Jollycade/"+version)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		return stalled(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -55,6 +70,7 @@ func downloadFile(url, dst string, progress func(done, total int64)) error {
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			idle.Reset(downloadIdle)
 			if _, werr := out.Write(buf[:n]); werr != nil {
 				out.Close()
 				return werr
@@ -70,14 +86,21 @@ func downloadFile(url, dst string, progress func(done, total int64)) error {
 		}
 		if rerr != nil {
 			out.Close()
-			return rerr
+			return stalled(rerr)
 		}
 	}
-	if err := out.Close(); err != nil {
-		return err
-	}
 	if done < 100000 {
+		out.Close()
 		return fmt.Errorf("%s: download too small (%d bytes)", url, done)
+	}
+	// flushed before it gets its real name: a download that is kept and reused (RetroArch's archive)
+	// must not be left looking finished and holding nothing after a power cut
+	err = out.Sync()
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
 	}
 	return os.Rename(dst+".part", dst)
 }

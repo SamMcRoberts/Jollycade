@@ -45,8 +45,9 @@ var (
 	reUpZip = regexp.MustCompile(`^Jollycade-[0-9][0-9.]*\.zip$`)
 	reUpSum = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
-	selfExe  = os.Executable // replaced in tests
-	relaunch = startDetached // replaced in tests
+	selfExe    = os.Executable // replaced in tests
+	relaunch   = startDetached // replaced in tests
+	swapRename = os.Rename     // the renames that swap the exe; replaced in tests
 )
 
 // verNewer: is version a newer than b? Compared number by number, so 2.10.0 is newer than 2.9.1.
@@ -233,25 +234,34 @@ func (a *App) installUpdate() (string, error) {
 	if !looksLikeExe(newExe) {
 		return "", errors.New("the download has no usable Jollycade.exe in it; nothing was changed")
 	}
-	// Windows lets a running exe be moved, not written over. Move it aside, put the new one in its place.
+	// Windows lets a running exe be moved, not written over. The new exe is first written next to
+	// it under another name and flushed to disk. Only then is the running one moved aside and the
+	// new one renamed into its place. Those are two renames, not a copy: a cabinet switched off at
+	// the wall during an update never comes back to a half-written Jollycade.exe.
 	bk := a.p("backup", "versions")
 	if err := os.MkdirAll(bk, 0o755); err != nil {
 		return "", err
 	}
+	staged := exe + ".new"
+	if err := replaceFile(newExe, staged); err != nil {
+		os.Remove(staged)
+		return "", fmt.Errorf("could not write the new Jollycade.exe (%v); nothing was changed", err)
+	}
 	old := filepath.Join(bk, "Jollycade-"+version+"-"+time.Now().Format("20060102-150405")+".exe")
-	if err := os.Rename(exe, old); err != nil {
+	if err := swapRename(exe, old); err != nil {
+		os.Remove(staged)
 		return "", fmt.Errorf("could not move the running Jollycade.exe aside: %v", err)
 	}
-	if err := copyFile(newExe, exe); err != nil {
-		os.Remove(exe) // a half-written copy, if any
-		if back := os.Rename(old, exe); back != nil {
+	if err := swapRename(staged, exe); err != nil {
+		if back := swapRename(old, exe); back != nil {
 			return "", fmt.Errorf("the update failed (%v) and the old exe could not be put back (%v). It is at %s", err, back, old)
 		}
-		return "", fmt.Errorf("could not write the new Jollycade.exe (%v); the old one was put back", err)
+		os.Remove(staged)
+		return "", fmt.Errorf("could not put the new Jollycade.exe in place (%v); the old one was put back", err)
 	}
 	for _, f := range []string{"README.txt", "LICENSE.txt"} {
 		if src := filepath.Join(fresh, "Jollycade", f); exists(src) {
-			copyFile(src, filepath.Join(filepath.Dir(exe), f))
+			replaceFile(src, filepath.Join(filepath.Dir(exe), f))
 		}
 	}
 	a.stMu.Lock()

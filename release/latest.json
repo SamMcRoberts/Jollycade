@@ -1,10 +1,10 @@
 {
-  "version": "2.5.2",
-  "zip": "Jollycade-2.5.2.zip",
-  "sha256": "94a41c0c5f118c02289b6fee70daec13422c2dc2deb2457824909c65e06f4cdc",
-  "size": 4328888,
+  "version": "2.5.3",
+  "zip": "Jollycade-2.5.3.zip",
+  "sha256": "8314cca26b537a5273cda4bfac677729c789b20b85f943e623a467abbd6495bb",
+  "size": 4331116,
   "notes": [
-    "Fixed: Polycade art that was not in Polycade's game list now shows (marquees, tiles, bezels)",
-    "Thanks to nathanpalmer on GitHub"
+    "Safer updates: a power cut during an update can no longer leave a half-written Jollycade.exe",
+    "A download that stops arriving is given up after a minute; it used to block the next update"
   ]
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -362,7 +363,9 @@ type ghRelease struct {
 }
 
 func ghReleases(repo string) ([]ghRelease, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases?per_page=10", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // a small list; without a limit a silent server holds the install forever
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+repo+"/releases?per_page=10", nil)
 	req.Header.Set("User-Agent", "Jollycade/"+version)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

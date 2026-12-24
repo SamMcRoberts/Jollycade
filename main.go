@@ -859,7 +859,10 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	case "video":
 		p = g.Video
 	case "state":
-		p = a.slotRead(g, q.Get("slot")) + ".png"
+		p = "" // the slot goes into a file name: only the ones Jollycade writes
+		if slot := q.Get("slot"); validSlot(slot) {
+			p = a.slotRead(g, slot) + ".png"
+		}
 	}
 	if p == "" && q.Get("k") == "" && a.artWanted(g) {
 		p = a.fetchArt(g)

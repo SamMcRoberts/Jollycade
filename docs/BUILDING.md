@@ -62,7 +62,7 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 
 One Go process runs a web server on `127.0.0.1` at a random port behind a random path token and shows it in a WebView2 window. The control panel is read with XInput in Go and sent to the page as events. Games run as separate processes. RetroArch is controlled over its UDP network command port (55355).
 
-Save slots: RetroArch 1.22.2 ignored `state_slot` from an appended config, so Jollycade owns the slot files itself (`<game>.slotN.state`). A save tells RetroArch to save, finds the file that changed, and copies it to the slot. A load copies the slot back and tells RetroArch to load.
+Save slots: RetroArch 1.22.2 ignored `state_slot` from an appended config, so Jollycade owns the slot files itself (`<game>.<pathhash>.slotN.state`, where the path hash keeps two ROMs with the same file name apart). A save tells RetroArch to save, finds the file that changed, and copies it to the slot. A load copies the slot back and tells RetroArch to load. Slots from older versions (`<game>.slotN.state`, and `<game>.stateN` from 1.3.0) are still read until the game saves over them.
 
 ## Releasing
 

@@ -186,7 +186,9 @@ func (a *App) stateDir(g *Game) string { return a.p("saves", "states", g.Sys) }
 
 // Save slots are Jollycade's own files. RetroArch only ever writes its "current slot" file, whose name depends on
 // the RetroArch version and on a slot number it restores by itself, so that file is treated as scratch:
-// a save is RetroArch writing scratch and Jollycade copying it into "<rom>.slotN.state"; a load is the reverse.
+// a save is RetroArch writing scratch and Jollycade copying it into "<rom>.<pathhash>.slotN.state"; a load is the reverse.
+// The path hash keeps two ROMs with the same file name (say in different subfolders of one system) from sharing
+// slots. The auto and scratch files keep RetroArch's own "<rom>.state..." names, which RetroArch picks itself.
 func (a *App) statePath(g *Game, slot string) string {
 	base := filepath.Join(a.stateDir(g), stem(g.Path))
 	switch slot {
@@ -195,18 +197,24 @@ func (a *App) statePath(g *Game, slot string) string {
 	case "", "0":
 		return base + ".state"
 	}
-	return base + ".slot" + slot + ".state"
+	return base + "." + gameID(g.Path) + ".slot" + slot + ".state"
 }
 
-// slotRead is the file to read a numbered slot from: Jollycade's own, else one written by Jollycade 1.3.0 and older.
+// slotRead is the file to read a numbered slot from: Jollycade's own, else one written by an older Jollycade
+// ("<rom>.slotN.state" up to 1.6.0, "<rom>.stateN" up to 1.3.0). The older names carry no path hash, so a ROM
+// that shares its file name with another still sees their old slots until it saves over them.
 func (a *App) slotRead(g *Game, slot string) string {
-	if p := a.statePath(g, slot); exists(p) {
+	p := a.statePath(g, slot)
+	if exists(p) || slot == "auto" || slot == "" || slot == "0" {
 		return p
 	}
-	if old := filepath.Join(a.stateDir(g), stem(g.Path)+".state"+slot); slot != "auto" && slot != "" && slot != "0" && exists(old) {
-		return old
+	dir, st := a.stateDir(g), stem(g.Path)
+	for _, old := range []string{st + ".slot" + slot + ".state", st + ".state" + slot} {
+		if o := filepath.Join(dir, old); exists(o) {
+			return o
+		}
 	}
-	return a.statePath(g, slot)
+	return p
 }
 
 func (a *App) listStates(g *Game) []map[string]any {

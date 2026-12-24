@@ -1,8 +1,16 @@
-JOLLYCADE 2.4.0
+JOLLYCADE 2.4.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.4.1
+------------
+  First start   Fixed: on a new install of 2.4.0, setup stopped at Choose
+                Folder and no games could be added. Found and fixed by
+                nathanpalmer on GitHub.
+  No games yet  Fixed: with an empty library, the Systems screen and
+                Settings > Emulators did not open.
 
 NEW IN 2.4.0
 ------------

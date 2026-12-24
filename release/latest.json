@@ -1,12 +1,10 @@
 {
-  "version": "2.4.0",
-  "zip": "Jollycade-2.4.0.zip",
-  "sha256": "8832c974601a1c40a350838742dd9580eecff6422994c592028e2ee2835ab63a",
-  "size": 4322042,
+  "version": "2.4.1",
+  "zip": "Jollycade-2.4.1.zip",
+  "sha256": "ed9757dcce0c8b75ff50b0e36ce707ba875843f79d2f87fbc09fc8fdccba56a1",
+  "size": 4321471,
   "notes": [
-    "Much faster start and Scan for Games on a big library",
-    "The pause menu stays in front and keeps working when Steam takes the screen",
-    "Download Box Art works again",
-    "Safer save slots, and artwork matched by regional folder"
+    "Fixed: setup on a new install stopped at Choose Folder",
+    "Fixed: with no games yet, Systems and Settings > Emulators did not open"
   ]
 }

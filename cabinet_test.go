@@ -33,6 +33,9 @@ func fakePolycade(t *testing.T) *httptest.Server {
 func TestScreensaverGallery(t *testing.T) {
 	srv := fakePolycade(t)
 	defer srv.Close()
+	// Keep a real Polycade install's media out of the test.
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	catList = map[string][]playlist{}
 	a := &App{dir: t.TempDir(), subs: map[chan string]bool{}}
 	a.cfg.PolycadeAPI = srv.URL + "/api/v2"

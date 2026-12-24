@@ -569,6 +569,7 @@ func (a *App) launch(id, mode string) error {
 	if sys.Emu == "retroarch" {
 		a.watchFirewall(s)
 	}
+	go a.bringGameToFront(s)
 	go func() {
 		err := cmd.Wait()
 		a.seMu.Lock()
@@ -691,6 +692,89 @@ func (a *App) onPad(ev string) {
 		a.openMenu(s)
 		a.reclaimFromSteam(s)
 	}
+}
+
+// bringGameToFront sees a starting emulator to the front. Windows gives the front to a
+// program that was just started, but not reliably: when its window is slow to open (the first
+// start after a boot, say), Jollycade can keep the front. The game then runs unseen behind it,
+// and RetroArch, which pauses when it is not in front, does not run at all. Store games are
+// left alone: their launchers open windows of their own.
+func (a *App) bringGameToFront(s *Session) {
+	pid := s.cmd.Process.Pid
+	w := startWatch{
+		done: s.done,
+		// the pause menu owns the front while it is open, and watchFirewall brings the game back itself
+		yield:  func() bool { return s.menuShown.Load() || s.firewallUp.Load() },
+		front:  foregroundPID,
+		opened: func() bool { return hasWindow(pid) },
+		raise:  func() bool { return focusProcess(pid) },
+		game:   pid,
+		self:   os.Getpid(),
+		tick:   200 * time.Millisecond,
+		limit:  60 * time.Second,
+	}
+	switch raised, ok := w.run(); {
+	case ok && raised > 0:
+		logf("start: %s opened behind Jollycade; brought to the front", s.g.Title)
+	case raised > 0:
+		logf("start: %s opened behind Jollycade and could not be brought to the front; %q is in front", s.g.Title, foregroundExe())
+	}
+}
+
+// startWatch is bringGameToFront's watch over who is in front, apart from Windows so it can be tested.
+type startWatch struct {
+	done       <-chan struct{} // the game ended
+	yield      func() bool     // something else looks after the front from here on
+	front      func() int      // the process in front, or 0
+	opened     func() bool     // the game has a window
+	raise      func() bool     // ask for the front for the game
+	game, self int             // process ids
+	tick       time.Duration
+	limit      time.Duration // how long a game may take to open its window and settle
+}
+
+// run watches until the game has held the front for two seconds' worth of ticks: an emulator can
+// open one window and swap it for another as it goes full screen. It raises the game only over
+// Jollycade itself, or when nothing is in front, never over another program the player may have
+// opened. raised is how often it had to; ok is whether the game settled in front.
+func (w startWatch) run() (raised int, ok bool) {
+	const settled, patience, most = 10, 3, 10
+	held, behind := 0, 0
+	for end := time.Now().Add(w.limit); time.Now().Before(end); {
+		select {
+		case <-w.done:
+			return raised, false
+		case <-time.After(w.tick):
+		}
+		if w.yield() {
+			return raised, false
+		}
+		pid := w.front()
+		if pid == w.game {
+			behind = 0
+			if held++; held >= settled {
+				return raised, true
+			}
+			continue
+		}
+		held = 0
+		if (pid != w.self && pid != 0) || !w.opened() {
+			behind = 0
+			continue
+		}
+		// a window that has just opened usually comes forward by itself: give it a moment
+		if behind++; behind < patience {
+			continue
+		}
+		if raised >= most {
+			return raised, false
+		}
+		behind = 0
+		if !w.yield() && w.raise() {
+			raised++
+		}
+	}
+	return raised, false
 }
 
 // watchFirewall looks after Windows Defender Firewall's prompt. Windows asks once

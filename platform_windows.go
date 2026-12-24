@@ -222,6 +222,9 @@ func focusProcess(pid int) bool {
 	return true
 }
 
+// hasWindow: the process has opened a window that can be seen.
+func hasWindow(pid int) bool { return windowOfPID(pid) != 0 }
+
 // foregroundExe is the lower-case file name of the program that owns the
 // window in front, or "" when it cannot be told.
 func foregroundExe() string {

@@ -638,8 +638,10 @@ func (a *App) onPad(ev string) {
 	a.seMu.Lock()
 	s := a.sess
 	a.seMu.Unlock()
-	if strings.HasPrefix(ev, "nav:") { // stick and buttons drive the menus whenever no game owns them
-		if (s == nil || s.menu) && uiIsForeground() {
+	// Stick and buttons drive Jollycade whenever its window is in front: the menus, the pause
+	// menu, and the screen behind a running game. While the game is in front they are its own.
+	if strings.HasPrefix(ev, "nav:") {
+		if uiIsForeground() {
 			a.emit("pad", map[string]any{"a": ev[4:]})
 		}
 		return

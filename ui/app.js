@@ -539,6 +539,7 @@ function openVersions(title, versions) {
 
 /* ---------- playing + pause menu ---------- */
 let playingOv = null, menuOv = null, menuTok = 0;
+let menuInputReadyAt = 0; // input is ignored until then: the tail of the Exit press that opened the pause menu must not pick an item
 async function launch(id, title, mode) {
   showPlaying(title, 'Starting…');
   const r = await api('launch', { id, mode });
@@ -558,6 +559,7 @@ function showPlaying(title, sub, running) {
 function hidePlaying() { if (playingOv) { popOverlay(playingOv); playingOv = null; } }
 function closeMenu() { menuTok++; if (menuOv) { popOverlay(menuOv); menuOv = null; } }
 async function openMenu(sess, states) {
+  menuInputReadyAt = performance.now() + 350;
   closeMenu(); const tok = ++menuTok;
   const extra = await api('game', { id: sess.id }).catch(() => ({})); if (tok !== menuTok) return; // a newer pause or a resume won
   const dlg = el('div', 'dialog'); dlg.append(el('h2', '', 'Paused'), el('p', 'sub', sess.title + ' · ' + sess.sys));
@@ -577,6 +579,7 @@ async function openMenu(sess, states) {
   const pc = sess.emu === 'pc';
   add('Exit Game', pc ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
+  menuInputReadyAt = performance.now() + 350;
   menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });
 }
 
@@ -1077,6 +1080,7 @@ function hints() {
 /* ---------- input: one dispatcher for keyboard and gamepad ---------- */
 const MOVES = { up: 1, down: 1, left: 1, right: 1 };
 function act(a) {
+  if (performance.now() < menuInputReadyAt) return;
   if (saver && saver.attract && a === 'ok') { const it = saver.items[saver.i]; stopSaver('opening a game'); if (it) openDetail(it.id); return; }
   if (poke('the controls')) return; // the first press only wakes the screensaver
   const top = S.stack[S.stack.length - 1];
@@ -1106,6 +1110,11 @@ function act(a) {
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', PageUp: 'pgup', PageDown: 'pgdn', '[': 'prev', ']': 'next', F1: 'start' };
 window.addEventListener('keydown', e => {
+  if (performance.now() < menuInputReadyAt) { e.preventDefault(); return; }
+  // The cabinet's Exit button can send Escape as well as the Guide button, which opens and closes the pause menu.
+  // During a game that Escape, or a held key repeating it, must not act as Back on the pause menu or the playing
+  // screen: it would resume the game the moment the menu opened. Return to Game, or Exit again, resumes.
+  if (e.key === 'Escape' && S.session && (e.repeat || !S.stack.length || ['menu', 'playing'].includes(S.stack[S.stack.length - 1].name))) { e.preventDefault(); return; }
   if (saver) { stopSaver('the keyboard'); e.preventDefault(); return; }
   armIdle();
   const top = S.stack[S.stack.length - 1];

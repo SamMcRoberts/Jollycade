@@ -481,6 +481,9 @@ func (a *App) launch(id, mode string) error {
 		kv("state_slot", "0")
 		kv("notification_show_save_state", "false")
 		kv("quit_press_twice", "false")
+		// The cabinet's Exit button can also send Escape: it must never quit the game.
+		// Exit Game is in Jollycade's pause menu.
+		kv("input_exit_emulator", "nul")
 		kv("pause_nonactive", "true")
 		kv("config_save_on_exit", "false")
 		kv("video_fullscreen", "true")

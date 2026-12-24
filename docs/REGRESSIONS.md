@@ -42,7 +42,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | The screen behind a running game: wrong buttons, or acting on Escape | 2.4.0, #29 | `TestUIGameSession` |
 | A power cut during the self-update leaving no working exe (the new one was copied into place after the old one was moved away) | 2.5.3 | `TestUpdateSurvivesPowerCut`, `TestUpdatePutsOldExeBack` |
 | A download that stops arriving holding the update, or an emulator install, for ever | 2.5.3 | `TestDownloadGivesUpWhenNothingArrives` |
-| A game that opens slowly left behind Jollycade, or raised over the pause menu or another program | after 2.5.2 | `TestStartWatch` |
+| A game that opens slowly left behind Jollycade, or raised over the pause menu or another program | 2.5.4, #34 | `TestStartWatch` |
 
 ## Only a cabinet can show
 
@@ -50,7 +50,7 @@ Windows-only code: window focus, real emulators, real Steam. Check these on a ca
 
 | Bug | Fixed in | How to check |
 |---|---|---|
-| A game that opens slowly left running behind Jollycade | after 2.5.2 | Restart the cabinet and start a console game first, then an arcade game: each one is in front by itself. If Jollycade had to step in, `data\arcade.log` says "opened behind Jollycade; brought to the front" |
+| A game that opens slowly left running behind Jollycade | 2.5.4, #34 | Restart the cabinet and start a console game first, then an arcade game: each one is in front by itself. If Jollycade had to step in, `data\arcade.log` says "opened behind Jollycade; brought to the front" |
 | Exit during a MAME game froze the cabinet | 2.1.0, #5 | Start a MAME game, press Exit: the pause menu comes up in front. Return to Game and Exit Game both work |
 | First RetroArch start looked frozen (Windows Firewall prompt behind the game) | 2.1.0, #6 | Start a game from a RetroArch folder Windows has not asked about: the prompt comes to the front, and the game returns full screen once it is answered |
 | Steam coming up on Exit after a Steam game has run | 2.3.1, #17 | Run a Steam game, close it, start an emulated game, press Exit twice: pause menu, then back to the game. Steam never shows |

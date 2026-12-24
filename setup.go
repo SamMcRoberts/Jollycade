@@ -172,7 +172,7 @@ func (a *App) installSelf() error {
 	return nil
 }
 
-// ---------- optional box art from the libretro thumbnail server ----------
+// ---------- optional box art from libretro's thumbnail collection on GitHub ----------
 
 var thumbSys = map[string]string{
 	"nes": "Nintendo - Nintendo Entertainment System", "nesh": "Nintendo - Nintendo Entertainment System", "fds": "Nintendo - Family Computer Disk System",
@@ -199,45 +199,102 @@ func (a *App) artWanted(g *Game) bool {
 	return g.Image == "" && art && (thumbSys[g.Sys] != "" || g.Sys == "steam")
 }
 
-// fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.
-func (a *App) fetchArt(g *Game) string {
-	name := stem(g.Path)
-	p := a.p("data", "art", g.Sys, name+".png")
-	u := ""
+var (
+	thumbBase = "https://raw.githubusercontent.com/libretro-thumbnails/" // thumbnails.libretro.com now answers 404 for every cover
+	steamBase = "https://cdn.cloudflare.steamstatic.com/steam/apps/"
+)
+
+// artMissFor is how long a cover the server does not have is left alone before asking again.
+const artMissFor = 24 * time.Hour
+
+// artCache is where a game's downloaded cover lives, and the addresses to try for it in order.
+// Covers are kept by game id, so two ROMs with the same file name in different folders get their own.
+func (a *App) artCache(g *Game) (string, []string) {
 	if g.Sys == "steam" { // Steam's own storefront picture for an app it has not cached locally
 		id := g.Path[strings.LastIndex(g.Path, "/")+1:]
-		p = a.p("data", "art", "steam", id+".jpg")
-		u = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + url.PathEscape(id) + "/header.jpg"
-	} else {
-		u = "https://thumbnails.libretro.com/" + url.PathEscape(thumbSys[g.Sys]) + "/Named_Boxarts/" + url.PathEscape(thumbBad.Replace(name)) + ".png"
+		return a.p("data", "art", "steam", id+".jpg"), []string{steamBase + url.PathEscape(id) + "/header.jpg"}
 	}
+	name := stem(g.Path)
+	names := []string{name}
+	if !strings.Contains(name, "(") { // no region in the file name: try the names libretro uses
+		title := g.Title
+		if title == "" {
+			title = name
+		}
+		for _, region := range []string{"USA", "World", "Europe"} {
+			names = append(names, title+" ("+region+")")
+		}
+	}
+	var urls []string
+	for _, n := range names {
+		urls = append(urls, thumbBase+url.PathEscape(strings.ReplaceAll(thumbSys[g.Sys], " ", "_"))+"/master/Named_Boxarts/"+url.PathEscape(thumbBad.Replace(n))+".png")
+	}
+	return a.p("data", "art", g.Sys, gameID(g.Path)+".png"), urls
+}
+
+// fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.
+// Only a cover the server answered 404 for every name is marked missing, and only for a day;
+// being offline, rate limited or a server error just tries again next time.
+func (a *App) fetchArt(g *Game) string {
+	p, urls := a.artCache(g)
 	if exists(p) {
 		return p
 	}
-	if exists(p + ".none") {
+	if st, err := os.Stat(p + ".none"); err == nil && time.Since(st.ModTime()) < artMissFor {
 		return ""
 	}
 	artSem <- struct{}{}
 	defer func() { <-artSem }()
+	if exists(p) { // fetched while this one waited its turn
+		return p
+	}
 	cl := http.Client{Timeout: 10 * time.Second}
 	os.MkdirAll(filepath.Dir(p), 0o755)
-	resp, err := cl.Get(u)
+	for _, u := range urls {
+		b, status, err := getArt(&cl, u)
+		if status == 404 {
+			continue
+		}
+		if err != nil {
+			logf("art: %s: %v", g.Title, err)
+			return "" // try again another time
+		}
+		if os.WriteFile(p+".part", b, 0o644) != nil || os.Rename(p+".part", p) != nil {
+			return ""
+		}
+		os.Remove(p + ".none")
+		return p
+	}
+	os.WriteFile(p+".none", nil, 0o644)
+	return ""
+}
+
+// getArt downloads one picture. A page that is not an image (an HTML error page, say) is an error.
+func getArt(cl *http.Client, u string) ([]byte, int, error) {
+	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
-		return "" // offline: try again another time
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", "Jollycade/"+version)
+	resp, err := cl.Do(req)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		os.WriteFile(p+".none", nil, 0o644)
-		return ""
+		return nil, resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "application/octet-stream") {
+		return nil, 200, fmt.Errorf("not a picture (%s)", ct)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil || len(b) < 100 {
-		return ""
+	if err != nil {
+		return nil, 200, err
 	}
-	if os.WriteFile(p+".part", b, 0o644) != nil || os.Rename(p+".part", p) != nil {
-		return ""
+	if len(b) < 100 || !strings.HasPrefix(http.DetectContentType(b), "image/") {
+		return nil, 200, errors.New("not a picture")
 	}
-	return p
+	return b, 200, nil
 }
 
 // ---------- tools for machines that are not Polycades ----------

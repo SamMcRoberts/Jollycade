@@ -179,6 +179,14 @@ func TestUILibraryAndSettings(t *testing.T) {
 	b.until("the notes to close", `!S.stack.length`)
 
 	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
+	// the Art Folder setting (2.5.0): off until a folder is chosen, and its picker is the art one
+	b.press("Art Folder")
+	b.untilDialog("Choose Your Art Folder")
+	b.press("Cancel")
+	b.until("the picker to close", `!S.stack.length`)
+	if a.artFolder() != "" {
+		t.Fatal("cancelling the picker set an art folder")
+	}
 	b.press("Tile Pictures")
 	b.until("tiles to fill", `document.body.classList.contains('fill')`)
 	a.stMu.Lock()

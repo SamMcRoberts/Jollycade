@@ -1,8 +1,18 @@
-JOLLYCADE 2.5.3
+JOLLYCADE 2.5.4
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.5.4
+------------
+Sent in by superpea on GitHub.
+  Slow starts   Fixed: a game that was slow to open could end up running
+                behind Jollycade. The screen stayed on "Taking a while?"
+                and a console game sat paused. Jollycade now brings the
+                game to the front itself. The pause menu, the Windows
+                Firewall prompt and any other program you have opened
+                are left in front.
 
 NEW IN 2.5.3
 ------------

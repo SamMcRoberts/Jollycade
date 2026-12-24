@@ -1,10 +1,11 @@
 {
-  "version": "2.5.3",
-  "zip": "Jollycade-2.5.3.zip",
-  "sha256": "8314cca26b537a5273cda4bfac677729c789b20b85f943e623a467abbd6495bb",
-  "size": 4331116,
+  "version": "2.5.4",
+  "zip": "Jollycade-2.5.4.zip",
+  "sha256": "99625a69fb66d8c444a5fb8ae0f6fcc99f89d1ca338cac717d66d980a7fa8e16",
+  "size": 4332647,
   "notes": [
-    "Safer updates: a power cut during an update can no longer leave a half-written Jollycade.exe",
-    "A download that stops arriving is given up after a minute; it used to block the next update"
+    "Fixed: a game that was slow to open could end up running behind Jollycade, paused and unseen",
+    "Jollycade now brings a starting game to the front itself",
+    "Sent in by superpea on GitHub"
   ]
 }

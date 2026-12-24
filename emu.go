@@ -409,10 +409,29 @@ type Session struct {
 	busy       sync.Mutex
 	done       chan struct{}
 	logPath    string
+
+	firewallUp atomic.Bool // Windows Firewall's prompt is open and being kept in front
 }
 
 func (s *Session) info() map[string]any {
 	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menu}
+}
+
+// ownsForeground reports whether the window in front belongs to the game itself.
+func (s *Session) ownsForeground() bool {
+	pid := foregroundPID()
+	if pid == 0 {
+		return false
+	}
+	if s.cmd != nil && s.cmd.Process != nil && s.cmd.Process.Pid == pid {
+		return true
+	}
+	for _, p := range s.livePIDs() {
+		if p == pid {
+			return true
+		}
+	}
+	return false
 }
 
 func ra(cmd string) {
@@ -640,8 +659,11 @@ func (a *App) onPad(ev string) {
 	a.seMu.Unlock()
 	// Stick and buttons drive Jollycade whenever its window is in front: the menus, the pause
 	// menu, and the screen behind a running game. While the game is in front they are its own.
+	// While the pause menu is open they are the menu's even if another program (Steam, say)
+	// took the front, but not while the game itself or Windows Firewall's prompt is in front.
 	if strings.HasPrefix(ev, "nav:") {
-		if uiIsForeground() {
+		open := s != nil && s.menu
+		if uiIsForeground() || (open && !s.firewallUp.Load() && !s.ownsForeground()) {
 			a.emit("pad", map[string]any{"a": ev[4:]})
 		}
 		return
@@ -701,6 +723,7 @@ func (a *App) watchFirewall(s *Session) {
 			if h := firewallAlert(before); h != 0 {
 				if !open {
 					open = true
+					s.firewallUp.Store(true)
 					// Older RetroArch (Polycade's 1.8.5) puts its full-screen picture straight on
 					// the display, over every window, so the raised prompt stays out of sight. A
 					// window can be covered: leave full screen until the prompt is answered.
@@ -716,6 +739,7 @@ func (a *App) watchFirewall(s *Session) {
 			}
 			if open {
 				open = false
+				s.firewallUp.Store(false)
 				ra("FULLSCREEN_TOGGLE")
 				logf("firewall: prompt answered; back to full screen and the game")
 				if s.menuShown.Load() {
@@ -824,7 +848,35 @@ func (a *App) openMenu(s *Session) {
 	} else {
 		focusUI()
 	}
+	go a.keepMenuInFront(s)
 	a.emit("menu", map[string]any{"open": true, "session": s.info(), "states": a.listStates(s.g)})
+}
+
+// keepMenuInFront checks that the pause menu really reached the front, and tries
+// again if not: another program (Steam, say) can take the front from it within
+// moments. The log says which program held it.
+func (a *App) keepMenuInFront(s *Session) {
+	for try := 1; ; try++ {
+		time.Sleep(300 * time.Millisecond)
+		if !s.menuShown.Load() || uiIsForeground() {
+			return
+		}
+		if s.firewallUp.Load() { // the firewall prompt is kept in front; the menu comes back once it is answered
+			return
+		}
+		exe := foregroundExe()
+		if s.sys.Emu != "retroarch" && !s.pc && s.ownsForeground() {
+			// A frozen game's window cannot give up the front, and focusUI would wait on it for good.
+			logf("menu: Jollycade is not in front (the frozen game %q is)", exe)
+			return
+		}
+		if try > 3 {
+			logf("menu: Jollycade could not take the front; %q kept it", exe)
+			return
+		}
+		logf("menu: Jollycade is not in front (%q is); trying again", exe)
+		focusUI()
+	}
 }
 
 func (a *App) closeMenu(s *Session) {

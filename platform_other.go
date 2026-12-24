@@ -17,6 +17,7 @@ func closeProcessWindow(pid int)                  {}
 func lowerWindows(pid int) []uintptr              { return nil }
 func raiseWindows(hs []uintptr)                   {}
 func foregroundExe() string                       { return "" }
+func foregroundPID() int                          { return 0 }
 func raiseWindow(h uintptr)                       {}
 func minimizeForeground(exes ...string) bool      { return false }
 func visibleWindows() map[uintptr]string          { return nil }

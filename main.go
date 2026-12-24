@@ -125,13 +125,41 @@ type App struct {
 var app *App
 var logFile *os.File
 var logMu sync.Mutex
+var logPath string
+var logBytes int64
+
+const maxLogBytes = 1 << 20
+
+// openLog moves the log aside once it has grown past maxLogBytes and opens it
+// for appending. The caller holds logMu, or is starting up.
+func openLog(path string) {
+	if logFile != nil {
+		logFile.Close()
+		logFile = nil
+	}
+	if st, err := os.Stat(path); err == nil && st.Size() > maxLogBytes {
+		os.Rename(path, path+".old") // replaces the previous .old on Windows too
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	logFile, logBytes = f, 0
+	if st, err := f.Stat(); err == nil {
+		logBytes = st.Size()
+	}
+}
 
 func logf(format string, a ...any) {
 	logMu.Lock()
 	defer logMu.Unlock()
 	line := time.Now().Format("2006-01-02 15:04:05 ") + fmt.Sprintf(format, a...) + "\n"
 	if logFile != nil {
-		logFile.WriteString(line)
+		n, _ := logFile.WriteString(line)
+		logBytes += int64(n)
+		if logBytes > maxLogBytes && logPath != "" { // a cabinet left on for weeks must not fill its disk
+			openLog(logPath)
+		}
 	} else {
 		os.Stderr.WriteString(line)
 	}
@@ -151,11 +179,8 @@ func main() {
 		dir = *dirFlag
 	}
 	os.MkdirAll(filepath.Join(dir, "data"), 0o755)
-	lp := filepath.Join(dir, "data", "arcade.log")
-	if st, err := os.Stat(lp); err == nil && st.Size() > 1<<20 {
-		os.Rename(lp, lp+".old")
-	}
-	logFile, _ = os.OpenFile(lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	logPath = filepath.Join(dir, "data", "arcade.log")
+	openLog(logPath)
 	logf("---- arcade %s starting in %s", version, dir)
 
 	app = &App{dir: dir, byID: map[string]*Game{}, subs: map[chan string]bool{}}
@@ -264,14 +289,25 @@ func (a *App) loadConfig() {
 	if b, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(b, &a.cfg); err != nil {
 			logf("config.json is invalid (%v), using defaults", err)
+			// Keep it: it may hold the owner's ROM folders and emulator paths,
+			// and saveConfig below would otherwise overwrite it.
+			if bad := path + ".bad-" + time.Now().Format("20060102-150405"); os.Rename(path, bad) == nil {
+				logf("the unreadable config was kept as %s", bad)
+			}
 		}
 	}
 	a.saveConfig() // also adds settings introduced by newer versions
 }
 
 func (a *App) loadState() {
-	if b, err := os.ReadFile(a.p("data", "state.json")); err == nil {
-		json.Unmarshal(b, &a.st)
+	p := a.p("data", "state.json")
+	if b, err := os.ReadFile(p); err == nil {
+		if err := json.Unmarshal(b, &a.st); err != nil {
+			logf("state.json is invalid (%v), starting with empty state", err)
+			if bad := p + ".bad-" + time.Now().Format("20060102-150405"); os.Rename(p, bad) == nil {
+				logf("the unreadable state was kept as %s", bad)
+			}
+		}
 	}
 	if a.st.Fav == nil {
 		a.st.Fav = map[string]bool{}
@@ -281,12 +317,38 @@ func (a *App) loadState() {
 	}
 }
 
+// writeFileSync replaces path with b atomically, flushed to disk first. A
+// cabinet is often switched off at the wall, and a half-written state.json or
+// config.json loses every favourite, play count and setting.
+func writeFileSync(path string, b []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 // saveState writes the small user-state file atomically. Caller holds stMu.
 func (a *App) saveState() {
-	b, _ := json.Marshal(a.st)
-	tmp := a.p("data", "state.json.tmp")
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		os.Rename(tmp, a.p("data", "state.json"))
+	b, err := json.Marshal(a.st)
+	if err != nil {
+		logf("state: cannot encode: %v", err)
+		return
+	}
+	if err := writeFileSync(a.p("data", "state.json"), b, 0o644); err != nil {
+		logf("state: cannot save: %v", err)
 	}
 }
 
@@ -336,6 +398,9 @@ func (a *App) saveCache() {
 		return
 	}
 	err = gob.NewEncoder(f).Encode(&c)
+	if err == nil {
+		err = f.Sync() // a lost cache is rebuilt by the next scan; a half-written one is not noticed
+	}
 	f.Close()
 	if err == nil {
 		os.Rename(tmp, a.p("data", "library.gob"))

@@ -16,7 +16,9 @@ import (
 
 func (a *App) saveConfig() {
 	b, _ := json.MarshalIndent(a.cfg, "", "  ")
-	os.WriteFile(a.p("config.json"), b, 0o644)
+	if err := writeFileSync(a.p("config.json"), b, 0o644); err != nil {
+		logf("config: cannot save: %v", err)
+	}
 }
 
 func (a *App) status(msg string) {

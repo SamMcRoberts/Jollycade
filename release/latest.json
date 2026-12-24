@@ -1,12 +1,12 @@
 {
-  "version": "2.3.1",
-  "zip": "Jollycade-2.3.1.zip",
-  "sha256": "cd385baf88ab4b8722ca6cd06489eeae42c2356f2c735b3b9c3c188fc84e0b35",
-  "size": 4303645,
+  "version": "2.4.0",
+  "zip": "Jollycade-2.4.0.zip",
+  "sha256": "8832c974601a1c40a350838742dd9580eecff6422994c592028e2ee2835ab63a",
+  "size": 4322042,
   "notes": [
-    "Settings survive a cabinet switched off at the wall",
-    "Games with the same file name no longer share save slots",
-    "Steam no longer steals the Exit button from other games",
-    "Faster start, and no long waits when Polycade's server is down"
+    "Much faster start and Scan for Games on a big library",
+    "The pause menu stays in front and keeps working when Steam takes the screen",
+    "Download Box Art works again",
+    "Safer save slots, and artwork matched by regional folder"
   ]
 }

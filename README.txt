@@ -1,8 +1,34 @@
-JOLLYCADE 2.3.1
+JOLLYCADE 2.4.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.4.0
+------------
+Sent in by nathanpalmer on GitHub.
+  Faster scans  System folders that have not changed since the last scan
+                are not read again. Starting up and Scan for Games are
+                much quicker on a big library.
+  Pause menu    It stays in front and keeps working with the controls
+                when another program, such as Steam, takes the screen.
+                On cabinets whose Exit button also sends Escape, that no
+                longer quits the game or closes the menu straight away.
+  Now playing   The screen behind a running game is simpler: Show Game
+                and Close Game, and the controls work on it.
+  Box art       Download Box Art works again. Covers now come from
+                libretro's collection on GitHub, and a cover that could
+                not be fetched is tried again later.
+  Artwork       With regional subfolders (USA, Europe), each game gets
+                the picture from the folder beside it.
+  Saves         A save that fails part-way no longer destroys the save
+                that was in the slot.
+  Screen        The menu reloads itself if it falls behind, so it cannot
+                be left showing a game that has ended.
+  Emulators     If one MAME or OpenBOR download fails, the next is tried.
+  Stability     Fixes for rare crashes when settings change during a
+                scan, and gamelist.xml cannot point artwork at files
+                outside its system folder.
 
 NEW IN 2.3.1
 ------------

@@ -50,6 +50,7 @@ The menu itself is tested too: `ui_test.go` runs `ui/app.js` in headless Chrome 
 | `main.go` | startup, config, saved state, HTTP routes, events |
 | `systems.go` | the table of systems, cores and file types |
 | `scan.go` | ROM scan, gamelist.xml, duplicate grouping |
+| `artfolder.go` | the owner's own artwork folder |
 | `emu.go` | launching, the pause menu, save slots |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |

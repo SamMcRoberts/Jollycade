@@ -153,11 +153,14 @@ func polycadeMetaFor(path string) *pcMeta {
 	return pcMetaMap[strings.ToLower(filepath.Clean(path))]
 }
 
-// mameBezelDir finds the folder with a MAME artwork file for the game, where Polycade keeps
-// them: beside the bezel its game list names, else in the folder that holds its emulators.
-// "" when there is none.
+// mameBezelDir finds the folder with a MAME artwork file for the game: the art folder, else
+// where Polycade keeps them, beside the bezel its game list names or in the folder that holds
+// its emulators. "" when there is none.
 func (a *App) mameBezelDir(g *Game) string {
 	var dirs []string
+	if p := artFile(a.artFolder(), g, "bezels", ".zip"); p != "" {
+		dirs = append(dirs, filepath.Dir(p))
+	}
 	if pm := polycadeMetaFor(g.Path); pm != nil && pm.Bezel != "" {
 		dirs = append(dirs, filepath.Dir(pm.Bezel))
 	}

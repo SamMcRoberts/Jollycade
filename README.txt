@@ -238,6 +238,21 @@ ROM FOLDER LAYOUT
   Arcade games use the bezels Polycade downloaded, or any MAME artwork file named after the
   game (dkong.zip) in the folder that holds Polycade's emulators folder.
 
+YOUR OWN ARTWORK
+  Settings > Games > Art Folder points Jollycade at a folder of artwork you chose yourself, away
+  from the ROMs. It is off until you pick one. What is in it wins over all other art:
+      Art\arcade\images\dkong.png      tile picture (.png, .jpg, .webp)
+      Art\arcade\marquees\dkong.png    marquee, still (the same) or moving (.mp4, .webm, .gif, .webp)
+      Art\arcade\videos\dkong.mp4      preview clip (.mp4, .webm)
+      Art\arcade\bezels\dkong.zip      bezel, a MAME artwork file (arcade games only)
+  Name the system folder after the folder the ROM is in, and each file after the ROM. A Steam
+  game goes by its app id: Art\steam\marquees\2328760.png. Moving marquees and bezels show up
+  the next time the game does; for the rest, choose Scan for Games.
+  If a scraper such as Skraper fills this folder, keep what you picked by hand in a folder named
+  "extra" inside it, laid out the same way (Art\extra\arcade\marquees\dkong.png). It is looked in
+  first, and scrapers may clear the folders next to their own.
+  Jollycade only reads the art folder. In config.json it is "artFolder".
+
 CONTROLS
   Stick     move                 A   select            B   back
   X         search               Y   favorite          Start   settings
@@ -332,7 +347,7 @@ KNOWN LIMITS
   - OpenBOR support is experimental.
 
 FILES
-  config.json          ROM folder, emulator paths, download addresses
+  config.json          ROM folder, art folder, emulator paths, download addresses
   data\state.json      favorites, play counts, preferences
   data\arcade.log      short log
   Source code (Go + HTML/CSS/JS, MIT licence): https://github.com/SamMcRoberts/Jollycade

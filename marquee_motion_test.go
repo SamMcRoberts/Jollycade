@@ -52,7 +52,7 @@ func TestMarqueeMotion(t *testing.T) {
 		}
 	}
 	g.Image = g.Marquee // the tile picture standing in: the clip beside it is a preview
-	if p := marqueeMotion(g); filepath.Ext(p) != ".gif" {
+	if p := a.marqueeMotion(g); filepath.Ext(p) != ".gif" {
 		t.Fatalf("preview clip taken for a marquee: %q", p)
 	}
 }
@@ -69,7 +69,7 @@ func TestMarqueeVideoIsNoPreview(t *testing.T) {
 		t.Fatalf("games: %d", len(gs))
 	}
 	for _, g := range gs {
-		if p := marqueeMotion(g); p != filepath.Join(d, "marquee", g.Title+".mp4") {
+		if p := (&App{}).marqueeMotion(g); p != filepath.Join(d, "marquee", g.Title+".mp4") {
 			t.Fatalf("%s: moving marquee %q", g.Title, p)
 		}
 		want := ""

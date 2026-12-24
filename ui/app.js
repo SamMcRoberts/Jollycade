@@ -639,17 +639,17 @@ function ask(title, sub, options, opts = {}) {
     if (opts.keep) { const i = options.findIndex(x => x[1] === opts.keep); if (i >= 0) select(o, ovItems(o)[i]); }
   });
 }
-function pickFolder(start) {
+function pickFolder(start, art) { // art: the art folder, else the ROM folder
   return new Promise(resolve => {
     const dlg = el('div', 'dialog'); dlg.style.width = 'min(54rem,88vw)';
-    const h = el('h2', '', 'Choose Your ROM Folder'), sub = el('p', 'sub', ''), btns = el('div', 'btns');
+    const name = art ? 'Art Folder' : 'ROM Folder', h = el('h2', '', 'Choose Your ' + name), sub = el('p', 'sub', ''), btns = el('div', 'btns');
     sub.setAttribute('aria-live', 'polite');
-    dlg.append(h, sub, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Choose your ROM folder');
+    dlg.append(h, sub, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Choose Your ' + name);
     let o;
     const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); return b; };
     const show = async path => {
-      const d = await api('browse', { path }); btns.replaceChildren();
-      sub.textContent = path ? path + (d.systems ? ` · ${d.systems} game ${d.systems === 1 ? 'system' : 'systems'} found here` : ' · no system folders here yet') : 'Pick the folder that holds one subfolder per system (snes, nes, psx…).';
+      const d = await api('browse', { path }); if (art) d.systems = 0; btns.replaceChildren();
+      sub.textContent = art ? path || 'Pick the folder that holds your own artwork.' : path ? path + (d.systems ? ` · ${d.systems} game ${d.systems === 1 ? 'system' : 'systems'} found here` : ' · no system folders here yet') : 'Pick the folder that holds one subfolder per system (snes, nes, psx…).';
       if (path) add('Use This Folder', d.systems ? d.systems + (d.systems === 1 ? ' system' : ' systems') : '', () => { popOverlay(o); resolve(path); });
       if (path) add('Up One Level', '', () => show(d.parent || ''));
       for (const name of d.dirs) add(name, '', () => show(path ? (path.endsWith('\\') || path.endsWith('/') ? path + name : path + (path.includes('/') ? '/' : '\\') + name) : name));
@@ -864,6 +864,12 @@ async function renderSection() {
     add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
     add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
     add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
+    add('Art Folder', b.artFolder || 'none', async () => {
+      const what = b.artFolder ? await ask('Art Folder', b.artFolder, [['Choose Another Folder', 'pick'], ['Stop Using It', 'none', 'the files stay'], ['Cancel', null]]) : 'pick';
+      if (!what) return;
+      const p = what === 'none' ? '' : await pickFolder(b.artFolder, true); if (p === null) return;
+      const r = await api('artfolder', { set: p }); if (r.ok) { toast(p ? 'Looking for art in ' + p + '…' : 'Art folder no longer used'); again(); }
+    });
     if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Hidden');
@@ -872,6 +878,7 @@ async function renderSection() {
     right.append(el('h2', '', 'How to Add Games'));
     note(right, `Drop the files into the matching system folder under ${b.romRoots.join(', ') || 'your ROM folder'}, then choose Scan for Games. A folder Jollycade does not recognise shows up under Assign Folders.`);
     note(right, 'Nothing is ever deleted. Extra regional copies of a game are hidden, and Show All Versions brings them back.');
+    note(right, 'Art Folder is for artwork of your own, such as better marquees. It wins over all other art. README.txt has the layout.');
     note(right, 'Steam, Xbox and GOG games installed on this PC are listed automatically.');
     note(right, 'To hide one game, open it and choose More, then Hide This Game.');
     if (h.unknownFolders.length) note(right, 'Folders not recognised: ' + h.unknownFolders.join(', ') + '.');

@@ -110,6 +110,13 @@ func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
 		}
 		ok(w)
 	})
+	h("/api/artfolder", func(w http.ResponseWriter, r *http.Request) { // ?set=<folder>, empty for none
+		if q := r.URL.Query(); q.Has("set") {
+			a.setArtFolder(q.Get("set"))
+			go func() { a.refreshPC(); a.rescan() }()
+		}
+		ok(w)
+	})
 	h("/api/assign", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if s := systemByID[q.Get("sys")]; s != nil && s.Emu != "pc" && q.Get("path") != "" {

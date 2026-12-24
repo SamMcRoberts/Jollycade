@@ -330,6 +330,11 @@ func (a *App) scanPC() []*Game {
 	if root != "" {
 		s := steamGames(root)
 		nS = len(s)
+		if art := a.artFolder(); art != "" {
+			for _, g := range s {
+				applyArt(g, func(g *Game, kind string, exts ...string) string { return artFile(art, g, kind, exts...) })
+			}
+		}
 		out = append(out, s...)
 	}
 	pk := storePackages()

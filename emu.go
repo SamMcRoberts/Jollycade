@@ -357,22 +357,23 @@ func (a *App) session() *Session {
 }
 
 type Session struct {
-	g         *Game
-	sys       *System
-	cmd       *exec.Cmd
-	started   time.Time
-	menu      bool
-	menuShown atomic.Bool // s.menu, for goroutines that do not run the menu
-	suspended bool
-	lowered   []uintptr // the game's always-on-top windows, lowered while the pause menu is open
-	scratch   string    // the state file RetroArch itself writes this session
-	pc        bool      // a store game: no child process of ours, followed by its install folder
-	pids      []int
-	pidMu     sync.Mutex
-	cancel    chan struct{}
-	busy      sync.Mutex
-	done      chan struct{}
-	logPath   string
+	g          *Game
+	sys        *System
+	cmd        *exec.Cmd
+	started    time.Time
+	menu       bool
+	menuShown  atomic.Bool // s.menu, for goroutines that do not run the menu
+	suspended  bool
+	lowered    []uintptr // the game's always-on-top windows, lowered while the pause menu is open
+	scratch    string    // the state file RetroArch itself writes this session
+	pc         bool      // a store game: no child process of ours, followed by its install folder
+	pids       []int
+	pidMu      sync.Mutex
+	cancel     chan struct{}
+	cancelOnce sync.Once
+	busy       sync.Mutex
+	done       chan struct{}
+	logPath    string
 }
 
 func (s *Session) info() map[string]any {

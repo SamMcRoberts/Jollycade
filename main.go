@@ -103,6 +103,8 @@ type App struct {
 	scanning bool
 	scanMsg  string
 	setupMsg string
+	jobsMu   sync.Mutex
+	jobs     map[string]bool // names of background jobs running (see startExclusive)
 
 	subsMu sync.Mutex
 	subs   map[chan string]bool
@@ -581,11 +583,17 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
-		go a.updateEverything()
+		if !a.startExclusive("update", a.updateEverything) {
+			writeJSON(w, map[string]any{"ok": false, "error": "an update is already running"})
+			return
+		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/cores/install", func(w http.ResponseWriter, r *http.Request) {
-		go a.installMissingCores()
+		if !a.startExclusive("cores", a.installMissingCores) {
+			writeJSON(w, map[string]any{"ok": false, "error": "a core install is already running"})
+			return
+		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/autostart", func(w http.ResponseWriter, r *http.Request) {
@@ -596,6 +604,30 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		writeJSON(w, map[string]any{"ok": true})
 		go func() { time.Sleep(150 * time.Millisecond); quitUI() }()
 	})
+}
+
+// startExclusive runs fn in the background unless a job with the same name is
+// already running. Two updates at once would download into the same files and
+// save config.json from two goroutines.
+func (a *App) startExclusive(name string, fn func()) bool {
+	a.jobsMu.Lock()
+	defer a.jobsMu.Unlock()
+	if a.jobs == nil {
+		a.jobs = map[string]bool{}
+	}
+	if a.jobs[name] {
+		return false
+	}
+	a.jobs[name] = true
+	go func() {
+		defer func() {
+			a.jobsMu.Lock()
+			delete(a.jobs, name)
+			a.jobsMu.Unlock()
+		}()
+		fn()
+	}()
+	return true
 }
 
 func (a *App) boot() map[string]any {
@@ -755,7 +787,11 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	s := systemByID[g.Sys]
 	a.stMu.Lock()
 	fav := a.st.Fav[id]
-	ps := a.st.Plays[id]
+	var ps *PlayStat
+	if p := a.st.Plays[id]; p != nil {
+		copied := *p // the JSON encoder runs after the lock is released; countPlay may be changing the live one
+		ps = &copied
+	}
 	beaten, hiddenByUser := a.st.Beaten[id], a.st.HideGame[id]
 	a.stMu.Unlock()
 	_, manual := a.manualFor(g)

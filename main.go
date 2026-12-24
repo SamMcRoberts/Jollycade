@@ -325,7 +325,7 @@ func (a *App) loadConfig() {
 func (a *App) romRoots() []string {
 	a.cfgMu.RLock()
 	defer a.cfgMu.RUnlock()
-	return append([]string(nil), a.cfg.RomRoots...)
+	return append([]string{}, a.cfg.RomRoots...) // never nil: the page reads it as a list, and nil goes out as null
 }
 
 func (a *App) setRomRoots(roots []string) {

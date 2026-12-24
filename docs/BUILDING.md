@@ -34,9 +34,14 @@ Serves the UI at `http://127.0.0.1:8777/dev/` for any browser. On non-Windows bu
 
 ```
 go test .
+JOLLYCADE_REQUIRE_BROWSER=1 go test -race .
 ```
 
-About 25 seconds. They use a fake RetroArch (a UDP listener that answers network commands), fake Steam/Xbox/GOG folders and a fake Polycade playlist server. No real emulator is ever started by the tests.
+About 40 seconds. They use a fake RetroArch (a UDP listener that answers network commands), stand-in emulators, fake Steam/Xbox/GOG folders, a fake Polycade playlist server and a fake release server. No real emulator is ever started by the tests.
+
+The menu itself is tested too: `ui_test.go` runs `ui/app.js` in headless Chrome against a real `App` and clicks through first-run setup, the library, every Settings section, the update notice and a game session. Any JavaScript error the page throws fails the test. `browser_test.go` is the small driver for that (the DevTools protocol by hand, no dependency). Chrome or Chromium is found on the PATH or through `JOLLYCADE_CHROME`. Without one those tests are skipped, unless `JOLLYCADE_REQUIRE_BROWSER=1`, which CI and every release use. They do not run on Windows.
+
+`docs/REGRESSIONS.md` lists every bug fixed so far and the test that guards it. A bug fix is not done until a test fails without it, or it is on that file's list of things only a cabinet can show.
 
 ## Layout
 

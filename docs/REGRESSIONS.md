@@ -1,0 +1,54 @@
+# Regressions
+
+Every bug fixed so far, and what stops it coming back. Before a release, `JOLLYCADE_REQUIRE_BROWSER=1 go test -race .` must pass: that runs everything in the first table. The second table is what only Windows or a real cabinet can show, and is checked by hand.
+
+When a bug is fixed, add a row. The test must fail without the fix. If it cannot be tested off a cabinet, put it in the second table and say what to do and what to look for.
+
+## Guarded by a test
+
+| Bug | Fixed in | Test |
+|---|---|---|
+| First-run setup: Choose Folder closed the dialog and setup stopped (`romRoots` went to the page as `null`) | 2.4.1, #31 | `TestUIFirstRunSetup`, `TestRomRootsEmptyIsAList`, `TestAnswersHoldNoUnexpectedNulls` |
+| With no games yet, the Systems view and Settings > Emulators threw (`health.systems` was `null`) | 2.4.1 | `TestUIEmptyLibrary`, `TestAnswersHoldNoUnexpectedNulls` |
+| Any list the page reads arriving as `null` | 2.4.1 | `TestAnswersHoldNoUnexpectedNulls` (fresh install and with a library) |
+| Any screen of the menu throwing when opened | 2.4.1 | `TestUILibraryAndSettings`, `TestUIEmptyLibrary` |
+| Console games not starting with CRT Look on (`--set-shader=PATH`) | 2.1.0, #4 | `TestLaunchArguments` |
+| Pause menu dead on RetroArch games with an override file | 2.1.0, #9 | `TestLaunchArguments`, `TestFullConfigForCoreOverride` |
+| Arcade games without Polycade's bezels | 2.1.0, #10 | `TestLaunchArguments`, `TestMameBezelDir` |
+| Data race on the running session; a game's end signalled before its session was cleared | 2.1.0, #7 | `TestPCSession` under `-race` |
+| Blank tiles and set names on a Polycade (its game list unused) | 2.1.0, #1 | `TestPolycadeGameList`, `TestPolycadeGameListYieldsToGamelist`, `TestPolycadeGameListOff` |
+| Tile Pictures setting lost or not reported | 2.1.0, #2 | `TestTileFillPref`, `TestUILibraryAndSettings` |
+| Stutter from full-size artwork in tiles | 2.1.0, #3 | `TestThumbs` |
+| A marquee clip taken for a game's preview video; stale marquee from the browser cache | 2.1.0, #8 | `TestMarqueeMotion`, `TestMarqueeVideoIsNoPreview` |
+| The self-update installing a download that is not the published one, or under a running game | 2.2.0 | `TestUpdateCheck`, `TestUpdateInstall`, `TestUpdateRoutes` |
+| The update notice nagging, or shown over a game | 2.2.0 | `TestUIUpdateNotice` |
+| What's New empty for a release | 2.3.0 | `TestWhatsNew` |
+| Settings lost when the cabinet is switched off at the wall; two saves at once mixing; endless log | 2.3.1, #13 | `TestWriteFileSyncReplacesAtomically`, `TestStateFileIsKeptWhenUnreadable`, `TestConfigFileIsKeptWhenUnreadable`, `TestLogRotatesWhileRunning` |
+| Two ROMs with the same file name sharing save slots | 2.3.1, #14 | `TestSlotNamesDoNotCollide` |
+| Two emulator updates at once; a finished update blocking the next | 2.3.1, #15 | `TestStartExclusiveRunsOneAtATime` |
+| Systems shown as broken while Polycade's emulators are still being copied | 2.3.1, #16 | `TestCopyingIsNotBroken` |
+| Screens hanging while Polycade's server is down | 2.3.1, #19 | `TestCatalogFailureIsRemembered` |
+| Tests failing on a PC with Polycade installed | 2.3.1, #11 | `TestScreensaverGallery` |
+| A failed save destroying the save already in the slot | 2.4.0, #20 | `TestReplaceFileKeepsOldOnFailure` |
+| gamelist.xml or a slot name pointing at files outside their folders | 2.4.0, #21 | `TestContainedPath`, `TestGamelistMediaStayInSystemFolder`, `TestValidSlot`, `TestStatePictureSlotChecked` |
+| Crash when settings change during a scan or a launch | 2.4.0, #22 | `TestConfigSetWhileRead` under `-race` |
+| One failed MAME or OpenBOR download ending the install | 2.4.0, #23 | `release_asset_test.go` |
+| Box art never arriving; an error page saved as a cover | 2.4.0, #24 | `boxart_test.go` |
+| Every regional copy of a game getting the same picture | 2.4.0, #25 | `TestMediaPrefersFolderBesideROM` |
+| A reused scan differing from a full scan | 2.4.0, #26 | `scan_cache_test.go` |
+| The screen left stale after missed events | 2.4.0, #27 | `TestEmitClosesSlowListener`, `TestEventsStreamEndsWhenDropped` |
+| Escape (sent by the Exit button on some cabinets) quitting the game or closing the pause menu | 2.4.0, #28 | `TestUIGameSession`, `TestLaunchArguments` |
+| The screen behind a running game: wrong buttons, or acting on Escape | 2.4.0, #29 | `TestUIGameSession` |
+
+## Only a cabinet can show
+
+Windows-only code: window focus, real emulators, real Steam. Check these on a cabinet after any change to `platform_windows.go`, to `openMenu`, `closeMenu`, `onPad`, `watchFirewall`, `reclaimFromSteam` or `keepMenuInFront` in `emu.go`, or to the swap in `selfupdate.go`.
+
+| Bug | Fixed in | How to check |
+|---|---|---|
+| Exit during a MAME game froze the cabinet | 2.1.0, #5 | Start a MAME game, press Exit: the pause menu comes up in front. Return to Game and Exit Game both work |
+| First RetroArch start looked frozen (Windows Firewall prompt behind the game) | 2.1.0, #6 | Start a game from a RetroArch folder Windows has not asked about: the prompt comes to the front, and the game returns full screen once it is answered |
+| Steam coming up on Exit after a Steam game has run | 2.3.1, #17 | Run a Steam game, close it, start an emulated game, press Exit twice: pause menu, then back to the game. Steam never shows |
+| The pause menu hidden, or dead to the controls, when another program takes the screen | 2.4.0, #30 | With Steam running, press Exit in a game: the menu is in front and the stick moves through it |
+| Slow start with empty card readers or lost network drives | 2.3.1, #18 | Start with a card reader attached and no card in it: store games show without a pause of several seconds |
+| The self-update: swapping the running exe and restarting | 2.2.0 | Settings > General > Check for Updates with a newer version published: it downloads, restarts by itself, shows What's New, and the old exe is in `backup\versions`. Confirmed on a cabinet for 2.2.0 to 2.3.0 |

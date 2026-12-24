@@ -1,0 +1,294 @@
+package main
+
+// The menu, run for real: ui/app.js in headless Chrome against a real App (see
+// browser_test.go). These are the regression tests for things that only go wrong on
+// screen. Each one ends with b.clean(): the page must not have thrown anything.
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// what the page asked the server for, so a test can tell that a key press did nothing
+var (
+	uiAskedMu sync.Mutex
+	uiAsked   []string
+)
+
+func asked(part string) bool {
+	uiAskedMu.Lock()
+	defer uiAskedMu.Unlock()
+	for _, u := range uiAsked {
+		if strings.Contains(u, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// uiApp is an App with its web server, as main() sets it up, in a folder of its own.
+// Nothing in it reaches the network: Polycade's server is a local stand-in.
+func uiApp(t *testing.T) (*App, string) {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("APPDATA", filepath.Join(base, "appdata")) // no real Polycade install leaks in
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "appdata"))
+	poly := fakePolycade(t)
+	t.Cleanup(poly.Close)
+	catMu.Lock()
+	catList, catErr = map[string][]playlist{}, map[string]error{}
+	catMu.Unlock()
+	a := &App{dir: filepath.Join(base, "Jollycade"), byID: map[string]*Game{}, subs: map[chan string]bool{}}
+	a.st.Plays, a.st.Fav = map[string]*PlayStat{}, map[string]bool{}
+	a.st.Fetched = true
+	os.MkdirAll(a.p("data"), 0o755)
+	a.cfg.RetroArchDir, a.cfg.MameDir = a.p("emulators", "retroarch"), a.p("emulators", "mame")
+	a.cfg.PolycadeAPI = poly.URL + "/api/v2"
+	a.cfg.UpdateURL = "http://127.0.0.1:9/" // nothing listens there: a stray check fails fast
+	mux := http.NewServeMux()
+	a.routes(mux, "/t")
+	uiAskedMu.Lock()
+	uiAsked = nil
+	uiAskedMu.Unlock()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uiAskedMu.Lock()
+		uiAsked = append(uiAsked, r.URL.RequestURI())
+		uiAskedMu.Unlock()
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() {
+		srv.CloseClientConnections() // the page's event stream stays open for as long as the browser does
+		srv.Close()
+	})
+	return a, srv.URL + "/t/"
+}
+
+// romFolder makes a small ROM folder: two NES games (one with a picture) and one SNES game.
+func romFolder(t *testing.T, dir string) string {
+	t.Helper()
+	for _, f := range []string{"nes/Alpha.nes", "nes/Beta.nes", "nes/images/Alpha-image.png", "snes/Gamma.sfc"} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		body := []byte("rom")
+		if strings.HasSuffix(f, ".png") {
+			body = png1
+		}
+		if err := os.WriteFile(p, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// withLibrary gives the App a scanned library, as after setup.
+func withLibrary(t *testing.T, a *App) {
+	t.Helper()
+	roms := romFolder(t, filepath.Join(filepath.Dir(a.dir), "roms"))
+	a.cfg.RomRoots = []string{roms}
+	games, unk := a.scanRoots([]string{roms}, nil)
+	if len(games) != 3 {
+		t.Fatalf("test library: %d games", len(games))
+	}
+	a.setGames(games, unk)
+	a.st.Setup = true
+}
+
+// 2.4.0 shipped with first-run setup broken: with no ROM folder chosen yet the page got
+// romRoots as null, Choose Folder threw, and the dialog just closed (#31). This walks the
+// whole of setup on a fresh install, through the folder picker, to a library on screen.
+func TestUIFirstRunSetup(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	roms := romFolder(t, filepath.Join(filepath.Dir(a.dir), "roms"))
+	b.open(url)
+	if b.dialog() == "Welcome to Jollycade" { // only where installing to C:\Jollycade is offered
+		b.press("Run From This Folder")
+	}
+	b.untilDialog("Where Are Your Games?")
+	b.press("Choose Folder")
+	b.untilDialog("Choose Your ROM Folder")
+	// walk the picker down to the folder, one level at a time, as on the cabinet
+	parts := strings.Split(strings.Trim(filepath.ToSlash(roms), "/"), "/")
+	b.press("/")
+	for _, p := range parts {
+		b.press(p)
+		b.until("the picker to open "+p, `document.querySelector('#overlays .sub').textContent.includes(`+jsString("/"+p)+`)`)
+	}
+	b.until("the picker to count the system folders", `document.querySelector('#overlays .sub').textContent.includes('2 game systems found here')`)
+	b.press("Use This Folder")
+	b.untilDialog("Download Emulators?")
+	b.press("Later")
+	b.untilDialog("Download Box Art?")
+	b.press("No")
+	b.untilDialog("Start Jollycade With Windows?")
+	b.press("No")
+	b.untilDialog("All Set")
+	b.press("Start Playing")
+	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)
+	if got := a.romRoots(); len(got) != 1 || got[0] != roms {
+		t.Fatalf("ROM folder saved as %v, want %s", got, roms)
+	}
+	a.stMu.Lock()
+	done, art := a.st.Setup, a.st.Art
+	a.stMu.Unlock()
+	if !done || art {
+		t.Fatalf("setup done %v, box art %v", done, art)
+	}
+	b.clean()
+}
+
+// Every screen of the menu opens without an error: the game list, a game's page, each
+// Settings section, What's New (2.3.0) and the Tile Pictures setting (#2).
+func TestUILibraryAndSettings(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	withLibrary(t, a)
+	b.open(url)
+	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)
+	if b.dialog() != "" {
+		t.Fatalf("a dialog opened by itself: %q", b.dialog())
+	}
+	b.press("Alpha")
+	b.until("Alpha's page", `S.stack.some(o => o.name === 'detail')`)
+	b.key("Escape")
+	b.until("the page to close", `!S.stack.length`)
+
+	b.eval(`document.querySelector('.side button[data-view=systems]').click()`)
+	b.until("the systems", `document.querySelectorAll('#grid .tile').length === 2`)
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
+	for _, sec := range [][2]string{{"Screensavers", "savers"}, {"Games", "games"}, {"Emulators", "emus"}, {"Controller", "pad"}, {"General", "general"}} {
+		b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === ` + jsString(sec[0]) + `).click()`)
+		b.until("Settings > "+sec[0], `document.querySelector('#settings .set-pane').dataset.sec === `+jsString(sec[1])+` && S.secShown === S.setSec`)
+	}
+	for _, want := range []string{"Check for Updates", "Weekly Update Check", "What's New", "Lock"} {
+		if !b.hasButton(want) {
+			t.Fatalf("Settings > General has no %q: %v", want, b.screen())
+		}
+	}
+	b.press("What's New")
+	b.untilDialog("New in Jollycade " + version)
+	b.until("this version's notes", `document.querySelectorAll('.wn-list dt').length > 0`)
+	b.press("OK")
+	b.until("the notes to close", `!S.stack.length`)
+
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
+	b.press("Tile Pictures")
+	b.until("tiles to fill", `document.body.classList.contains('fill')`)
+	a.stMu.Lock()
+	fill := a.st.TileFill
+	a.stMu.Unlock()
+	if !fill {
+		t.Fatal("Tile Pictures was not saved")
+	}
+	b.clean()
+}
+
+// The update notice (2.2.0): shown once when a newer version is found, Later puts it off
+// for good, and Settings keeps the button.
+func TestUIUpdateNotice(t *testing.T) {
+	b := openBrowser(t)
+	t.Setenv("JOLLYCADE_FAKE_UPDATE", "1") // off Windows, Jollycade only offers to update itself with this set
+	a, url := uiApp(t)
+	withLibrary(t, a)
+	rel := newFakeRelease(t, "99.0.0", fakeExe("new"))
+	a.cfg.UpdateURL = rel.srv.URL
+	b.open(url)
+	b.until("the games", `document.querySelectorAll('#grid .tile').length === 3`)
+	if _, err := a.checkUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	b.untilDialog("Update to Jollycade 99.0.0?")
+	b.press("Later")
+	b.until("the notice to close", `!S.stack.length`)
+	a.stMu.Lock()
+	told := a.st.UpdateTold
+	a.stMu.Unlock()
+	if told != "99.0.0" {
+		t.Fatalf("the notice was not remembered: %q", told)
+	}
+	b.open(url)
+	b.until("the games", `document.querySelectorAll('#grid .tile').length === 3`)
+	time.Sleep(400 * time.Millisecond)
+	if d := b.dialog(); d != "" {
+		t.Fatalf("the notice came back after Later: %q", d)
+	}
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("the Update button in Settings", jsButtons+`.some(x => `+jsLabel+`(x) === 'Update to 99.0.0')`)
+	b.clean()
+}
+
+// A game running, as the page sees it: the pause menu opens and Escape does not close it
+// (#28: the Exit button sends Escape on some cabinets), and the screen behind the game
+// offers Show Game and Close Game only (#29).
+func TestUIGameSession(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	withLibrary(t, a)
+	b.open(url)
+	b.until("the games", `document.querySelectorAll('#grid .tile').length === 3`)
+	var g *Game
+	for _, x := range a.games {
+		if x.Title == "Alpha" {
+			g = x
+		}
+	}
+	info := map[string]any{"id": g.ID, "title": "Alpha", "sys": "NES", "emu": "retroarch", "menu": false}
+	a.emit("session", map[string]any{"state": "running", "session": info})
+	b.until("the page to know a game runs", `S.session && S.session.title === 'Alpha'`)
+	a.emit("menu", map[string]any{"open": true, "session": info, "states": []any{}})
+	b.untilDialog("Paused")
+	for _, want := range []string{"Return to Game", "Exit Game"} {
+		if !b.hasButton(want) {
+			t.Fatalf("the pause menu has no %q: %v", want, b.screen())
+		}
+	}
+	time.Sleep(500 * time.Millisecond) // past the moment the menu ignores input
+	b.key("Escape")
+	time.Sleep(300 * time.Millisecond)
+	if d := b.dialog(); d != "Paused" || asked("api/session?cmd=resume") {
+		t.Fatalf("Escape resumed the game from the pause menu (dialog now %q)", d)
+	}
+	a.emit("menu", map[string]any{"open": false})
+	b.until("the screen behind the game", `S.stack.length === 1 && S.stack[0].name === 'playing'`)
+	if !b.hasButton("Show Game") || !b.hasButton("Close Game") || b.hasButton("Pause Menu") {
+		t.Fatalf("the screen behind the game: %v", b.screen())
+	}
+	b.key("Escape")
+	time.Sleep(200 * time.Millisecond)
+	if n, _ := b.eval(`S.stack.length`).(float64); n != 1 || asked("api/session") {
+		t.Fatal("Escape did something on the screen behind the game")
+	}
+	a.emit("session", map[string]any{"state": "ended", "id": g.ID})
+	b.until("the game's screens to go", `!S.session && !S.stack.length`)
+	b.clean()
+}
+
+// A cabinet with no games yet (setup done, empty ROM folder): every screen still opens.
+// Settings > Emulators and the Systems view walk the list of systems, which went out as
+// null when there were none.
+func TestUIEmptyLibrary(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	a.st.Setup = true
+	b.open(url)
+	b.until("the empty-library message", `!document.querySelector('#empty').hidden`)
+	for _, view := range []string{"systems", "cols", "fav", "recent", "all"} {
+		b.eval(`document.querySelector('.side button[data-view=` + view + `]').click()`)
+		b.until("the "+view+" view", `S.view === `+jsString(view))
+		time.Sleep(150 * time.Millisecond)
+	}
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
+	for _, sec := range [][2]string{{"Screensavers", "savers"}, {"Games", "games"}, {"Emulators", "emus"}, {"Controller", "pad"}, {"General", "general"}} {
+		b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === ` + jsString(sec[0]) + `).click()`)
+		b.until("Settings > "+sec[0], `document.querySelector('#settings .set-pane').dataset.sec === `+jsString(sec[1])+` && S.secShown === S.setSec`)
+	}
+	b.clean()
+}

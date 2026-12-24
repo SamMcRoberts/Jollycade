@@ -916,7 +916,7 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	a.mu.RLock()
 	g := a.byID[id]
-	var vers []map[string]any
+	vers := []map[string]any{}
 	if g != nil {
 		fam := systemByID[g.Sys].Family
 		for _, o := range a.games {

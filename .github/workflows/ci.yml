@@ -30,8 +30,12 @@ jobs:
         run: go vet ./...
       # -race is the gate that matters: the session, scan and config code is
       # shared between HTTP handlers and watcher goroutines.
+      # JOLLYCADE_REQUIRE_BROWSER: the menu tests (ui_test.go) drive the real page in
+      # the runner's Chrome, and must fail, not skip, if it is missing.
       - name: test
         run: go test -race -count=1 ./...
+        env:
+          JOLLYCADE_REQUIRE_BROWSER: "1"
       - name: build the Windows exe
         run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o Jollycade.exe .
 

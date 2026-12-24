@@ -95,7 +95,7 @@ func (a *App) health() map[string]any {
 	}
 	unk := append([]string{}, a.unk...)
 	a.mu.RUnlock()
-	var rows []map[string]any
+	rows := []map[string]any{} // never nil: the page walks it, and nil goes out as null
 	var needCores []string
 	ready, total := 0, 0
 	for i := range systems {

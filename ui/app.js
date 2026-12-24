@@ -673,7 +673,7 @@ async function runSetup() {
   }
   const emu = await ask('Download Emulators?', 'Gets current RetroArch, any missing cores, MAME and OpenBOR from their official sites. Your cabinet needs to be online.', [['Download Now', 1, 'a few hundred MB'], ['Later', 0, 'Settings > Update Emulators']], { noBack: true });
   if (emu) api('update');
-  const art = await ask('Download Box Art?', 'For games that have no artwork next to them, fetch covers from the libretro thumbnail server as you browse.', [['Yes', 1], ['No', 0]], { noBack: true });
+  const art = await ask('Download Box Art?', 'For games that have no artwork next to them, fetch covers from the libretro thumbnail collection as you browse.', [['Yes', 1], ['No', 0]], { noBack: true });
   await api('pref', { art: art ? 1 : 0 });
   const boot = await ask('Start Jollycade With Windows?', 'Jollycade opens at boot in place of Polycade. Settings can switch it back at any time.', [['Yes', 1], ['No', 0]], { noBack: true });
   if (boot) await api('autostart', { on: 1 });

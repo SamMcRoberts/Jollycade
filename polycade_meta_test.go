@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // fakePolycadeList lays out a ROM folder, Polycade's asset folder and a games.json
@@ -130,5 +131,74 @@ func TestPolycadeGameListOff(t *testing.T) {
 	a.cfg.NoPolycadeList = true
 	if g := scanByFile(t, a, roms)["1943.zip"]; g.Title != "1943" || g.Image != "" {
 		t.Fatalf("skipPolycadeGameList: %q %q", g.Title, g.Image)
+	}
+}
+
+// Art tools (and people) drop marquee-, header- and logo- pictures and MAME bezels
+// straight into a game's asset folder without telling games.json. Polycade AGS
+// shows them, so Jollycade fills the list's gaps from there too.
+func TestPolycadeLooseArt(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("AppData", base)                     // Windows
+	t.Setenv("XDG_CONFIG_HOME", base)             // Linux
+	t.Setenv("HOME", filepath.Join(base, "home")) // macOS
+	gl, _ := os.UserConfigDir()
+	roms := filepath.Join(base, "games")
+	assets := filepath.Join(gl, "polycade", "assets")
+	put := func(p string, age time.Duration) string {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		os.Chtimes(p, at, at)
+		return p
+	}
+	for _, r := range []string{"lastbld2", "wjammers", "magdrop2", "bad"} {
+		put(filepath.Join(roms, "arcade", r+".zip"), 0)
+	}
+	lb := filepath.Join(assets, "arcade", "lastblade2")
+	put(filepath.Join(lb, "marquee-The Last Blade 2.jpg"), 0)
+	put(filepath.Join(lb, "header-The Last Blade 2.png"), 0)
+	put(filepath.Join(lb, "logo-The Last Blade 2.png"), 0)
+	put(filepath.Join(lb, "lastbld2.zip"), 0)
+	put(filepath.Join(lb, "notes-1.txt"), 0)
+	put(filepath.Join(lb, "330872", "marquee-official.png"), -time.Hour) // Polycade's own, in a numbered folder: not loose
+	wj := filepath.Join(assets, "arcade", "windjammers")
+	listedHeader := put(filepath.Join(wj, "header-f84a.png"), time.Hour)
+	put(filepath.Join(wj, "header-mine.png"), 0) // newer, but the list names one that exists
+	put(filepath.Join(wj, "marquee-old.jpeg"), time.Hour)
+	put(filepath.Join(wj, "marquee-new.jpeg"), 0)
+	md := filepath.Join(assets, "arcade", "magicaldropii")
+	put(filepath.Join(md, "logo-Magical Drop II.png"), 0)
+	put(filepath.Join(assets, "x", "marquee-escape.png"), 0)
+
+	entry := func(rom, slug string, images map[string]string) map[string]any {
+		return map[string]any{"scanPath": filepath.Join(roms, "arcade", rom+".zip"), "title": rom, "gameType": "arcade", "game": map[string]any{"slug": slug}, "images": images}
+	}
+	writeGameList(t, map[string]any{
+		"1": entry("lastbld2", "lastblade2", map[string]string{}),
+		"2": entry("wjammers", "windjammers", map[string]string{"header": listedHeader, "marquee": filepath.Join(wj, "marquee-gone.jpg")}),
+		"3": entry("magdrop2", "magicaldropii", nil),
+		"4": entry("bad", "../x", nil),
+	})
+	a := &App{dir: t.TempDir()}
+	got := scanByFile(t, a, roms)
+	t.Cleanup(func() { loadPolycadeMeta(true) })
+
+	if g := got["lastbld2.zip"]; filepath.Base(g.Image) != "header-The Last Blade 2.png" || filepath.Base(g.Marquee) != "marquee-The Last Blade 2.jpg" {
+		t.Errorf("art the list does not name: image %q marquee %q", g.Image, g.Marquee)
+	}
+	if d := a.mameBezelDir(&Game{Path: filepath.Join(roms, "arcade", "lastbld2.zip")}); d != lb {
+		t.Errorf("a bezel in the game's folder: got %q, want %q", d, lb)
+	}
+	if g := got["wjammers.zip"]; g.Image != listedHeader || filepath.Base(g.Marquee) != "marquee-new.jpeg" {
+		t.Errorf("the list wins where its file exists, a lost one gives way to the newest loose file: image %q marquee %q", g.Image, g.Marquee)
+	}
+	if g := got["magdrop2.zip"]; filepath.Base(g.Image) != "logo-Magical Drop II.png" || g.Marquee != g.Image {
+		t.Errorf("only a loose logo: image %q marquee %q", g.Image, g.Marquee)
+	}
+	if g := got["bad.zip"]; g.Image != "" || g.Marquee != "" {
+		t.Errorf("a slug that is not a folder name finds nothing: %q %q", g.Image, g.Marquee)
 	}
 }

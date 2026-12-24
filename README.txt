@@ -1,8 +1,36 @@
-JOLLYCADE 2.5.4
+JOLLYCADE 2.5.5
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.5.5
+------------
+Faster with a big library. Times are for a library of 60,000 games.
+  Search        The count of matches under the search box no longer
+                loads the whole game list after every letter. That was
+                4 MB each time. It now takes a few thousandths of a
+                second.
+  Game lists    All Games and search results arrive three to four times
+                faster.
+  Tile pictures The small copies are resized about three times faster.
+                Tiles on screen now come before the background run, and
+                the check at every start is shorter.
+  Starting      Quicker: the library file is no longer written out
+                again when nothing changed, the stores are read once,
+                and less of Polycade's art is looked up.
+  Box art       Covers for tiles you have scrolled past are no longer
+                fetched, so the menu stays quick while art downloads.
+  Saving        A slow disk no longer holds the menu up while a
+                favorite or a setting is saved.
+  Emulators     A RetroArch update is moved into place, not copied file
+                by file.
+  Fixed         A screensaver or marquee download that stopped arriving
+                held the others up for as long as half an hour.
+  Fixed         With Steam in front after Exit, Jollycade could use a
+                whole processor core for a few seconds.
+  Fixed         Two presses of Exit at the same moment could open the
+                pause menu twice.
 
 NEW IN 2.5.4
 ------------

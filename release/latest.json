@@ -1,11 +1,12 @@
 {
-  "version": "2.5.4",
-  "zip": "Jollycade-2.5.4.zip",
-  "sha256": "99625a69fb66d8c444a5fb8ae0f6fcc99f89d1ca338cac717d66d980a7fa8e16",
-  "size": 4332647,
+  "version": "2.5.5",
+  "zip": "Jollycade-2.5.5.zip",
+  "sha256": "7473c957a441a7f9c5ef2768474203932d4a9a5e7de0360fa67deac917ce9d5b",
+  "size": 4343202,
   "notes": [
-    "Fixed: a game that was slow to open could end up running behind Jollycade, paused and unseen",
-    "Jollycade now brings a starting game to the front itself",
-    "Sent in by superpea on GitHub"
+    "Much faster with a big library: search, game lists and tile pictures",
+    "Starts quicker, and the menu stays quick while box art downloads",
+    "Fixed: a stalled screensaver or marquee download held up the others",
+    "Fixed: Jollycade could use a whole processor core after Exit with Steam in front"
   ]
 }

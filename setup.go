@@ -39,7 +39,7 @@ var folderAliases = map[string]string{
 }
 
 func (a *App) resolveFolder(full string) *System {
-	if id, ok := a.cfg.FolderMap[strings.ToLower(full)]; ok && systemByID[id] != nil && systemByID[id].Emu != "pc" {
+	if id := a.folderSystem(full); id != "" && systemByID[id] != nil && systemByID[id].Emu != "pc" {
 		return systemByID[id]
 	}
 	name := filepath.Base(full)
@@ -105,8 +105,7 @@ func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
 	h("/api/browse", a.hBrowse)
 	h("/api/roms", func(w http.ResponseWriter, r *http.Request) {
 		if p := r.URL.Query().Get("set"); p != "" {
-			a.cfg.RomRoots = []string{p}
-			a.saveConfig()
+			a.setRomRoots([]string{p})
 			go a.rescan()
 		}
 		ok(w)
@@ -114,11 +113,7 @@ func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
 	h("/api/assign", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if s := systemByID[q.Get("sys")]; s != nil && s.Emu != "pc" && q.Get("path") != "" {
-			if a.cfg.FolderMap == nil {
-				a.cfg.FolderMap = map[string]string{}
-			}
-			a.cfg.FolderMap[strings.ToLower(q.Get("path"))] = q.Get("sys")
-			a.saveConfig()
+			a.setFolderSystem(q.Get("path"), q.Get("sys"))
 			go a.rescan()
 		}
 		ok(w)
@@ -198,7 +193,10 @@ var artSem = make(chan struct{}, 4)
 var thumbBad = strings.NewReplacer("&", "_", "*", "_", "/", "_", ":", "_", "`", "_", "<", "_", ">", "_", "?", "_", "\\", "_", "|", "_")
 
 func (a *App) artWanted(g *Game) bool {
-	return g.Image == "" && a.st.Art && (thumbSys[g.Sys] != "" || g.Sys == "steam")
+	a.stMu.Lock()
+	art := a.st.Art
+	a.stMu.Unlock()
+	return g.Image == "" && art && (thumbSys[g.Sys] != "" || g.Sys == "steam")
 }
 
 // fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.

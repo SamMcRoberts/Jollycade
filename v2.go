@@ -206,7 +206,7 @@ func (a *App) collections() []collection {
 // ---------- the CRT look ----------
 
 func (a *App) raSetting(key string) string {
-	f, err := os.Open(filepath.Join(a.cfg.RetroArchDir, "retroarch.cfg"))
+	f, err := os.Open(filepath.Join(a.retroArchDir(), "retroarch.cfg"))
 	if err != nil {
 		return ""
 	}
@@ -241,7 +241,7 @@ func (a *App) crtShader(level string) string {
 	for _, k := range kinds {
 		for _, n := range names {
 			for _, root := range []string{k[0], filepath.Join(k[0], k[0])} { // the second form: a zip that carried its own top folder
-				if p := filepath.Join(a.cfg.RetroArchDir, "shaders", root, filepath.FromSlash(n)+k[1]); exists(p) {
+				if p := filepath.Join(a.retroArchDir(), "shaders", root, filepath.FromSlash(n)+k[1]); exists(p) {
 					return p
 				}
 			}
@@ -254,7 +254,7 @@ func (a *App) installShaders() error {
 	base := "https://buildbot.libretro.com/assets/frontend/"
 	var last error
 	for _, n := range []string{"shaders_slang", "shaders_glsl"} {
-		dir := filepath.Join(a.cfg.RetroArchDir, "shaders", n)
+		dir := filepath.Join(a.retroArchDir(), "shaders", n)
 		if exists(filepath.Join(dir, "crt")) || exists(filepath.Join(dir, n, "crt")) {
 			continue
 		}
@@ -338,7 +338,7 @@ func (a *App) controlsFor(g *Game) map[string]any {
 	checked := false
 	if folder := coreFolder[core]; folder != "" {
 		checked = true
-		dir := filepath.Join(a.cfg.RetroArchDir, "config", "remaps", folder)
+		dir := filepath.Join(a.retroArchDir(), "config", "remaps", folder)
 		for _, n := range []string{stem(g.Path), filepath.Base(filepath.Dir(g.Path)), folder} {
 			if remap = readRemap(filepath.Join(dir, n+".rmp")); remap != nil {
 				break

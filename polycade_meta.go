@@ -90,6 +90,10 @@ func loadPolycadeMeta(off bool) {
 			ReleaseDate      any            `json:"releaseDate"`
 			Images           map[string]any `json:"images"`
 			Videos           map[string]any `json:"videos"`
+			GameType         any            `json:"gameType"`
+			Game             struct {
+				Slug any `json:"slug"`
+			} `json:"game"`
 		} `json:"gamesMetadata"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -118,11 +122,20 @@ func loadPolycadeMeta(off bool) {
 		if d := jsonStr(g.ReleaseDate); len(d) >= 4 {
 			pm.Year, _ = strconv.Atoi(d[:4])
 		}
+		// Art the list does not name, or names but has lost, can still sit in the
+		// game's own asset folder: art tools write marquee-, header- and logo- files
+		// and MAME bezels there, and Polycade AGS shows them. Only the gaps are filled.
+		dir := polycadeAssetDir(path, jsonStr(g.GameType), jsonStr(g.Game.Slug))
+		loose := looseArt(dir)
+		header := firstNonEmpty(fileIfExists(jsonStr(g.Images["header"])), loose["header"])
+		pm.Logo = firstNonEmpty(fileIfExists(jsonStr(g.Images["logo"])), loose["logo"])
 		// header is the wide tile picture Polycade itself shows; hero and logo are fallbacks
-		pm.Image = firstNonEmpty(fileIfExists(jsonStr(g.Images["header"])), fileIfExists(jsonStr(g.Images["hero"])), fileIfExists(jsonStr(g.Images["logo"])))
-		pm.Marquee = fileIfExists(jsonStr(g.Images["marquee"]))
-		pm.Logo = fileIfExists(jsonStr(g.Images["logo"]))
+		pm.Image = firstNonEmpty(header, fileIfExists(jsonStr(g.Images["hero"])), pm.Logo)
+		pm.Marquee = firstNonEmpty(fileIfExists(jsonStr(g.Images["marquee"])), loose["marquee"])
 		pm.Bezel = fileIfExists(jsonStr(g.Images["bezel"]))
+		if pm.Bezel == "" && dir != "" {
+			pm.Bezel = fileIfExists(filepath.Join(dir, stem(sp)+".zip")) // MAME only opens artwork named after the set
+		}
 		pm.Video = firstNonEmpty(fileIfExists(jsonStr(g.Videos["trailerShort"])), fileIfExists(jsonStr(g.Videos["trailerLong"])))
 		m[strings.ToLower(filepath.Clean(sp))] = pm
 	}
@@ -212,4 +225,51 @@ func applyPolycadeMeta(g *Game, sys *System, hadName bool) {
 	if g.Video == "" {
 		g.Video = pm.Video
 	}
+}
+
+// polycadeAssetDir is the folder Polycade keeps one game's art in:
+// polycade\assets\<type>\<slug> beside the folder that holds games.json. "" when
+// the list does not say, or says something that is not a plain folder name.
+func polycadeAssetDir(list, gameType, slug string) string {
+	for _, s := range []string{gameType, slug} {
+		if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\:`) {
+			return ""
+		}
+	}
+	return filepath.Join(filepath.Dir(filepath.Dir(list)), "polycade", "assets", gameType, slug)
+}
+
+// looseArt finds the pictures named header-, logo- or marquee-<anything> directly in
+// dir, keyed by that word, the newest of each when there are several. Polycade's own
+// downloads sit in numbered folders under it.
+func looseArt(dir string) map[string]string {
+	if dir == "" {
+		return nil
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	best, bestT := map[string]string{}, map[string]int64{}
+	for _, e := range ents {
+		n := strings.ToLower(e.Name())
+		kind, _, ok := strings.Cut(n, "-")
+		if e.IsDir() || !ok || (kind != "header" && kind != "logo" && kind != "marquee") {
+			continue
+		}
+		switch filepath.Ext(n) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp":
+		default:
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		prev, had := best[kind]
+		if t := info.ModTime().UnixNano(); !had || t > bestT[kind] || (t == bestT[kind] && e.Name() < filepath.Base(prev)) {
+			best[kind], bestT[kind] = filepath.Join(dir, e.Name()), t
+		}
+	}
+	return best
 }

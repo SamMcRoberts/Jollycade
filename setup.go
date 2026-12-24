@@ -323,6 +323,7 @@ func (a *App) installMAME() error {
 	if err != nil {
 		return err
 	}
+	var lastErr error
 	for _, r := range rels {
 		for _, as := range r.Assets {
 			if !reMameAsset.MatchString(strings.ToLower(as.Name)) {
@@ -333,18 +334,27 @@ func (a *App) installMAME() error {
 			if err := downloadFile(as.URL, arc, func(d, t int64) {
 				a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading MAME (%d of %d MB)", d>>20, t>>20)})
 			}); err != nil {
-				return err
+				logf("update: MAME %s: %v", as.Name, err)
+				lastErr = err
+				continue // try the next matching download
 			}
 			a.status("Unpacking MAME…")
 			if err := a.extract(arc, a.cfg.MameDir); err != nil {
-				return err
+				logf("update: MAME %s: %v", as.Name, err)
+				lastErr = err
+				continue
 			}
 			if !exists(a.mameExe()) {
-				return errors.New("mame.exe missing after unpacking")
+				lastErr = errors.New("mame.exe missing after unpacking " + as.Name)
+				logf("update: %v", lastErr)
+				continue
 			}
 			logf("update: MAME %s installed", r.Tag)
 			return nil
 		}
+	}
+	if lastErr != nil {
+		return lastErr
 	}
 	return errors.New("no MAME download found on GitHub")
 }

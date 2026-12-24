@@ -198,6 +198,7 @@ func (a *App) installOpenBOR() error {
 	if err != nil {
 		return err
 	}
+	var lastErr error
 	for _, r := range rels {
 		for _, as := range r.Assets {
 			n := strings.ToLower(as.Name)
@@ -207,20 +208,29 @@ func (a *App) installOpenBOR() error {
 			a.status("Downloading OpenBOR " + r.Tag + "…")
 			arc := a.p("data", "dl", as.Name)
 			if err := downloadFile(as.URL, arc, nil); err != nil {
-				return err
+				logf("update: OpenBOR %s: %v", as.Name, err)
+				lastErr = err
+				continue // try the next matching download
 			}
 			dir := a.p("emulators", "openbor")
 			if err := a.extract(arc, dir); err != nil {
-				return err
+				logf("update: OpenBOR %s: %v", as.Name, err)
+				lastErr = err
+				continue
 			}
 			exe := findFile(dir, "OpenBOR.exe", "win")
 			if exe == "" {
-				return errors.New("OpenBOR.exe not found in " + as.Name)
+				lastErr = errors.New("OpenBOR.exe not found in " + as.Name)
+				logf("update: %v", lastErr)
+				continue
 			}
 			a.setOpenBORExe(exe)
 			logf("update: OpenBOR %s installed at %s", r.Tag, exe)
 			return nil
 		}
+	}
+	if lastErr != nil {
+		return lastErr
 	}
 	return errors.New("no OpenBOR download found on GitHub")
 }

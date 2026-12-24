@@ -45,6 +45,7 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 | `main.go` | startup, config, saved state, HTTP routes, events |
 | `systems.go` | the table of systems, cores and file types |
 | `scan.go` | ROM scan, gamelist.xml, duplicate grouping |
+| `artfolder.go` | the owner's own artwork folder |
 | `emu.go` | launching, the pause menu, save slots |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |

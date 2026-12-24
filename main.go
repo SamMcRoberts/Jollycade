@@ -44,6 +44,7 @@ type Config struct {
 	FolderMap        map[string]string `json:"folderSystems"`                  // full folder path (lower case) -> system id
 	NoPC             bool              `json:"skipPcStores"`                   // true: do not list Steam, Xbox and GOG games
 	NoPolycadeList   bool              `json:"skipPolycadeGameList,omitempty"` // true: do not take titles and art from Polycade's game list
+	ArtFolder        string            `json:"artFolder,omitempty"`            // the owner's own artwork, see artfolder.go
 }
 
 type PlayStat struct {
@@ -320,7 +321,7 @@ func (a *App) loadConfig() {
 // Most of cfg is read once at start and never changes. These fields are set
 // again while the app runs (first-run setup, Settings, emulator updates) and
 // read at the same time by the scanner, launches and the UI, so they go
-// through cfgMu: RomRoots, FolderMap, RetroArchDir and OpenBORExe.
+// through cfgMu: RomRoots, FolderMap, RetroArchDir, OpenBORExe and ArtFolder.
 
 func (a *App) romRoots() []string {
 	a.cfgMu.RLock()
@@ -822,7 +823,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "artFolder": a.artFolder(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].
@@ -970,7 +971,7 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	case "marquee":
 		p = g.Marquee
 	case "motion":
-		p = marqueeMotion(g)
+		p = a.marqueeMotion(g)
 	case "video":
 		p = g.Video
 	case "state":
@@ -994,7 +995,7 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
 	}
-	if v := q.Get("v"); v != "" && v != fileStamp(g.Marquee, marqueeMotion(g)) { // replaced since the address was made
+	if v := q.Get("v"); v != "" && v != fileStamp(g.Marquee, a.marqueeMotion(g)) { // replaced since the address was made
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	http.ServeFile(w, r, p)

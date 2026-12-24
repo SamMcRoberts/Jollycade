@@ -3,8 +3,9 @@ package main
 // Reusing system folders that did not change since the last scan. A folder's
 // games are reused only when every folder the last scan read in it lists exactly
 // the same names, sizes and modification times, and nothing else the scan reads
-// (Polycade's game list, the system's definition, this version of Jollycade)
-// changed either. Anything else, or any doubt, and the folder is scanned again.
+// (Polycade's game list, the system's definition, which art folder is set, this
+// version of Jollycade) changed either. Anything else, or any doubt, and the
+// folder is scanned again.
 
 import (
 	"encoding/binary"
@@ -86,8 +87,8 @@ func readDirSum(d string) ([]os.DirEntry, uint64) {
 
 // scanSig covers what every folder's scan depends on besides the folder itself.
 // It must be taken after loadPolycadeMeta.
-func scanSig() string {
-	return fmt.Sprintf("%d|%s|%x", scanCacheVersion, version, polycadeMetaSig())
+func scanSig(art string) string {
+	return fmt.Sprintf("%d|%s|%x|%s", scanCacheVersion, version, polycadeMetaSig(), art)
 }
 
 // sysSig covers the parts of a system's definition that scanSystem reads.

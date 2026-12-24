@@ -584,10 +584,14 @@ func (a *App) power(what string) error {
 // screen and shows the marquee art of whichever game is up: the one attract mode is on, the
 // one whose page is open, the one being played. Nothing of this is drawn on the main screen.
 
-// marqueeMotion finds a moving marquee for one game: a video or an animated picture beside its marquee
-// picture with the same name, else in the "marquee" folder next to the ROM. It is looked up when the
-// marquee is shown, so a new file needs no rescan. The still picture stays in use everywhere else.
-func marqueeMotion(g *Game) string {
+// marqueeMotion finds a moving marquee for one game: a video or an animated picture in the art folder,
+// else beside its marquee picture with the same name, else in the "marquee" folder next to the ROM. It is
+// looked up when the marquee is shown, so a new file needs no rescan. The still picture stays in use
+// everywhere else.
+func (a *App) marqueeMotion(g *Game) string {
+	if p := artFile(a.artFolder(), g, "marquees", motionExts...); p != "" && p != g.Marquee {
+		return p
+	}
 	var bases []string
 	if g.Marquee != "" && g.Marquee != g.Image { // a video beside the tile picture is a preview clip
 		bases = append(bases, strings.TrimSuffix(g.Marquee, filepath.Ext(g.Marquee)))
@@ -597,7 +601,7 @@ func marqueeMotion(g *Game) string {
 		bases = append(bases, filepath.Join(filepath.Dir(g.Path), "marquee", strings.TrimSuffix(n, filepath.Ext(n))))
 	}
 	for _, b := range bases {
-		for _, x := range []string{".mp4", ".webm", ".gif", ".webp"} {
+		for _, x := range motionExts {
 			p := b + x
 			if st, err := os.Stat(p); err == nil && !st.IsDir() && p != g.Marquee && p != g.Video {
 				return p
@@ -639,7 +643,7 @@ func (a *App) marqueeState(id string) map[string]any {
 	a.mu.RUnlock()
 	if g != nil && !off {
 		m["id"], m["title"], m["art"] = g.ID, g.Title, g.Marquee != ""
-		mv := marqueeMotion(g)
+		mv := a.marqueeMotion(g)
 		if mv != "" {
 			m["motion"] = mediaKind(mv) // "video" or "image"
 		}

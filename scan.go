@@ -183,7 +183,8 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 		}
 	}
 	loadPolycadeMeta(a.cfg.NoPolycadeList)
-	sig := scanSig()
+	art := a.artFolder()
+	sig := scanSig(art)
 	a.mu.RLock()
 	prev := a.scanFolders
 	a.mu.RUnlock()
@@ -208,7 +209,7 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 			reused++
 		} else {
 			var dirs []dirListing
-			found, dirs = scanSystemListed(j.dir, j.sys)
+			found, dirs = scanSystemListed(j.dir, j.sys, art)
 			next[key] = &folderScan{Key: key, Sig: fsig, Dirs: dirs, games: found}
 		}
 		for _, g := range found {
@@ -230,13 +231,14 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 }
 
 func scanSystem(dir string, sys *System) []*Game {
-	games, _ := scanSystemListed(dir, sys)
+	games, _ := scanSystemListed(dir, sys, "")
 	return games
 }
 
 // scanSystemListed is scanSystem that also returns every folder it read, with a
 // sum of what it saw there, so a later scan can tell whether anything changed.
-func scanSystemListed(dir string, sys *System) ([]*Game, []dirListing) {
+// art is the owner's art folder, "" for none.
+func scanSystemListed(dir string, sys *System, art string) ([]*Game, []dirListing) {
 	ext := map[string]bool{}
 	for _, e := range sys.Ext {
 		ext[e] = true
@@ -368,6 +370,7 @@ func scanSystemListed(dir string, sys *System) ([]*Game, []dirListing) {
 		return containedPath(dir, p)
 	}
 
+	own := &artIndex{root: art, readDir: readDir, seen: map[string]map[string]string{}}
 	var out []*Game
 	for _, p := range files {
 		rel, _ := filepath.Rel(dir, p)
@@ -430,6 +433,7 @@ func scanSystemListed(dir string, sys *System) ([]*Game, []dirListing) {
 			g.Video = find(filepath.Dir(p), "video/"+ls, "video/"+ls+"-video")
 		}
 		applyPolycadeMeta(g, sys, m != nil && strings.TrimSpace(m.Name) != "")
+		applyArt(g, own.file)
 		if g.Hidden {
 			g.Score -= 200
 		}

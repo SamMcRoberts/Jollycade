@@ -110,6 +110,11 @@ type App struct {
 	jobsMu    sync.Mutex
 	jobs      map[string]bool // names of background jobs running (see startExclusive)
 
+	// What the last scan found in each system folder, so the next one can reuse
+	// folders that did not change (see scan_cache.go). Guarded by mu.
+	scanFolders map[string]*folderScan
+	scanReused  int // folders the last scan reused
+
 	subsMu sync.Mutex
 	subs   map[chan string]bool
 
@@ -435,6 +440,10 @@ type cacheFile struct {
 	Games   []*Game
 	Extra   []gameExtra
 	Unknown []string
+	// Folder reuse (scan_cache.go). Only trusted when both versions match.
+	Version int
+	App     string
+	Folders []folderScan
 }
 type gameExtra struct {
 	Sort, Key, Image, Marquee, Video string
@@ -456,19 +465,55 @@ func (a *App) loadCache() {
 		e := c.Extra[i]
 		g.Sort, g.Key, g.Image, g.Marquee, g.Video, g.Score, g.PrimSys, g.PrimAll = e.Sort, e.Key, e.Image, e.Marquee, e.Video, e.Score, e.PrimSys, e.PrimAll
 	}
+	folders := map[string]*folderScan{}
+	if c.Version == scanCacheVersion && c.App == version {
+		byID := make(map[string]*Game, len(c.Games))
+		for _, g := range c.Games {
+			byID[g.ID] = g
+		}
+	next:
+		for i := range c.Folders {
+			fs := &c.Folders[i]
+			for _, id := range fs.IDs {
+				g := byID[id]
+				if g == nil { // not in the saved library: scan the folder again
+					continue next
+				}
+				fs.games = append(fs.games, g)
+			}
+			fs.IDs = nil
+			folders[fs.Key] = fs
+		}
+	}
+	a.mu.Lock()
+	a.scanFolders = folders
+	a.mu.Unlock()
 	a.setGames(c.Games, c.Unknown)
 	logf("cache: %d games", len(c.Games))
 }
 
 func (a *App) saveCache() {
 	a.mu.RLock()
-	c := cacheFile{Unknown: a.unk}
+	c := cacheFile{Unknown: a.unk, Version: scanCacheVersion, App: version}
+	saved := map[string]bool{}
 	for _, g := range a.games {
 		if isPC(g) { // store games are read fresh at every start
 			continue
 		}
 		c.Games = append(c.Games, g)
 		c.Extra = append(c.Extra, gameExtra{g.Sort, g.Key, g.Image, g.Marquee, g.Video, g.Score, g.PrimSys, g.PrimAll})
+		saved[g.ID] = true
+	}
+next:
+	for _, fs := range a.scanFolders {
+		ids := make([]string, len(fs.games))
+		for i, g := range fs.games {
+			if !saved[g.ID] {
+				continue next
+			}
+			ids[i] = g.ID
+		}
+		c.Folders = append(c.Folders, folderScan{Key: fs.Key, Sig: fs.Sig, Dirs: fs.Dirs, IDs: ids})
 	}
 	a.mu.RUnlock()
 	tmp := a.p("data", "library.gob.tmp")

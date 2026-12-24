@@ -9,8 +9,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,7 +96,15 @@ func loadPolycadeMeta(off bool) {
 		logf("polycade game list: cannot read %s: %v", path, err)
 		return
 	}
-	for _, g := range doc.GamesMetadata {
+	// The list can hold several entries for one ROM. Going through them in a fixed
+	// order means the same one wins every scan, not whichever the map gave first.
+	ids := make([]string, 0, len(doc.GamesMetadata))
+	for id := range doc.GamesMetadata {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		g := doc.GamesMetadata[id]
 		sp := jsonStr(g.ScanPath)
 		if sp == "" {
 			continue // store and PC games have no ROM path
@@ -116,6 +127,24 @@ func loadPolycadeMeta(off bool) {
 		m[strings.ToLower(filepath.Clean(sp))] = pm
 	}
 	logf("polycade game list: %d games from %s", len(m), path)
+}
+
+// polycadeMetaSig sums everything the last loadPolycadeMeta found, including
+// which art files exist, so a scan can tell whether the list changed.
+func polycadeMetaSig() uint64 {
+	pcMetaMu.Lock()
+	defer pcMetaMu.Unlock()
+	keys := make([]string, 0, len(pcMetaMap))
+	for k := range pcMetaMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := fnv.New64a()
+	for _, k := range keys {
+		pm := pcMetaMap[k]
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%s\x00%s\x00%s\x00%s\x00%s\x00", k, pm.Title, pm.Desc, pm.Dev, pm.Pub, pm.Year, pm.Image, pm.Marquee, pm.Video, pm.Logo, pm.Bezel)
+	}
+	return h.Sum64()
 }
 
 func polycadeMetaFor(path string) *pcMeta {

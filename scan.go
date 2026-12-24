@@ -183,17 +183,46 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 		}
 	}
 	loadPolycadeMeta(a.cfg.NoPolycadeList)
+	sig := scanSig()
+	a.mu.RLock()
+	prev := a.scanFolders
+	a.mu.RUnlock()
+	next := map[string]*folderScan{}
+	reused := 0
 	seen := map[string]bool{}
 	for i, j := range jobs {
 		if progress != nil {
 			progress(j.sys.Name, i, len(jobs))
 		}
-		for _, g := range scanSystem(j.dir, j.sys) {
+		key := strings.ToLower(filepath.Clean(j.dir)) + "|" + j.sys.ID
+		fsig := sig + "|" + sysSig(j.sys)
+		var found []*Game
+		if f := prev[key]; f != nil && f.Sig == fsig && f.unchanged() {
+			// Copies, so markPrimaries below never writes to games the menu is showing.
+			found = make([]*Game, len(f.games))
+			for k, g := range f.games {
+				c := *g
+				found[k] = &c
+			}
+			next[key] = &folderScan{Key: key, Sig: fsig, Dirs: f.Dirs, games: found}
+			reused++
+		} else {
+			var dirs []dirListing
+			found, dirs = scanSystemListed(j.dir, j.sys)
+			next[key] = &folderScan{Key: key, Sig: fsig, Dirs: dirs, games: found}
+		}
+		for _, g := range found {
 			if !seen[g.ID] {
 				seen[g.ID] = true
 				games = append(games, g)
 			}
 		}
+	}
+	a.mu.Lock()
+	a.scanFolders, a.scanReused = next, reused
+	a.mu.Unlock()
+	if reused > 0 {
+		logf("scan: reused %d of %d unchanged system folders", reused, len(jobs))
 	}
 	markPrimaries(games)
 	sort.SliceStable(games, func(a, b int) bool { return games[a].Sort < games[b].Sort })
@@ -201,10 +230,32 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 }
 
 func scanSystem(dir string, sys *System) []*Game {
+	games, _ := scanSystemListed(dir, sys)
+	return games
+}
+
+// scanSystemListed is scanSystem that also returns every folder it read, with a
+// sum of what it saw there, so a later scan can tell whether anything changed.
+func scanSystemListed(dir string, sys *System) ([]*Game, []dirListing) {
 	ext := map[string]bool{}
 	for _, e := range sys.Ext {
 		ext[e] = true
 	}
+	// Each folder is listed once, before anything in it is read, so a change made
+	// during the scan shows up as a changed folder next time.
+	var listed []dirListing
+	read := map[string][]os.DirEntry{}
+	readDir := func(d string) []os.DirEntry {
+		ents, ok := read[d]
+		if !ok {
+			var sum uint64
+			ents, sum = readDirSum(d)
+			read[d] = ents
+			listed = append(listed, dirListing{d, sum})
+		}
+		return ents
+	}
+	readDir(dir) // gamelist.xml sits here
 	// 1. metadata from gamelist.xml, keyed by lower-case relative path
 	meta := map[string]*glGame{}
 	if f, err := os.Open(filepath.Join(dir, "gamelist.xml")); err == nil {
@@ -234,10 +285,7 @@ func scanSystem(dir string, sys *System) []*Game {
 	var files []string
 	var walk func(d string, depth int, inMedia bool, owner string)
 	walk = func(d string, depth int, inMedia bool, owner string) {
-		ents, err := os.ReadDir(d)
-		if err != nil {
-			return
-		}
+		ents := readDir(d)
 		for _, e := range ents {
 			name := e.Name()
 			p := filepath.Join(d, name)
@@ -312,7 +360,9 @@ func scanSystem(dir string, sys *System) []*Game {
 		}
 		// gamelist.xml ships with ROM packs, so its paths are not trusted:
 		// "./../../x" must not point the artwork server outside the system folder.
-		return containedPath(dir, filepath.Join(dir, filepath.FromSlash(rel[2:])))
+		p := filepath.Join(dir, filepath.FromSlash(rel[2:]))
+		readDir(filepath.Dir(p)) // so art added there later is noticed
+		return containedPath(dir, p)
 	}
 
 	var out []*Game
@@ -383,7 +433,7 @@ func scanSystem(dir string, sys *System) []*Game {
 		g.Sort = normKey(g.Title) + " " + fmt.Sprintf("%04d", 5000-g.Score)
 		out = append(out, g)
 	}
-	return out
+	return out, listed
 }
 
 func markPrimaries(games []*Game) {

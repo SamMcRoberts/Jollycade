@@ -226,11 +226,14 @@ func scanSystem(dir string, sys *System) []*Game {
 		}
 		f.Close()
 	}
-	// 2. media index: lower-case file stem -> path, per media folder
+	// 2. media index: "<media folder>/<lower-case stem>" -> path. Kept per owner (the
+	// non-media folder the media folders sit in) so that USA/images/x.png and
+	// Europe/images/x.png both survive; media holds the first one seen anywhere.
 	media := map[string]string{}
+	mediaAt := map[string]map[string]string{}
 	var files []string
-	var walk func(d string, depth int, inMedia bool)
-	walk = func(d string, depth int, inMedia bool) {
+	var walk func(d string, depth int, inMedia bool, owner string)
+	walk = func(d string, depth int, inMedia bool, owner string) {
 		ents, err := os.ReadDir(d)
 		if err != nil {
 			return
@@ -241,9 +244,13 @@ func scanSystem(dir string, sys *System) []*Game {
 			if e.IsDir() {
 				m := inMedia || mediaDirs[strings.ToLower(name)]
 				if m && depth < 3 {
-					walk(p, depth+1, true)
+					o := owner
+					if !inMedia {
+						o = d
+					}
+					walk(p, depth+1, true, o)
 				} else if !m && depth < sys.Depth {
-					walk(p, depth+1, false)
+					walk(p, depth+1, false, "")
 				}
 				continue
 			}
@@ -261,6 +268,12 @@ func scanSystem(dir string, sys *System) []*Game {
 					if _, dup := media[key]; !dup {
 						media[key] = p
 					}
+					if mediaAt[owner] == nil {
+						mediaAt[owner] = map[string]string{}
+					}
+					if _, dup := mediaAt[owner][key]; !dup {
+						mediaAt[owner][key] = p
+					}
 				}
 				continue
 			}
@@ -269,9 +282,23 @@ func scanSystem(dir string, sys *System) []*Game {
 			}
 		}
 	}
-	walk(dir, 1, false)
+	walk(dir, 1, false, "")
 
-	find := func(keys ...string) string {
+	// find looks in the media folders beside the ROM, then in each folder above
+	// it up to the system folder, then anywhere in the system folder.
+	find := func(romDir string, keys ...string) string {
+		for d := romDir; ; d = filepath.Dir(d) {
+			if m := mediaAt[d]; m != nil {
+				for _, k := range keys {
+					if p, ok := m[k]; ok {
+						return p
+					}
+				}
+			}
+			if d == dir || filepath.Dir(d) == d || !strings.HasPrefix(d, dir) {
+				break
+			}
+		}
 		for _, k := range keys {
 			if p, ok := media[k]; ok {
 				return p
@@ -341,13 +368,13 @@ func scanSystem(dir string, sys *System) []*Game {
 			g.Video = fromList(m.Video)
 		}
 		if g.Image == "" {
-			g.Image = find("images/"+ls+"-image", "downloaded_images/"+ls+"-mix", "downloaded_images/"+ls, "images/"+ls, "downloaded_images/"+ls+"-boxart", "images/"+ls+"-thumb", "boxart/"+ls, "covers/"+ls, "downloaded_images/"+ls+"-screenshot", "snap/"+ls)
+			g.Image = find(filepath.Dir(p), "images/"+ls+"-image", "downloaded_images/"+ls+"-mix", "downloaded_images/"+ls, "images/"+ls, "downloaded_images/"+ls+"-boxart", "images/"+ls+"-thumb", "boxart/"+ls, "covers/"+ls, "downloaded_images/"+ls+"-screenshot", "snap/"+ls)
 		}
 		if g.Marquee == "" {
-			g.Marquee = find("images/"+ls+"-marquee", "downloaded_wheels/"+ls+"-wheel", "downloaded_wheels/"+ls, "wheel/"+ls, "marquee/"+ls)
+			g.Marquee = find(filepath.Dir(p), "images/"+ls+"-marquee", "downloaded_wheels/"+ls+"-wheel", "downloaded_wheels/"+ls, "wheel/"+ls, "marquee/"+ls)
 		}
 		if g.Video == "" {
-			g.Video = find("video/"+ls, "video/"+ls+"-video")
+			g.Video = find(filepath.Dir(p), "video/"+ls, "video/"+ls+"-video")
 		}
 		applyPolycadeMeta(g, sys, m != nil && strings.TrimSpace(m.Name) != "")
 		if g.Hidden {

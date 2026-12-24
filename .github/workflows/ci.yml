@@ -10,6 +10,10 @@ on:
 env:
   GIT_DEFAULT_HASH: sha256
 
+# The jobs only read the code. Nothing here needs to write to the repository.
+permissions:
+  contents: read
+
 jobs:
   linux:
     runs-on: ubuntu-latest

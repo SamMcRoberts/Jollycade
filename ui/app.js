@@ -1143,6 +1143,21 @@ document.addEventListener('click', e => {
 /* ---------- server events ---------- */
 function listen() {
   const es = new EventSource('api/events');
+  // After a reconnect, events may have been missed (the server drops a stream
+  // that falls behind): reload what is on screen. At most once every 5s, so a
+  // stream that keeps dropping can't keep the screen reloading.
+  let opened = false, lastSync = 0, syncT = 0;
+  const resync = async () => {
+    syncT = 0; lastSync = Date.now();
+    try { await loadBoot(); } catch { return; }
+    if (S.session && !S.boot.session) { S.session = null; closeMenu(); hidePlaying(); armIdle(); } // the game ended while we weren't listening
+    else if (!S.session && S.boot.session) { S.session = S.boot.session; stopSaver(); clearTimeout(idleT); showPlaying(S.session.title, 'Now playing. Press Exit for the pause menu.', true); }
+    if (S.view === 'settings') renderSection(); else loadView(true);
+  };
+  es.onopen = () => {
+    if (!opened) { opened = true; return; }
+    if (!syncT) syncT = setTimeout(resync, Math.max(0, lastSync + 5000 - Date.now()));
+  };
   es.onmessage = async m => {
     const { type, data } = JSON.parse(m.data);
     if (type === 'scan') { S.boot.scanning = true; S.boot.scanMsg = data.msg; setStatus(); if (!S.rows.length && S.kind === 'games') showEmpty(); }

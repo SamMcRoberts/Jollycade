@@ -232,7 +232,8 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	app.routes(mux, "/"+token)
-	go http.Serve(ln, mux)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second} // no WriteTimeout: /api/events stays open as long as the page does
+	go srv.Serve(ln)
 	url := fmt.Sprintf("http://%s/%s/", ln.Addr().String(), token)
 	logf("ui at %s", url)
 	os.WriteFile(inst, []byte(url), 0o644)
@@ -569,6 +570,9 @@ func (a *App) rescan() {
 
 // ---------- events ----------
 
+// emit sends an event to every open /api/events stream. A stream whose buffer
+// is full has fallen behind; rather than silently lose this event, it is closed,
+// and the page reconnects and reloads what it shows.
 func (a *App) emit(typ string, data any) {
 	b, _ := json.Marshal(map[string]any{"type": typ, "data": data})
 	a.subsMu.Lock()
@@ -576,6 +580,9 @@ func (a *App) emit(typ string, data any) {
 		select {
 		case ch <- string(b):
 		default:
+			logf("events: a listener fell behind; closing it so it reconnects")
+			delete(a.subs, ch)
+			close(ch)
 		}
 	}
 	a.subsMu.Unlock()
@@ -1005,7 +1012,7 @@ func (a *App) hEvents(w http.ResponseWriter, r *http.Request) {
 	a.subs[ch] = true
 	a.subsMu.Unlock()
 	defer func() { a.subsMu.Lock(); delete(a.subs, ch); a.subsMu.Unlock() }()
-	fmt.Fprint(w, ": hi\n\n")
+	fmt.Fprint(w, "retry: 3000\n: hi\n\n") // the page waits 3s before reconnecting
 	fl.Flush()
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
@@ -1013,7 +1020,10 @@ func (a *App) hEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case m := <-ch:
+		case m, ok := <-ch:
+			if !ok { // emit dropped this listener
+				return
+			}
 			fmt.Fprintf(w, "data: %s\n\n", m)
 			fl.Flush()
 		case <-tick.C:

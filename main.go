@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -100,11 +101,13 @@ type App struct {
 	st    State
 	stMu  sync.Mutex
 
-	scanning bool
-	scanMsg  string
-	setupMsg string
-	jobsMu   sync.Mutex
-	jobs     map[string]bool // names of background jobs running (see startExclusive)
+	scanning  bool
+	scanMsg   string
+	setupMu   sync.Mutex
+	setupMsg  string // what first-run setup is doing, under setupMu
+	importing string // the emulator being copied from Polycade right now ("RetroArch", "MAME"), under setupMu
+	jobsMu    sync.Mutex
+	jobs      map[string]bool // names of background jobs running (see startExclusive)
 
 	subsMu sync.Mutex
 	subs   map[chan string]bool
@@ -630,6 +633,15 @@ func (a *App) startExclusive(name string, fn func()) bool {
 	return true
 }
 
+func (a *App) setSetupMsg(m string)  { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
+func (a *App) getSetupMsg() string   { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
+func (a *App) setImporting(n string) { a.setupMu.Lock(); a.importing = n; a.setupMu.Unlock() }
+func (a *App) isImporting(n string) bool {
+	a.setupMu.Lock()
+	defer a.setupMu.Unlock()
+	return a.importing == n
+}
+
 func (a *App) boot() map[string]any {
 	hid := a.hiddenSnap()
 	a.mu.RLock()
@@ -676,7 +688,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": !a.st.NoMarq, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": !a.st.NoMarq, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].
@@ -799,7 +811,10 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
 		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
 		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
-	if emuErr != nil {
+	var copying errCopying
+	if errors.As(emuErr, &copying) {
+		res["problem"], res["copying"] = emuErr.Error(), true
+	} else if emuErr != nil {
 		res["problem"] = emuErr.Error()
 	} else if miss := a.missingBIOS(s); len(miss) > 0 {
 		res["problem"] = "Missing BIOS: " + strings.Join(miss, ", ")

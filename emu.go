@@ -26,10 +26,21 @@ func (a *App) corePath(c string) string {
 	return filepath.Join(a.cfg.RetroArchDir, "cores", c+"_libretro.dll")
 }
 
+// errCopying says an emulator is missing only because it is still being copied
+// from Polycade's folder, which takes a few minutes on first start.
+type errCopying struct{ name string }
+
+func (e errCopying) Error() string {
+	return e.name + " is still being copied from Polycade's folder and will be ready in a few minutes"
+}
+
 // emuFor returns the core (or emulator) that will run a system, or why it can't run.
 func (a *App) emuFor(s *System) (string, error) {
 	switch s.Emu {
 	case "retroarch":
+		if !exists(a.raExe()) && a.isImporting("RetroArch") {
+			return "", errCopying{"RetroArch"}
+		}
 		if !exists(a.raExe()) {
 			return "", errors.New("RetroArch is not installed in " + a.cfg.RetroArchDir)
 		}
@@ -40,6 +51,9 @@ func (a *App) emuFor(s *System) (string, error) {
 		}
 		return "", fmt.Errorf("No emulator core installed for %s (needs %s)", s.Name, s.Cores[0])
 	case "mame":
+		if !exists(a.mameExe()) && a.isImporting("MAME") {
+			return "", errCopying{"MAME"}
+		}
 		if !exists(a.mameExe()) {
 			return "", errors.New("MAME is not installed in " + a.cfg.MameDir)
 		}
@@ -92,7 +106,11 @@ func (a *App) health() map[string]any {
 		total++
 		core, err := a.emuFor(s)
 		bios := a.missingBIOS(s)
-		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "note": s.Note, "ok": err == nil && len(bios) == 0}
+		var copying errCopying
+		if errors.As(err, &copying) {
+			bios = []string{} // the BIOS folder arrives with the copy
+		}
+		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "note": s.Note, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
 		if err != nil {
 			row["problem"] = err.Error()
 			if s.Emu == "retroarch" && exists(a.raExe()) {
@@ -124,6 +142,7 @@ func uniq(in []string) []string {
 func (a *App) setupEmulators() {
 	src := a.cfg.ImportFrom
 	if src == "" {
+		logf("setup: no folder to import emulators from (importEmulatorsFrom is empty)")
 		return
 	}
 	jobs := []struct{ name, from, to, probe string }{
@@ -131,13 +150,21 @@ func (a *App) setupEmulators() {
 		{"MAME", filepath.Join(src, "mame"), a.cfg.MameDir, "mame.exe"},
 	}
 	skip := map[string]bool{"retroarch_debug.exe": true, "mame.sym": true, "logs": true, "recordings": true, "screenshots": true, ".ds_store": true, "retroarch.cfg-old": true}
+	copied := false
 	for _, j := range jobs {
-		if exists(filepath.Join(j.to, j.probe)) || !exists(filepath.Join(j.from, j.probe)) {
+		if exists(filepath.Join(j.to, j.probe)) {
+			logf("setup: %s already in %s", j.name, j.to)
+			continue
+		}
+		if !exists(filepath.Join(j.from, j.probe)) {
+			logf("setup: no %s to copy: %s not found", j.name, filepath.Join(j.from, j.probe))
 			continue
 		}
 		logf("setup: copying %s from %s", j.name, j.from)
-		a.setupMsg = "Setting up " + j.name + "…"
-		a.emit("setup", map[string]any{"msg": a.setupMsg})
+		a.setImporting(j.name)
+		msg := "Copying Polycade's " + j.name + "…"
+		a.setSetupMsg(msg)
+		a.emit("setup", map[string]any{"msg": msg})
 		n := 0
 		tmpProbe := filepath.Join(j.to, j.probe)
 		err := filepath.Walk(j.from, func(p string, info os.FileInfo, err error) error {
@@ -160,22 +187,28 @@ func (a *App) setupEmulators() {
 			}
 			n++
 			if n%200 == 0 {
-				a.setupMsg = fmt.Sprintf("Setting up %s (%d files)", j.name, n)
-				a.emit("setup", map[string]any{"msg": a.setupMsg})
+				msg := fmt.Sprintf("Copying Polycade's %s (%d files)…", j.name, n)
+				a.setSetupMsg(msg)
+				a.emit("setup", map[string]any{"msg": msg})
 			}
 			return copyFile(p, dst)
 		})
 		if err == nil {
 			err = copyFile(filepath.Join(j.from, j.probe), tmpProbe)
 		}
+		a.setImporting("")
 		if err != nil {
 			logf("setup: %s copy failed: %v", j.name, err)
 		} else {
 			logf("setup: %s ready (%d files)", j.name, n)
 		}
+		copied = true
 	}
-	a.setupMsg = ""
+	a.setSetupMsg("")
 	a.emit("setup", map[string]any{"msg": ""})
+	if copied { // systems that said "still being copied" can play now: refresh what the screen shows
+		a.emit("library", map[string]any{})
+	}
 }
 
 // ---------- save states ----------

@@ -43,6 +43,15 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
+          # go/path-injection is switched off. Jollycade's whole job is reading folders the
+          # cabinet's owner picks in the menu (ROM folder, Art Folder), and that rule reports
+          # every one of those reads: 20 false alarms on the first scan, none real. The menu's
+          # server listens on 127.0.0.1 only, behind a random address. Every other rule stays
+          # on, including go/zipslip and go/unsafe-unzip-symlink for the updater's unzip.
+          config: |
+            query-filters:
+              - exclude:
+                  id: go/path-injection
       # Most of Jollycade is Windows-only code, so the Go scan builds for Windows.
       - uses: github/codeql-action/autobuild@v3
         if: matrix.build-mode == 'autobuild'

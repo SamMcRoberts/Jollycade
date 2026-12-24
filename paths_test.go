@@ -35,11 +35,12 @@ func TestContainedPath(t *testing.T) {
 		}
 	}
 
-	// a link inside the folder must not reach a file outside it
-	if err := os.Symlink(secret, filepath.Join(root, "link.png")); err != nil {
+	// a link the owner put inside the folder is followed (artwork kept on another drive)
+	link := filepath.Join(root, "link.png")
+	if err := os.Symlink(secret, link); err != nil {
 		t.Logf("symlinks unavailable, skipping that part: %v", err)
-	} else if got := containedPath(root, filepath.Join(root, "link.png")); got != "" {
-		t.Errorf("symlink out of the folder allowed: %q", got)
+	} else if got := containedPath(root, link); got != link {
+		t.Errorf("a link inside the folder: got %q, want %q", got, link)
 	}
 }
 

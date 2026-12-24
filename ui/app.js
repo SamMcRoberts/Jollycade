@@ -1169,7 +1169,7 @@ function listen() {
     syncT = 0; lastSync = Date.now();
     try { await loadBoot(); } catch { return; }
     if (S.session && !S.boot.session) { S.session = null; closeMenu(); hidePlaying(); armIdle(); } // the game ended while we weren't listening
-    else if (!S.session && S.boot.session) { S.session = S.boot.session; stopSaver(); clearTimeout(idleT); showPlaying(S.session.title, 'Now playing. Press Exit for the pause menu.', true); }
+    else if (!S.session && S.boot.session) { S.session = S.boot.session; stopSaver(); clearTimeout(idleT); showPlaying(S.session.title, '', true); }
     if (S.view === 'settings') renderSection(); else loadView(true);
   };
   es.onopen = () => {

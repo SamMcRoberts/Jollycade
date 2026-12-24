@@ -361,6 +361,9 @@ func scanSystemListed(dir string, sys *System) ([]*Game, []dirListing) {
 		// gamelist.xml ships with ROM packs, so its paths are not trusted:
 		// "./../../x" must not point the artwork server outside the system folder.
 		p := filepath.Join(dir, filepath.FromSlash(rel[2:]))
+		if !within(dir, p) {
+			return ""
+		}
 		readDir(filepath.Dir(p)) // so art added there later is noticed
 		return containedPath(dir, p)
 	}

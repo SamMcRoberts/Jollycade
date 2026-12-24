@@ -6,38 +6,36 @@ import (
 	"strings"
 )
 
-// containedPath returns p only when it is a regular file inside root, else "".
-// Both sides are resolved through symlinks and ".." first, so neither
-// "./../../x" nor a link inside root can reach a file outside it.
+// containedPath returns p, cleaned, only when it is a regular file inside root, else "".
+// ".." is worked out first, so "./../../x" cannot reach a file outside root.
 //
 // Use this for paths that come from files shipped with ROM packs, such as
 // gamelist.xml, which could otherwise point the artwork server anywhere on
 // the cabinet.
 //
-// The returned path is the caller's (cleaned) path, not the resolved one: on
-// Windows EvalSymlinks also expands short names (RUNNER~1 becomes
-// runneradmin), which would make served paths differ from the ones the rest of
-// the app built. Containment is checked on the resolved paths.
+// Links are followed, on purpose. An owner who keeps artwork on another drive
+// behind a link or junction inside the system folder put that link there, and
+// it worked before this check existed; a gamelist.xml cannot create one. It
+// also keeps the check to one file lookup per picture, which matters on a scan
+// of tens of thousands of games.
 func containedPath(root, p string) string {
 	if root == "" || p == "" {
 		return ""
 	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
+	p = filepath.Clean(p)
+	if !within(root, p) {
 		return ""
 	}
-	realPath, err := filepath.EvalSymlinks(p)
-	if err != nil {
+	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	rel, err := filepath.Rel(realRoot, realPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
-		return ""
-	}
-	if st, err := os.Stat(realPath); err != nil || !st.Mode().IsRegular() {
-		return ""
-	}
-	return filepath.Clean(p)
+	return p
+}
+
+// within reports whether p, once ".." is worked out, lies inside root.
+func within(root, p string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
 }
 
 // validSlot reports whether slot is a save-slot name Jollycade itself uses:

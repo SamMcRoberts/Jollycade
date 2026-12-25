@@ -343,6 +343,15 @@ MISSING ART FROM STEAMGRIDDB
   It says how long before it starts and runs in the background. Choose Find Missing Art again to
   stop it: what it has found is kept, and the next run carries on with the rest.
 
+  Artcade (off until you turn it on in Settings > Games > Artcade Art) is a collection of
+  arcade marquees, bezels and tile pictures that Polycade owners share for the community art
+  downloader. Other owners run it, not Jollycade or Polycade, and its art is not checked. With
+  it on, Find Missing Art looks there first and SteamGridDB fills what is still missing. Arcade
+  art is matched by the exact MAME set name, other systems by the exact title; marquees are
+  fitted whole onto the 1920x360 shape. Bezels, for games MAME runs, go in data\art\found too
+  and are only used when no other artwork file is found. A game Artcade has nothing more for
+  is asked about again after 30 days.
+
 CONTROLS
   Stick     move                 A   select            B   back
   X         search               Y   favorite          Start   settings

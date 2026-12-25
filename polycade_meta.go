@@ -201,6 +201,9 @@ func (a *App) mameBezelDir(g *Game) string {
 	if a.cfg.ImportFrom != "" {
 		dirs = append(dirs, filepath.Dir(filepath.Clean(a.cfg.ImportFrom)))
 	}
+	if p := artFile(a.foundRoot(), g, "bezels", ".zip"); p != "" { // from Artcade, last
+		dirs = append(dirs, filepath.Dir(p))
+	}
 	for _, d := range dirs {
 		if fileIfExists(filepath.Join(d, stem(g.Path)+".zip")) != "" { // MAME only opens artwork named after the set
 			return d

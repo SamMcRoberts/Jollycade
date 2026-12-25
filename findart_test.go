@@ -241,6 +241,62 @@ func TestScanUsesFoundArtInGaps(t *testing.T) {
 	if g := got["ActRaiser (U) [!].zip"]; !needsMarquee(g) {
 		t.Errorf("the tile picture standing in for a marquee still counts as missing: %q %q", g.Marquee, g.Image)
 	}
+	ar := *got["ActRaiser (U) [!].zip"]
+	ar.Image = filepath.Join("C:", "art", "ActRaiser.png") // the Art Folder's own tile picture
+	if !needsMarquee(&ar) {
+		t.Errorf("Polycade's tile picture standing in still counts as missing when another picture replaced it: %q %q", ar.Marquee, ar.Image)
+	}
+}
+
+// A picture SteamGridDB lists but cannot hand over is an error to retry, never a miss
+// and never a marquee missing its hero.
+func TestFindArtForDownloadFailures(t *testing.T) {
+	srv := fakeSGDB(t)
+	var lists http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
+		pic := func(name string, wd, ht int) map[string]any {
+			return map[string]any{"url": srv.URL + "/pic/" + name, "width": wd, "height": ht, "mime": "image/png"}
+		}
+		out := func(v any) { json.NewEncoder(w).Encode(map[string]any{"success": true, "data": v}) }
+		switch r.URL.Path {
+		case "/search/autocomplete/Broken":
+			out([]any{map[string]any{"id": 3, "name": "Broken"}})
+		case "/heroes/game/3":
+			out([]any{pic("gone", 1920, 620)})
+		case "/logos/game/3":
+			out([]any{pic("logo", 400, 200)})
+		case "/grids/game/3":
+			out([]any{pic("gone", 920, 430)})
+		default:
+			w.WriteHeader(404)
+		}
+	}
+	orig := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/pic/gone") {
+			w.WriteHeader(500)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/3") || strings.HasSuffix(r.URL.Path, "/Broken") {
+			lists(w, r)
+			return
+		}
+		orig.ServeHTTP(w, r)
+	})
+	a := &App{dir: t.TempDir()}
+	c := &sgdbClient{key: "good"}
+	g := &Game{Sys: "nes", Path: filepath.Join("C:", "games", "nes", "Broken.zip"), Title: "Broken"}
+	for _, want := range []struct{ m, i bool }{{true, false}, {false, true}} {
+		m, i, err := a.findArtFor(c, g, want.m, want.i)
+		if err == nil || m || i {
+			t.Errorf("marquee %v picture %v: got %v %v, err %v; want an error", want.m, want.i, m, i, err)
+		}
+	}
+	filepath.Walk(a.foundRoot(), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			t.Errorf("nothing is saved or marked missed after a failed download: %s", p)
+		}
+		return nil
+	})
 }
 
 // Download Box Art and Find Missing Art never fetch a picture for the same game.
@@ -259,6 +315,11 @@ func TestNeedsPictureLeavesCoversToBoxArt(t *testing.T) {
 	os.WriteFile(p+".none", nil, 0o644)
 	if !a.needsPicture(snes, true) {
 		t.Fatal("box art had no cover: SteamGridDB looks")
+	}
+	old := time.Now().Add(-artMissFor - time.Hour)
+	os.Chtimes(p+".none", old, old)
+	if a.needsPicture(snes, true) {
+		t.Fatal("box art's miss has expired and it will ask again: SteamGridDB leaves it")
 	}
 	os.WriteFile(p, []byte("png"), 0o644)
 	if a.needsPicture(snes, false) {

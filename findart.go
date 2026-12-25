@@ -54,11 +54,13 @@ func (a *App) sgdbKey() string {
 }
 
 // needsMarquee: the game shows no marquee, or only its logo or tile picture in place of one.
+// Polycade's own stand-in is its logo, else its tile picture (see applyPolycadeMeta), and
+// the Art Folder or ROM media may since have given the game a different tile picture.
 func needsMarquee(g *Game) bool {
 	if g.Marquee == "" || g.Marquee == g.Image {
 		return true
 	}
-	if pm := polycadeMetaFor(g.Path); pm != nil && pm.Marquee == "" && g.Marquee == pm.Logo {
+	if pm := polycadeMetaFor(g.Path); pm != nil && pm.Marquee == "" && (g.Marquee == pm.Logo || pm.Logo == "" && g.Marquee == pm.Image) {
 		return true
 	}
 	return false
@@ -66,7 +68,8 @@ func needsMarquee(g *Game) bool {
 
 // needsPicture: the game has no tile picture, and Download Box Art has not got one
 // and will not try for it. With box art on, a console game is left to it until its
-// cover is known to be missing, so the two never fetch a picture for the same game.
+// cover is known to be missing, and only while fetchArt still honours that miss, so the
+// two never fetch a picture for the same game.
 func (a *App) needsPicture(g *Game, boxArt bool) bool {
 	if g.Image != "" {
 		return false
@@ -75,7 +78,7 @@ func (a *App) needsPicture(g *Game, boxArt bool) bool {
 	if exists(p) {
 		return false
 	}
-	return !(boxArt && thumbSys[g.Sys] != "" && !exists(p+".none"))
+	return !(boxArt && thumbSys[g.Sys] != "" && !missedWithin(p, artMissFor))
 }
 
 func (a *App) boxArtOn() bool {
@@ -424,11 +427,14 @@ func writeFileAtomic(p string, b []byte) error {
 	return os.Rename(p+".part", p)
 }
 
-// missedRecently: SteamGridDB had nothing for this game and kind not long ago.
-func missedRecently(p string) bool {
+// missedWithin: the .none marker beside p was written less than d ago.
+func missedWithin(p string, d time.Duration) bool {
 	st, err := os.Stat(p + ".none")
-	return err == nil && time.Since(st.ModTime()) < foundMissFor
+	return err == nil && time.Since(st.ModTime()) < d
 }
+
+// missedRecently: SteamGridDB had nothing for this game and kind not long ago.
+func missedRecently(p string) bool { return missedWithin(p, foundMissFor) }
 
 // findArtFor looks up one game and saves what it can of what is missing.
 // It reports which of the two it saved.
@@ -464,26 +470,36 @@ func (a *App) findArtFor(c *sgdbClient, g *Game, wantMarquee, wantImage bool) (g
 			return gotMarquee, gotImage, err
 		}
 		if p := closestTo(heroes, float64(marqueeW)/marqueeH, 0); p != nil {
-			hero, _, _, _ = c.download(p.URL)
+			if hero, _, _, err = c.download(p.URL); err != nil { // not a logo-only marquee in its place: asked again next run
+				return gotMarquee, gotImage, fmt.Errorf("hero: %w", err)
+			}
 		}
 		logos, err := c.pictures("logos", id)
 		if err != nil {
 			return gotMarquee, gotImage, err
 		}
+		var logoErr error
 		for _, p := range logos { // SteamGridDB lists the best first
-			if logo, _, _, err = c.download(p.URL); err == nil {
+			if logo, _, _, logoErr = c.download(p.URL); logoErr == nil {
 				break
 			}
 		}
-		if hero == nil && logo == nil {
+		switch {
+		case logo == nil && logoErr != nil: // listed but could not be fetched: not a miss
+			return gotMarquee, gotImage, fmt.Errorf("logo: %w", logoErr)
+		case hero == nil && logo == nil:
 			miss(mq)
-		} else {
+		default:
 			m := buildMarquee(hero, logo)
 			var buf bytes.Buffer
-			if err := jpeg.Encode(&buf, m, &jpeg.Options{Quality: 90}); err == nil && writeFileAtomic(mq, buf.Bytes()) == nil {
-				gotMarquee = true
-				logf("findart: %s: marquee (hero %v, logo %v, usable width %.0f%%)", g.Title, hero != nil, logo != nil, usableWidth(m)*100)
+			if err := jpeg.Encode(&buf, m, &jpeg.Options{Quality: 90}); err != nil {
+				return gotMarquee, gotImage, err
 			}
+			if err := writeFileAtomic(mq, buf.Bytes()); err != nil {
+				return gotMarquee, gotImage, err
+			}
+			gotMarquee = true
+			logf("findart: %s: marquee (hero %v, logo %v, usable width %.0f%%)", g.Title, hero != nil, logo != nil, usableWidth(m)*100)
 		}
 	}
 	if wantImage {
@@ -492,20 +508,27 @@ func (a *App) findArtFor(c *sgdbClient, g *Game, wantMarquee, wantImage bool) (g
 			return gotMarquee, gotImage, err
 		}
 		// the wide grid shape Polycade's own tiles use; upright covers are skipped
-		if p := closestTo(grids, 460.0/215.0, 1.5); p != nil {
-			if img, b, format, err := c.download(p.URL); err == nil {
-				ext := ".png"
-				if format == "jpeg" {
-					ext = ".jpg"
-				}
-				if bb := img.Bounds(); float64(bb.Dx())/float64(bb.Dy()) >= 1.5 && writeFileAtomic(im+ext, b) == nil {
-					gotImage = true
-				}
-			}
-		}
-		if !gotImage {
+		p := closestTo(grids, 460.0/215.0, 1.5)
+		if p == nil { // no wide grid: the only true miss
 			miss(im)
+			return gotMarquee, gotImage, nil
 		}
+		img, b, format, err := c.download(p.URL)
+		if err != nil {
+			return gotMarquee, gotImage, fmt.Errorf("grid: %w", err)
+		}
+		if bb := img.Bounds(); float64(bb.Dx())/float64(bb.Dy()) < 1.5 { // listed as wide, but is not
+			miss(im)
+			return gotMarquee, gotImage, nil
+		}
+		ext := ".png"
+		if format == "jpeg" {
+			ext = ".jpg"
+		}
+		if err := writeFileAtomic(im+ext, b); err != nil {
+			return gotMarquee, gotImage, err
+		}
+		gotImage = true
 	}
 	return gotMarquee, gotImage, nil
 }
@@ -552,8 +575,12 @@ func (a *App) findMissingArt() {
 		a.rescan()
 	}
 	res := map[string]any{"done": true, "marquees": marquees, "images": images, "looked": len(games)}
-	if stop != nil {
+	switch {
+	case stop != nil:
 		res["error"] = stop.Error()
+	case failed > 0: // the owner should know to try again, not read it as "nothing new"
+		res["failed"] = failed
+		res["error"] = fmt.Sprintf("Found %d marquees and %d pictures, but %d lookups failed. Try Find Missing Art again later.", marquees, images, failed)
 	}
 	a.emit("findart", res)
 }

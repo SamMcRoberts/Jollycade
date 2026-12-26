@@ -119,6 +119,11 @@ type App struct {
 	setupMsg  string          // what first-run setup is doing, under setupMu
 	findMsg   string          // what Find Missing Art is doing, under setupMu; "" when idle
 	findStop  atomic.Bool     // the owner asked Find Missing Art to stop
+	pickMu    sync.Mutex      // guards pick
+	acMu      sync.Mutex      // guards acCache
+	pickWG    sync.WaitGroup  // Choose Art requests being answered; the tests wait for them
+	pick      *pickSession    // the list the open Choose Art page is working from
+	acCache   *artcadeCache   // Artcade's listing, kept between looks at single games
 	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex
 	jobs      map[string]bool // names of background jobs running (see startExclusive)
@@ -778,6 +783,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 	h("/api/findart", a.hFindArt)
 	h("/api/findartkey", a.hFindArtKey)
+	h("/api/artpick", a.hArtPick)
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {
@@ -1095,7 +1101,7 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	_, manual := a.manualFor(g)
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
-		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
+		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
 		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
 	var copying errCopying
 	if errors.As(emuErr, &copying) {
@@ -1149,6 +1155,9 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
+		if g.Picked != 0 { // the owner's own choice can change at any time: ask each time, and get "not changed" back
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 	}
 	if v := q.Get("v"); v != "" {
 		if !haveMotion {

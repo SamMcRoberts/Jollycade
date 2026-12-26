@@ -60,6 +60,8 @@ go test -run xxx -bench . -benchmem
 | `scan.go` | ROM scan, gamelist.xml, duplicate grouping |
 | `artfolder.go` | the owner's own artwork folder |
 | `findart.go` | Find Missing Art: marquees and tile pictures looked up on SteamGridDB |
+| `artcade.go` | Artcade, the second source for Find Missing Art, and bezels |
+| `artpick.go` | Choose Art: one game's art, listed from every source and chosen by the owner |
 | `emu.go` | launching, the pause menu, save slots |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |

@@ -390,6 +390,18 @@ MISSING ART FROM STEAMGRIDDB
   and are only used when no other artwork file is found. A game Artcade has nothing more for
   is asked about again after 30 days.
 
+CHOOSE ART FOR ONE GAME
+  Open a game and choose Choose Art. It shows every tile picture, marquee and (for arcade games
+  MAME runs) bezel Jollycade has for that game: your Art Folder, what came with the ROMs,
+  Polycade's own, what Find Missing Art saved, a box art cover. Then it asks SteamGridDB, and
+  Artcade if you turned it on, what else there is, and adds those to the rows. Choose one and it
+  becomes the game's art. The one marked Automatic is what Jollycade picks by itself: choose it
+  to go back.
+  A choice is a copy kept in data\art\chosen, laid out like the art folder, and it wins over
+  every other source. Nothing else is changed or deleted. SteamGridDB needs your key and finds a
+  game only under its exact name; with no key and Artcade off, only what is on the cabinet shows.
+  With a lock set, Choose Art asks for the code.
+
 CONTROLS
   Stick     move                 A   select            B   back
   X         search               Y   favorite          Start   settings

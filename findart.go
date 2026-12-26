@@ -329,6 +329,7 @@ type sgdbClient struct {
 
 type sgdbImage struct {
 	URL    string `json:"url"`
+	Thumb  string `json:"thumb"` // a small copy, for Choose Art's previews
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Mime   string `json:"mime"`

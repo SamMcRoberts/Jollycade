@@ -190,8 +190,17 @@ func polycadeMetaFor(path string) *pcMeta {
 // mameBezelDir finds the folder with a MAME artwork file for the game: the art folder, else
 // where Polycade keeps them, beside the bezel its game list names or in the folder that holds
 // its emulators. "" when there is none.
-func (a *App) mameBezelDir(g *Game) string {
+func (a *App) mameBezelDir(g *Game) string { return a.mameBezelDirFrom(g, true) }
+
+// mameBezelDirFrom is mameBezelDir with or without the owner's own choice for the game
+// (Choose Art), which comes before every other source.
+func (a *App) mameBezelDirFrom(g *Game, withChosen bool) string {
 	var dirs []string
+	if withChosen {
+		if p := artFile(a.chosenRoot(), g, "bezels", ".zip"); p != "" {
+			dirs = append(dirs, filepath.Dir(p))
+		}
+	}
 	if p := artFile(a.artFolder(), g, "bezels", ".zip"); p != "" {
 		dirs = append(dirs, filepath.Dir(p))
 	}

@@ -1,6 +1,11 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// Pictures are kept by the browser for a day. A game whose art was just chosen gets a new
+// address, so the old picture is not shown from that store.
+const artRev = (() => { try { return JSON.parse(localStorage.getItem('artRev')) || {}; } catch (e) { return {}; } })();
+const rv = id => artRev[id] ? '&r=' + artRev[id] : '';
+const bumpArt = id => { artRev[id] = Date.now().toString(36); try { localStorage.setItem('artRev', JSON.stringify(artRev)); } catch (e) { } };
 const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : '')).then(r => r.json());
 const nf = new Intl.NumberFormat();
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -165,7 +170,7 @@ function makeTile(i) {
     const art = el('span', 'art');
     if (r[4]) {
       const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 240;
-      img.src = 'img?id=' + r[0] + '&w=' + tilePx();
+      img.src = 'img?id=' + r[0] + '&w=' + tilePx() + rv(r[0]);
       img.onerror = () => { b.classList.add('noimg'); art.replaceChildren(el('span', 'noart', r[1])); };
       img.onload = () => b.classList.toggle('tall', img.naturalWidth < img.naturalHeight * 1.2); // upright box art is never trimmed to fill a tile
       art.append(img);
@@ -361,7 +366,7 @@ function ovMove(o, dx, dy) {
   let i = items.indexOf(o.cur); if (i < 0) { select(o, items[0]); return; }
   let n = i;
   if (o.cols > 1) {
-    const keys = items.filter(b => b.classList.contains('key'));
+    const keys = items.filter(b => b.classList.contains('key') || b.classList.contains('geo'));
     if (keys.includes(items[i])) {
       // keyboard grid: honour wide keys by moving along rows using geometry
       const r = items[i].getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -388,10 +393,10 @@ async function openDetail(id) {
   setMarquee(id);
   const d = await api('game', { id }); const g = d.game;
   const node = el('div', 'ov detail'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-label', g.title);
-  if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}&w=${tilePx()}")`; /* blurred and faint: the small copy the tile already uses, not a 2000 pixel original */ node.append(bg); }
+  if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}&w=${tilePx()}${rv(id)}")`; /* blurred and faint: the small copy the tile already uses, not a 2000 pixel original */ node.append(bg); }
   const left = el('div', 'd-left'), right = el('div', 'd-right');
   const title = el('div', 'd-title');
-  if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
+  if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee${rv(id)}`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
   else title.append(el('h2', '', g.title));
   left.append(title, el('p', 'd-tags', [d.sysName, g.tags].filter(Boolean).join(' · ')));
   if (d.problem) left.append(el('p', 'problem', d.problem + (d.copying ? '.' : '. See Settings for what this system needs.')));
@@ -404,12 +409,13 @@ async function openDetail(id) {
   if (slots.length) add('Load a Save State', slots.length + ' saved', () => openSlots(id, g.title, slots, s => play('slot' + s)));
   const favB = add(d.fav ? 'Remove from Favorites' : 'Add to Favorites', '', async () => { d.fav = !d.fav; await api('fav', { id, on: d.fav ? 1 : 0 }); favB.firstChild.textContent = d.fav ? 'Remove from Favorites' : 'Add to Favorites'; });
   if (d.versions && d.versions.length) add('Other Versions', String(d.versions.length), () => openVersions(g.title, d.versions));
+  if (d.canArt) add('Choose Art', '', async () => { if (await openArt(id, g.title)) { popOverlay(o); openDetail(id); if (S.kind === 'games') loadView(true); } });
   add('More', '', () => openMore(id, d, () => { popOverlay(o); openDetail(id); }, () => { popOverlay(o); loadView(true); }));
   add('Go Back', '', () => popOverlay(o));
   if (d.problem) btns.firstChild.disabled = true;
   left.append(btns);
   const media = el('div', 'media');
-  const still = () => { if (!d.hasImage) return media.replaceChildren(el('span', 'noart', g.title)); const im = new Image(); im.src = 'img?id=' + id; im.alt = ''; im.width = 640; im.height = 480; im.onerror = () => media.replaceChildren(el('span', 'noart', g.title)); media.replaceChildren(im); };
+  const still = () => { if (!d.hasImage) return media.replaceChildren(el('span', 'noart', g.title)); const im = new Image(); im.src = 'img?id=' + id + rv(id); im.alt = ''; im.width = 640; im.height = 480; im.onerror = () => media.replaceChildren(el('span', 'noart', g.title)); media.replaceChildren(im); };
   if (d.hasVideo && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const v = el('video'); v.src = `img?id=${id}&k=video`; v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('aria-hidden', 'true');
     if (d.hasImage) v.poster = 'img?id=' + id; v.onerror = still; media.append(v);
@@ -596,6 +602,64 @@ async function openMenu(sess, states) {
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
   menuInputReadyAt = performance.now() + 350;
   menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });
+}
+
+/* ---------- Choose Art ---------- */
+// One game's art, every piece Jollycade knows of, by kind. What is on the disk shows at
+// once; SteamGridDB, Artcade and box art are asked in the background and their pictures
+// join the rows. Choosing one makes it the game's art; choosing the one marked Automatic
+// goes back to what Jollycade picks. Resolves true when anything was changed.
+function openArt(id, title) {
+  return new Promise(async res => {
+    if (!(await unlock())) return res(false);
+    let changed = false, busy = false, list = await api('artpick', { id });
+    if (!list.ok) { toast(list.error, true); return res(false); }
+    const dlg = el('div', 'dialog artpick');
+    const h = el('h2', '', 'Choose Art'), sub = el('p', 'sub', title), body = el('div', 'artrows'), foot = el('p', 'note', 'Looking online…');
+    foot.setAttribute('aria-live', 'polite');
+    const done = el('button', 'btn geo', ''); done.append(el('span', 'lbl', 'Done'));
+    const wrap = el('div', 'ov dim'); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Choose Art');
+    dlg.append(h, sub, body, foot, done); wrap.append(dlg);
+    const close = () => { popOverlay(o); res(changed); };
+    done.onclick = close;
+    const draw = keep => {
+      body.replaceChildren();
+      for (const k of list.kinds) {
+        body.append(el('h3', '', k.label));
+        const row = el('div', 'artrow ' + k.kind);
+        if (!k.cands.length) row.append(el('p', 'note', list.online ? 'Nothing found.' : 'None on this cabinet.'));
+        for (const c of k.cands) {
+          const b = el('button', 'artc geo' + (c.current ? ' now' : ''));
+          b.dataset.n = c.n;
+          if (c.none) b.append(el('span', 'noart', 'None'));
+          else { const im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.src = `api/artpick?id=${id}&pic=${c.n}&t=${list.stamp}`; im.onerror = () => im.replaceWith(el('span', 'noart', 'No preview')); b.append(im); }
+          b.append(el('small', '', [c.source, c.auto ? 'Automatic' : '', c.current ? 'showing now' : ''].filter(Boolean).join(' · ')));
+          b.onclick = () => pick(k, c);
+          row.append(b);
+        }
+        body.append(row);
+      }
+      foot.textContent = list.online ? (list.notes || []).join(' ') : 'Looking online…'; foot.hidden = !foot.textContent;
+      const again = keep != null && body.querySelector(`.artc[data-n="${keep}"]`);
+      if (o) select(o, again || (o.cur && o.cur.isConnected ? o.cur : ovItems(o)[0]));
+    };
+    const pick = async (k, c) => {
+      if (busy) return; if (c.current) return toast('That is showing now');
+      busy = true; foot.hidden = false; foot.textContent = c.online ? 'Fetching it…' : 'Saving…';
+      const r = await api('artpick', { id, choose: c.n });
+      if (!r.ok) { busy = false; foot.textContent = r.error; return toast(r.error, true); }
+      changed = true; bumpArt(id);
+      const was = list.online; list = await api('artpick', was ? { id, online: 1 } : { id }); list.stamp = Date.now(); busy = false;
+      if (!list.ok) { toast(list.error, true); return close(); }
+      toast(c.auto ? `${k.label}: back to automatic` : `${k.label} chosen`); draw();
+    };
+    list.stamp = Date.now();
+    let o = null; draw();
+    o = pushOverlay(wrap, { cols: 4, name: 'artpick', onBack: close });
+    const more = await api('artpick', { id, online: 1 });
+    if (!wrap.isConnected || busy) return;
+    if (more.ok) { const cur = o.cur && o.cur.dataset.n; more.stamp = list.stamp; list = more; draw(cur); } else { foot.textContent = more.error || 'The online look did not work.'; }
+  });
 }
 
 /* ---------- SteamGridDB key ---------- */

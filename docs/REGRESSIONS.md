@@ -65,6 +65,13 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | The wrong game's art taken from SteamGridDB's loose search | 2.6.0, #35 | `TestSGDBFindGame` |
 | The SteamGridDB key file's name shown in a sentence that wrapped at its hyphen, so the file got named without it and Find Missing Art did nothing | 2.6.1 | `TestSGDBKeyFileNames`, `TestUIFindMissingArt` |
 | A wrong SteamGridDB key found out only when a lookup started | 2.6.1 | `TestFindArtKeySave`, `TestUIFindMissingArt` |
+| A bezel from Artcade handed to MAME without a look inside it (#36 as sent: any valid zip was kept) | 2.7.0 | `TestCheckBezelZip` |
+| Stop not working while the Artcade list was being read (#36 as sent) | 2.7.0 | `TestFindMissingArtStopsWhileReadingArtcade` |
+| Artcade taking a similarly named set's art, or asking again about a game it had just answered for | 2.7.0, #36 | `TestArtcadeFillsGaps`, `TestArtcadeNotesWhatItAsked` |
+| A chosen picture not winning over the Art Folder, changing a file outside `data\art\chosen`, or staying after Automatic | 2.7.0 | `TestChooseArt` |
+| A game's page still showing the old picture after one was chosen (the browser keeps pictures for a day) | 2.7.0 | `TestChooseArt`, `TestUIChooseArt` |
+| Choose Art's list going stale after a choice, so the choice did not show as chosen | 2.7.0 | `TestUIChooseArt` |
+| A chosen bezel losing to another bezel | 2.7.0 | `TestChosenBezelComesFirst` |
 
 ## Only a cabinet can show
 

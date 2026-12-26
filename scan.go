@@ -14,32 +14,40 @@ import (
 
 // Game is one launchable file.
 type Game struct {
-	ID      string   `json:"id"`
-	Sys     string   `json:"sys"`
-	Path    string   `json:"path"`
-	Title   string   `json:"title"`
-	Tags    string   `json:"tags,omitempty"` // "(USA) (Rev 1)"
-	Sort    string   `json:"-"`
-	Key     string   `json:"-"` // de-dupe key inside the system
-	Score   int      `json:"-"`
-	PrimSys bool     `json:"-"` // best version inside its system
-	PrimAll bool     `json:"-"` // best version inside its family
-	Hidden  bool     `json:"hidden,omitempty"`
-	Desc    string   `json:"desc,omitempty"`
-	Genre   string   `json:"genre,omitempty"`
-	Players string   `json:"players,omitempty"`
-	Dev     string   `json:"dev,omitempty"`
-	Pub     string   `json:"pub,omitempty"`
-	Year    int      `json:"year,omitempty"`
-	Rating  float64  `json:"rating,omitempty"`
-	Image   string   `json:"-"`
-	Marquee string   `json:"-"`
-	Video   string   `json:"-"`
-	Size    int64    `json:"size,omitempty"`
-	Dirs    []string `json:"-"` // PC store games: install folders, used to tell when the game is running
-	Exe     string   `json:"-"`
-	Args    string   `json:"-"`
-	Work    string   `json:"-"`
+	ID      string  `json:"id"`
+	Sys     string  `json:"sys"`
+	Path    string  `json:"path"`
+	Title   string  `json:"title"`
+	Tags    string  `json:"tags,omitempty"` // "(USA) (Rev 1)"
+	Sort    string  `json:"-"`
+	Key     string  `json:"-"` // de-dupe key inside the system
+	Score   int     `json:"-"`
+	PrimSys bool    `json:"-"` // best version inside its system
+	PrimAll bool    `json:"-"` // best version inside its family
+	Hidden  bool    `json:"hidden,omitempty"`
+	Desc    string  `json:"desc,omitempty"`
+	Genre   string  `json:"genre,omitempty"`
+	Players string  `json:"players,omitempty"`
+	Dev     string  `json:"dev,omitempty"`
+	Pub     string  `json:"pub,omitempty"`
+	Year    int     `json:"year,omitempty"`
+	Rating  float64 `json:"rating,omitempty"`
+	Image   string  `json:"-"`
+	Marquee string  `json:"-"`
+	Video   string  `json:"-"`
+	// Choose Art: which of the two above is the owner's own choice (pickedImage,
+	// pickedMarquee), and what the scan had picked before the choice went over it
+	Picked      uint8  `json:"-"`
+	AutoImage   string `json:"-"`
+	AutoMarquee string `json:"-"`
+	// what the Art Folder went over, when it did: kept so Choose Art can offer it
+	UnderImage   string   `json:"-"`
+	UnderMarquee string   `json:"-"`
+	Size         int64    `json:"size,omitempty"`
+	Dirs         []string `json:"-"` // PC store games: install folders, used to tell when the game is running
+	Exe          string   `json:"-"`
+	Args         string   `json:"-"`
+	Work         string   `json:"-"`
 
 	low string // Title and Tags in lower case, for search; set once by setGames
 }
@@ -213,7 +221,7 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 			reused++
 		} else {
 			var dirs []dirListing
-			found, dirs = scanSystemListed(j.dir, j.sys, art, a.foundRoot())
+			found, dirs = scanSystemListed(j.dir, j.sys, art, a.foundRoot(), a.chosenRoot())
 			next[key] = &folderScan{Key: key, Sig: fsig, Dirs: dirs, games: found}
 		}
 		for _, g := range found {
@@ -236,7 +244,7 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 }
 
 func scanSystem(dir string, sys *System) []*Game {
-	games, _ := scanSystemListed(dir, sys, "", "")
+	games, _ := scanSystemListed(dir, sys, "", "", "")
 	return games
 }
 
@@ -244,7 +252,7 @@ func scanSystem(dir string, sys *System) []*Game {
 // sum of what it saw there, so a later scan can tell whether anything changed.
 // art is the owner's art folder and found where Find Missing Art keeps what it found,
 // "" for none.
-func scanSystemListed(dir string, sys *System, art, found string) ([]*Game, []dirListing) {
+func scanSystemListed(dir string, sys *System, art, found, chosen string) ([]*Game, []dirListing) {
 	ext := map[string]bool{}
 	for _, e := range sys.Ext {
 		ext[e] = true
@@ -390,6 +398,7 @@ func scanSystemListed(dir string, sys *System, art, found string) ([]*Game, []di
 
 	own := &artIndex{root: art, readDir: readDir, seen: map[string]map[string]string{}}
 	got := &artIndex{root: found, readDir: readDir, seen: map[string]map[string]string{}}
+	picked := &artIndex{root: chosen, readDir: readDir, seen: map[string]map[string]string{}}
 	var out []*Game
 	for _, rf := range files {
 		p := rf.path
@@ -463,7 +472,21 @@ func scanSystemListed(dir string, sys *System, art, found string) ([]*Game, []di
 		if g.Image == "" {
 			g.Image = got.file(g, "images", stillExts...)
 		}
+		underImage, underMarquee := g.Image, g.Marquee
 		applyArt(g, own.file)
+		if g.Image != underImage {
+			g.UnderImage = underImage
+		}
+		if g.Marquee != underMarquee {
+			g.UnderMarquee = underMarquee
+		}
+		// the owner's own choice for this one game (Choose Art) goes over everything
+		if p := picked.file(g, "images", stillExts...); p != "" {
+			g.AutoImage, g.Image, g.Picked = g.Image, p, g.Picked|pickedImage
+		}
+		if p := picked.file(g, "marquees", stillExts...); p != "" {
+			g.AutoMarquee, g.Marquee, g.Picked = g.Marquee, p, g.Picked|pickedMarquee
+		}
 		if g.Hidden {
 			g.Score -= 200
 		}

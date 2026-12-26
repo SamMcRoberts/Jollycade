@@ -5,6 +5,8 @@ package main
 // screen. Each one ends with b.clean(): the page must not have thrown anything.
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -438,5 +440,92 @@ func TestUIEmptyLibrary(t *testing.T) {
 		b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === ` + jsString(sec[0]) + `).click()`)
 		b.until("Settings > "+sec[0], `document.querySelector('#settings .set-pane').dataset.sec === `+jsString(sec[1])+` && S.secShown === S.setSec`)
 	}
+	b.clean()
+}
+
+// Choose Art (2.7.0) from a game's page: the art on the disk shows at once, the online
+// look adds SteamGridDB's, a picture is chosen with one press and shows on the game's page,
+// and the entry marked Automatic takes the choice out again.
+func TestUIChooseArt(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	withLibrary(t, a)
+	srv := fakeSGDB(t)
+	orig := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search/autocomplete/Beta" {
+			w.Write([]byte(`{"success":true,"data":[{"id":1,"name":"Beta"}]}`))
+			return
+		}
+		orig.ServeHTTP(w, r)
+	})
+	os.WriteFile(a.p(sgdbKeyFile), []byte(goodKey), 0o644)
+	// a preview the page has stopped waiting for is still being fetched: let it finish
+	// before the stand-in SteamGridDB above is taken down (cleanups run last one first)
+	t.Cleanup(func() {
+		b.eval(`document.querySelectorAll('#overlays .artc img').forEach(i => i.removeAttribute('src'))`)
+		a.pickWG.Wait()
+	})
+	beta := gameNamed(t, a, "Beta")
+	cards := func(kind string) string {
+		return `[...document.querySelectorAll('#overlays .artrow.` + kind + ` .artc')]`
+	}
+	labels := func(kind string) string {
+		return cards(kind) + `.map(x => x.querySelector('small').textContent).join(' | ')`
+	}
+	shot := func(name string) { // kept when JOLLYCADE_SHOTS names a folder, for a look by eye
+		if dir := os.Getenv("JOLLYCADE_SHOTS"); dir != "" {
+			var r struct{ Data string }
+			json.Unmarshal(b.call("Page.captureScreenshot", map[string]any{"format": "png"}), &r)
+			d, _ := base64.StdEncoding.DecodeString(r.Data)
+			os.WriteFile(filepath.Join(dir, name), d, 0o644)
+		}
+	}
+
+	b.open(url)
+	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)
+	b.eval(`openDetail(` + jsString(beta.ID) + `)`)
+	b.until("Beta's page", `S.stack.length === 1 && S.stack[0].name === 'detail'`)
+	b.press("Choose Art")
+	b.untilDialog("Choose Art")
+	b.until("the online look to finish", `!!document.querySelector('#overlays .artpick') && `+cards("images")+`.length === 2 && `+cards("marquees")+`.length === 3`)
+	b.until("the previews to load", `[...document.querySelectorAll('#overlays .artc img')].length === 5 && [...document.querySelectorAll('#overlays .artc img')].every(i => i.complete && i.naturalWidth > 0)`)
+	if got := b.eval(labels("images")); got != "SteamGridDB | SteamGridDB" {
+		t.Fatalf("tile pictures on offer: %v", got)
+	}
+	shot("chooseart-1.png")
+	// the stick moves by rows: down from the first tile picture lands on the first marquee
+	b.eval(`select(S.stack[1], ` + cards("images") + `[0])`)
+	b.key("ArrowRight")
+	b.key("ArrowDown")
+	if got := b.eval(`S.stack[1].cur === ` + cards("marquees") + `[1]`); got != true {
+		t.Fatalf("down from the second tile picture did not land on the second marquee: %v", b.eval(`S.stack[1].cur.outerHTML.slice(0, 120)`))
+	}
+	b.eval(cards("images") + `[0].click()`)
+	b.until("it to say the picture is chosen", `document.querySelector('#toast').textContent === 'Tile Picture chosen'`)
+	b.until("the choice to show in the list", labels("images")+`.startsWith('Your choice · showing now')`)
+	if got := fmt.Sprint(b.eval(labels("images"))); !strings.Contains(got, "No picture · Automatic") || !strings.Contains(got, "SteamGridDB") {
+		t.Fatalf("after choosing, the list should keep the online pictures and offer Automatic: %v", got)
+	}
+	if !exists(filepath.Join(a.chosenRoot(), "nes", "images", "Beta.png")) {
+		t.Fatal("the choice was not saved")
+	}
+	shot("chooseart-2.png")
+	b.press("Done")
+	b.until("Beta's page to show the new picture", `S.stack.length === 1 && S.stack[0].name === 'detail' && !!document.querySelector('#overlays .detail .media img') && document.querySelector('#overlays .detail .media img').src.includes('&r=')`)
+	b.until("the picture to load", `(i => i.complete && i.naturalWidth === 920)(document.querySelector('#overlays .detail .media img'))`)
+	// and back to automatic
+	b.press("Choose Art")
+	b.untilDialog("Choose Art")
+	b.until("the list", cards("images")+`.length >= 2`)
+	b.eval(cards("images") + `.find(x => x.querySelector('small').textContent.includes('Automatic')).click()`)
+	b.until("it to say so", `document.querySelector('#toast').textContent === 'Tile Picture: back to automatic'`)
+	if exists(filepath.Join(a.chosenRoot(), "nes", "images", "Beta.png")) || gameNamed(t, a, "Beta").Image != "" {
+		t.Fatal("Automatic left the choice in place")
+	}
+	// no preview still on its way when the stand-in SteamGridDB is taken down
+	b.until("the previews to settle", `[...document.querySelectorAll('#overlays .artc img')].every(i => i.complete)`)
+	b.press("Done")
+	b.until("Beta's page again", `S.stack.length === 1 && S.stack[0].name === 'detail'`)
 	b.clean()
 }

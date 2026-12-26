@@ -1,0 +1,251 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/color"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// pickApp is the three-game test library (Alpha has a picture beside its ROM, Beta and
+// Gamma have nothing) with a SteamGridDB key, on a stand-in SteamGridDB that knows Beta.
+func pickApp(t *testing.T) *App {
+	a, _ := uiApp(t)
+	withLibrary(t, a)
+	srv := fakeSGDB(t)
+	orig := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search/autocomplete/Beta" {
+			w.Write([]byte(`{"success":true,"data":[{"id":1,"name":"Beta"}]}`))
+			return
+		}
+		orig.ServeHTTP(w, r)
+	})
+	os.WriteFile(a.p(sgdbKeyFile), []byte(goodKey), 0o644)
+	return a
+}
+
+func gameNamed(t *testing.T, a *App, title string) *Game {
+	t.Helper()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, g := range a.games {
+		if g.Title == title {
+			return g
+		}
+	}
+	t.Fatalf("no game %q", title)
+	return nil
+}
+
+type pickRow struct {
+	N                   int
+	Source              string
+	Current, Auto, None bool
+	Online              bool
+}
+
+// artPick asks the Choose Art route and returns its rows by kind.
+func artPick(t *testing.T, a *App, query string) (map[string][]pickRow, map[string]any) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	a.hArtPick(w, httptest.NewRequest("GET", "/api/artpick?"+query, nil))
+	var r struct {
+		OK    bool
+		Error string
+		Notes []string
+		Kinds []struct {
+			Kind  string
+			Cands []pickRow
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil {
+		t.Fatalf("%s: %v: %s", query, err, w.Body.String())
+	}
+	rows := map[string][]pickRow{}
+	for _, k := range r.Kinds {
+		rows[k.Kind] = k.Cands
+	}
+	return rows, map[string]any{"ok": r.OK, "error": r.Error, "notes": strings.Join(r.Notes, " ")}
+}
+
+// The whole of Choose Art without the page: what is on the disk is listed, the online
+// look adds to it, a choice is copied to data\art\chosen and wins in the scan, the
+// Automatic entry takes it out again, and nothing outside that folder is touched.
+func TestChooseArt(t *testing.T) {
+	a := pickApp(t)
+	alpha, beta := gameNamed(t, a, "Alpha"), gameNamed(t, a, "Beta")
+	alphaOwn := alpha.Image
+	before, _ := os.ReadFile(alphaOwn)
+
+	// Alpha: one picture, beside its ROM, showing and automatic
+	rows, res := artPick(t, a, "id="+alpha.ID)
+	if res["ok"] != true || len(rows["images"]) != 1 || rows["images"][0].Source != "With the ROMs" || !rows["images"][0].Current || !rows["images"][0].Auto || len(rows["marquees"]) != 0 {
+		t.Fatalf("Alpha, on the disk: %+v %v", rows, res)
+	}
+	if _, ok := rows["bezels"]; ok {
+		t.Fatalf("a console game was offered bezels: %+v", rows)
+	}
+	// Beta: nothing on the disk; online there are two tile pictures (the wide one first),
+	// two heroes to make a marquee from, and the logo alone
+	rows, _ = artPick(t, a, "id="+beta.ID)
+	if len(rows["images"])+len(rows["marquees"]) != 0 {
+		t.Fatalf("Beta, on the disk: %+v", rows)
+	}
+	rows, res = artPick(t, a, "id="+beta.ID+"&online=1")
+	if len(rows["images"]) != 2 || len(rows["marquees"]) != 3 || !rows["images"][0].Online || rows["marquees"][2].Source != "SteamGridDB, logo alone" {
+		t.Fatalf("Beta, online: %+v %v", rows, res)
+	}
+	// every candidate can be looked at
+	for _, kind := range []string{"images", "marquees"} {
+		for _, c := range rows[kind] {
+			w := httptest.NewRecorder()
+			a.hArtPick(w, httptest.NewRequest("GET", "/api/artpick?id="+beta.ID+"&pic="+strconv.Itoa(c.N), nil))
+			if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
+				t.Fatalf("%s candidate %d cannot be looked at: %d %s", kind, c.N, w.Code, w.Header().Get("Content-Type"))
+			}
+			if kind == "marquees" {
+				if cfg, _, err := image.DecodeConfig(bytes.NewReader(w.Body.Bytes())); err != nil || cfg.Width != marqueeW || cfg.Height != marqueeH {
+					t.Fatalf("a marquee preview is %dx%d (%v), want the marquee's shape", cfg.Width, cfg.Height, err)
+				}
+			}
+		}
+	}
+	// choose the wide tile picture
+	_, res = artPick(t, a, "id="+beta.ID+"&choose="+strconv.Itoa(rows["images"][0].N))
+	if res["ok"] != true {
+		t.Fatalf("choosing: %v", res)
+	}
+	chosen := filepath.Join(a.chosenRoot(), "nes", "images", "Beta.png")
+	beta = gameNamed(t, a, "Beta")
+	if !exists(chosen) || !samePath(beta.Image, chosen) || beta.Picked&pickedImage == 0 || beta.AutoImage != "" {
+		t.Fatalf("after choosing: file there %v, game %+v", exists(chosen), beta)
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(mustRead(t, chosen))); err != nil || cfg.Width != 920 {
+		t.Fatalf("the chosen file is not the wide picture: %v %v", cfg, err)
+	}
+	// a game with a choice is asked about each time, not kept by the browser for a day
+	w := httptest.NewRecorder()
+	a.hImg(w, httptest.NewRequest("GET", "/img?id="+beta.ID, nil))
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("the chosen picture is served with %q (%d)", w.Header().Get("Cache-Control"), w.Code)
+	}
+	// the list now shows the choice, and a "nothing" to go back to
+	rows, _ = artPick(t, a, "id="+beta.ID)
+	if len(rows["images"]) != 2 || rows["images"][0].Source != "Your choice" || !rows["images"][0].Current || !rows["images"][1].None || !rows["images"][1].Auto {
+		t.Fatalf("Beta after choosing: %+v", rows["images"])
+	}
+	// make a marquee from a hero and the logo
+	rows, _ = artPick(t, a, "id="+beta.ID+"&online=1")
+	var hero pickRow
+	for _, c := range rows["marquees"] {
+		if c.Online && c.Source == "SteamGridDB" {
+			hero = c
+			break
+		}
+	}
+	if _, res = artPick(t, a, "id="+beta.ID+"&choose="+strconv.Itoa(hero.N)); res["ok"] != true {
+		t.Fatalf("choosing a marquee: %v", res)
+	}
+	mq := filepath.Join(a.chosenRoot(), "nes", "marquees", "Beta.jpg")
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(mustRead(t, mq))); err != nil || cfg.Width != marqueeW || cfg.Height != marqueeH {
+		t.Fatalf("the chosen marquee: %v %v", cfg, err)
+	}
+	beta = gameNamed(t, a, "Beta")
+	if !samePath(beta.Marquee, mq) || beta.Picked != pickedImage|pickedMarquee {
+		t.Fatalf("the marquee was not taken: %+v", beta)
+	}
+	// Automatic takes the tile picture choice out again and leaves the marquee
+	rows, _ = artPick(t, a, "id="+beta.ID)
+	if _, res = artPick(t, a, "id="+beta.ID+"&choose="+strconv.Itoa(rows["images"][1].N)); res["ok"] != true {
+		t.Fatalf("back to automatic: %v", res)
+	}
+	beta = gameNamed(t, a, "Beta")
+	if exists(chosen) || beta.Image != "" || beta.Picked != pickedMarquee || !exists(mq) {
+		t.Fatalf("after Automatic: file there %v, game %+v", exists(chosen), beta)
+	}
+
+	// Alpha: a second picture in the Art Folder wins by itself; choosing the one beside the
+	// ROM puts that one back on top, as a copy
+	art := filepath.Join(filepath.Dir(a.dir), "art")
+	os.MkdirAll(filepath.Join(art, "nes", "images"), 0o755)
+	os.WriteFile(filepath.Join(art, "nes", "images", "Alpha.png"), pngOf(40, 20, color.NRGBA{9, 9, 9, 255}), 0o644)
+	a.setArtFolder(art)
+	a.rescan()
+	alpha = gameNamed(t, a, "Alpha")
+	rows, _ = artPick(t, a, "id="+alpha.ID)
+	if len(rows["images"]) != 2 || rows["images"][0].Source != "Your Art Folder" || !rows["images"][0].Auto || rows["images"][1].Source != "With the ROMs" || rows["images"][1].Current {
+		t.Fatalf("Alpha with an Art Folder: %+v", rows["images"])
+	}
+	if _, res = artPick(t, a, "id="+alpha.ID+"&choose="+strconv.Itoa(rows["images"][1].N)); res["ok"] != true {
+		t.Fatalf("choosing the picture beside the ROM: %v", res)
+	}
+	alpha = gameNamed(t, a, "Alpha")
+	if !within(a.chosenRoot(), alpha.Image) || !bytes.Equal(mustRead(t, alpha.Image), before) || !exists(filepath.Join(art, "nes", "images", "Alpha.png")) {
+		t.Fatalf("Alpha after choosing the ROM's picture: %+v", alpha)
+	}
+	if after, _ := os.ReadFile(alphaOwn); !bytes.Equal(before, after) {
+		t.Fatal("the picture beside the ROM was changed")
+	}
+	// an out-of-date or made-up number chooses nothing
+	if _, res = artPick(t, a, "id="+alpha.ID+"&choose=99"); res["ok"] != false {
+		t.Fatalf("candidate 99: %v", res)
+	}
+	if _, res = artPick(t, a, "id="+beta.ID+"&choose=0"); res["ok"] != false {
+		t.Fatalf("a number from another game's list: %v", res)
+	}
+	if !guarded["/api/artpick"] {
+		t.Fatal("Choose Art is not behind the lock")
+	}
+}
+
+func mustRead(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// With no key and Artcade off there is nowhere to ask, and the page is told why.
+func TestChooseArtSaysWhatWasNotAsked(t *testing.T) {
+	a := pickApp(t)
+	os.Remove(a.p(sgdbKeyFile))
+	beta := gameNamed(t, a, "Beta")
+	rows, res := artPick(t, a, "id="+beta.ID+"&online=1")
+	if len(rows["images"])+len(rows["marquees"]) != 0 || !strings.Contains(res["notes"].(string), "no key yet") {
+		t.Fatalf("no key: %+v %v", rows, res)
+	}
+	os.WriteFile(a.p(sgdbKeyFile), []byte(goodKey), 0o644)
+	gamma := gameNamed(t, a, "Gamma") // the stand-in SteamGridDB does not know it
+	if _, res = artPick(t, a, "id="+gamma.ID+"&online=1"); !strings.Contains(res["notes"].(string), "no game by this exact name") {
+		t.Fatalf("an unknown game: %v", res)
+	}
+}
+
+// A chosen bezel comes before every other bezel, and the lookup without the choice says
+// what MAME would otherwise get.
+func TestChosenBezelComesFirst(t *testing.T) {
+	a := &App{dir: t.TempDir()}
+	g := &Game{Sys: "mame", Path: filepath.Join("C:", "roms", "arcade", "pacman.zip"), Title: "Pac-Man"}
+	found := filepath.Join(a.foundRoot(), "arcade", "bezels", "pacman.zip")
+	chosen := filepath.Join(a.chosenRoot(), "arcade", "bezels", "pacman.zip")
+	for _, p := range []string{found, chosen} {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("zip"), 0o644)
+	}
+	if d := a.mameBezelDir(g); !samePath(d, filepath.Dir(chosen)) {
+		t.Fatalf("MAME is pointed at %s", d)
+	}
+	if d := a.mameBezelDirFrom(g, false); !samePath(d, filepath.Dir(found)) {
+		t.Fatalf("without the choice MAME would get %s", d)
+	}
+}

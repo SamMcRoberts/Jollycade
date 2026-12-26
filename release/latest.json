@@ -1,12 +1,12 @@
 {
-  "version": "2.7.2",
-  "zip": "Jollycade-2.7.2.zip",
-  "sha256": "edd89247ebd995791742b5507d107d69b7c4a2d54be825cf41d675a8a6c8e78e",
-  "size": 4428400,
+  "version": "2.8.0",
+  "zip": "Jollycade-2.8.0.zip",
+  "sha256": "a6b634a2c2bd1cddeea369b723da041d35f2605e286ec50098c038cbf6d230bb",
+  "size": 4493618,
   "notes": [
-    "Oddly named games find art: Choose Art shows the nearest SteamGridDB games when the name is not exact",
-    "Choose Art shows art from every SteamGridDB game of the same name, with its year",
-    "A choice in Choose Art shows at once, with no wait for a library scan",
-    "From 2.7.1: Find Missing Art carries on by itself after a restart, and is faster"
+    "Cabinet Lights: set the cabinet's LED strip from Settings, General. On and off, color, brightness and effects, over Bluetooth",
+    "Close the Lotus Lantern phone app first, then choose Find the Lights",
+    "Keyboard Lights lists the backlit keyboard's own Fn shortcuts",
+    "The Bluetooth side is new and has not run on a cabinet yet: if the lights do not respond, try another Controller Type"
   ]
 }

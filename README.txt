@@ -1,8 +1,24 @@
-JOLLYCADE 2.7.2
+JOLLYCADE 2.8.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.8.0
+------------
+The cabinet's lights, from the menu.
+  Cabinet       Settings, General, Cabinet Lights sets the LED strip
+  Lights        on the back of the cabinet: on and off, color,
+                brightness, moving effects and their speed. It
+                reaches the strip over Bluetooth, the way the Lotus
+                Lantern phone app does. Close the phone app first,
+                then choose Find the Lights.
+  Keyboard      Keyboard Lights lists the backlit keyboard's own
+  Lights        shortcuts. The keyboard sets its lights by itself,
+                with Fn held down, and no program can press Fn.
+  First try     The Bluetooth side has not run on a cabinet yet. If
+                the lights do not respond, try another Controller
+                Type on the Cabinet Lights page.
 
 NEW IN 2.7.2
 ------------

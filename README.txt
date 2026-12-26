@@ -1,8 +1,21 @@
-JOLLYCADE 2.6.0
+JOLLYCADE 2.6.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.6.1
+------------
+An easier way to give Find Missing Art its SteamGridDB key.
+  Key screen    Settings > Games > SteamGridDB Key. Type the key or
+                paste it with Ctrl+V and choose Save. No file to make
+                or name.
+  Checked       Jollycade asks SteamGridDB about the key before saving
+                it, so a wrong one is caught there and not at the
+                start of a lookup.
+  File name     A key file named steamgriddbkey.txt, without the
+                hyphen, now works too. The old note showed the name
+                broken across two lines right at the hyphen.
 
 NEW IN 2.6.0
 ------------

@@ -1,12 +1,11 @@
 {
-  "version": "2.6.0",
-  "zip": "Jollycade-2.6.0.zip",
-  "sha256": "37a91fb592332fbbe26961d47c4d7851dad5c847c564cfa569e03b45b5fb3da8",
-  "size": 4367466,
+  "version": "2.6.1",
+  "zip": "Jollycade-2.6.1.zip",
+  "sha256": "f201f7bc05fc32e4268d9c7ce636974404e7f093b6a886a2c45c36a97df926ee",
+  "size": 4371151,
   "notes": [
-    "New: Find Missing Art looks up missing marquees and tile pictures on SteamGridDB",
-    "It needs a free SteamGridDB key of your own, and does nothing until you add one",
-    "What it finds only fills gaps: art you already have is never replaced",
-    "Settings > Games: the art choices now sit together under Artwork"
+    "New: Settings > Games > SteamGridDB Key, to type or paste the key for Find Missing Art",
+    "The key is checked with SteamGridDB before it is saved",
+    "Fixed: a key file named steamgriddbkey.txt, without the hyphen, now works too"
   ]
 }

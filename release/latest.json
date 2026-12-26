@@ -1,12 +1,12 @@
 {
-  "version": "2.7.1",
-  "zip": "Jollycade-2.7.1.zip",
-  "sha256": "3ea3ba2635a106e4aa3e2c58d7aa0273a4304c4935f70b29e34c623884dd710e",
-  "size": 4423266,
+  "version": "2.7.2",
+  "zip": "Jollycade-2.7.2.zip",
+  "sha256": "edd89247ebd995791742b5507d107d69b7c4a2d54be825cf41d675a8a6c8e78e",
+  "size": 4428400,
   "notes": [
-    "Find Missing Art carries on by itself after Jollycade is closed, updated or loses power",
-    "Faster on big libraries: copies of one game no longer ask SteamGridDB the same thing each",
-    "Fixed: marquees that failed every time because a large picture was cut off in the download",
-    "From 2.7.0: Choose Art on every game's page, and Artcade Art in Settings > Games"
+    "Oddly named games find art: Choose Art shows the nearest SteamGridDB games when the name is not exact",
+    "Choose Art shows art from every SteamGridDB game of the same name, with its year",
+    "A choice in Choose Art shows at once, with no wait for a library scan",
+    "From 2.7.1: Find Missing Art carries on by itself after a restart, and is faster"
   ]
 }

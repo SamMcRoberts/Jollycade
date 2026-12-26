@@ -1,8 +1,23 @@
-JOLLYCADE 2.7.1
+JOLLYCADE 2.7.2
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.7.2
+------------
+Choose Art, after its first use on a cabinet.
+  More to pick  Art is shown from every SteamGridDB game of the same
+                name, with its year. Before, a console version from
+                years after the arcade game was told there was none.
+  Odd names     A game filed under an odd name still finds art. When
+                SteamGridDB has nothing by the exact name, Choose Art
+                shows what its search offers, each under SteamGridDB's
+                own name for you to check. "007 - GoldenEye" now finds
+                "GoldenEye 007" in Find Missing Art too: the same
+                words in another order count as the same game.
+  Quicker       A choice shows at once. It used to wait for a scan of
+                the library, about five seconds on a big one.
 
 NEW IN 2.7.1
 ------------

@@ -1,10 +1,10 @@
 # Caveats
 
-## Tested on one machine
+## Tested on two machines
 
-Everything was developed against a single Polycade cabinet running Polycade software 2.23.2, RetroArch 1.22.2 and MAME 0.275. Other Polycade models, other Polycade software versions, other Windows versions and other control panels are untested.
+Jollycade was developed against one Polycade cabinet running Polycade software 2.23.2, RetroArch 1.22.2 and MAME 0.275, with a library of about 61,000 files. Most features have been used there, and the per-version notes below say what was seen and what was not. A contributor, nathanpalmer, has run his own pull requests (#33 to #36) on a second Polycade (RetroArch 1.8.5, MAME 0.275). Other Polycade models, other Polycade software versions, other Windows versions and other control panels are untested.
 
-## Confirmed working on that cabinet
+## Confirmed working on the first cabinet
 
 - Library scan (about 61,000 files across 54 systems), duplicate hiding, launching, the pause menu
 - Menu navigation from the control panel

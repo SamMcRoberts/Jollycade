@@ -45,8 +45,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsg
 
 Read [docs/CAVEATS.md](docs/CAVEATS.md) before relying on this. The big ones:
 
-- Built and tested mostly on **one** Polycade cabinet, with a few features run on a contributor's.
-- Several features have only been tested against simulations, not real hardware. The caveats file lists which.
+- Run on **two** Polycade cabinets so far: the author's, where most features have been used, and a contributor's. Other Polycade models, software versions and control panels are untested.
+- Some features have still only met automated tests and stand-ins, not real hardware. The caveats file lists which.
 - The screensaver gallery depends on a Polycade server that could change or disappear.
 - BIOS files are yours to supply.
 

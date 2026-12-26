@@ -585,7 +585,7 @@ WHAT IT CHANGES ON THE PC
   Weekly Update Check turns that off).
 
 KNOWN LIMITS
-  - Developed and tested on one Polycade cabinet.
+  - Developed on one Polycade cabinet and run on two.
   - Not every system has been play-tested. If a game will not start, data\last-run.log has
     the emulator's own output.
   - OpenBOR support is experimental.

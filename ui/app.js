@@ -598,6 +598,57 @@ async function openMenu(sess, states) {
   menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });
 }
 
+/* ---------- SteamGridDB key ---------- */
+// The key is typed on the on-screen keys, typed on a real keyboard, or pasted with Ctrl+V.
+// Save sends it in the body of a POST; Jollycade checks it with SteamGridDB and writes the
+// key file itself. Resolves true when a key was saved. Nothing of it stays on the page.
+function openKey() {
+  return new Promise(res => {
+    let q = '', busy = false;
+    const dlg = el('div', 'dialog'); dlg.style.width = 'min(52rem,86vw)';
+    const h = el('h2', '', 'SteamGridDB Key'), box = el('div', 'query'), sub = el('p', 'sub', ' ');
+    sub.setAttribute('aria-live', 'polite');
+    const keys = el('div', 'keys');
+    const hint = 'Copy it from Preferences, API on steamgriddb.com. With a keyboard, Ctrl+V pastes it.';
+    const paint = msg => {
+      box.replaceChildren(q ? document.createTextNode(q) : el('span', 'ph', 'Type or paste your key…'), el('span', 'caret'));
+      sub.textContent = msg || (q ? `${q.length} of 32 characters` : hint);
+    };
+    const clean = t => t.replace(/[^0-9a-z]/gi, '').slice(0, 64);
+    const type = ch => { if (!busy && q.length < 64) { q += ch; paint(); } };
+    const onPaste = e => {
+      if (!wrap.isConnected) return document.removeEventListener('paste', onPaste);
+      if (S.stack[S.stack.length - 1] !== o || busy) return;
+      e.preventDefault(); q = clean((e.clipboardData || { getData: () => '' }).getData('text')); paint(); select(o, go);
+    };
+    const close = ok => { document.removeEventListener('paste', onPaste); popOverlay(o); res(ok); };
+    const save = async () => {
+      if (busy) return; if (!q) return paint('Nothing entered yet.');
+      busy = true; paint('Checking the key with SteamGridDB…');
+      let r; try { r = await fetch('api/findartkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: q }) }).then(x => x.json()); } catch (e) { r = { ok: false, error: 'Jollycade did not answer.' }; }
+      busy = false;
+      if (r.ok) { q = ''; close(true); toast('Key saved'); } else paint(r.error);
+    };
+    for (const ch of '1234567890QWERTYUIOPASDFGHJKLZXCVBNM') { const b = el('button', 'key', ch); b.onclick = () => type(ch.toLowerCase()); keys.append(b); }
+    const mk = (label, fn) => { const b = el('button', 'key wide', label); b.onclick = fn; keys.append(b); return b; };
+    mk('Delete', () => { if (!busy) { q = q.slice(0, -1); paint(); } }); mk('Clear', () => { if (!busy) { q = ''; paint(); } }); mk('Cancel', () => close(false)); const go = mk('Save', save);
+    go.style.background = 'var(--panel2)';
+    dlg.append(h, box, sub, keys); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'SteamGridDB Key');
+    const o = pushOverlay(wrap, {
+      cols: 10, name: 'sgdbkey', onBack: () => { if (busy) return; if (q) { q = q.slice(0, -1); paint(); } else close(false); },
+      onKey: e => {
+        if (e.key === 'Enter') { save(); return true; }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return false; // let the paste happen
+        if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { if (/[0-9a-z]/i.test(e.key)) { type(e.key); select(o, go); } return true; }
+        if (e.key === 'Backspace') { if (!busy) { q = q.slice(0, -1); paint(); } return true; }
+        return false;
+      }, start: save,
+    });
+    document.addEventListener('paste', onPaste);
+    paint();
+  });
+}
+
 /* ---------- search ---------- */
 function openSearch() {
   let q = S.q || ''; let countT;
@@ -886,7 +937,7 @@ async function renderSection() {
         return;
       }
       if (!fa.key) {
-        if (await ask('Find Missing Art', `This looks up marquees and tile pictures on SteamGridDB. Make a free account at steamgriddb.com, copy your API key from Preferences, API, and save it on its own in ${fa.keyFile}. Then choose this again.`, [['OK', 0], ['Open Jollycade Folder', 1]])) open('arcade')();
+        if (await ask('Find Missing Art', 'This looks up marquees and tile pictures on SteamGridDB, with a free key of your own. Make a free account at steamgriddb.com and copy your API key from Preferences, API. Then choose SteamGridDB Key and type or paste it in.', [['OK', 0], ['Enter the Key', 1]]) && await openKey()) again();
         return;
       }
       if (!wants) return toast('Nothing to look up. A game SteamGridDB had nothing for is asked about again after 30 days.');
@@ -894,6 +945,11 @@ async function renderSection() {
       const long = mins >= 90 ? ` That is about ${Math.round(mins / 60)} hours for a library this size. It runs in the background, and choosing Find Missing Art again stops it.` : mins >= 3 ? ` That is about ${Math.round(mins)} minutes. It runs in the background, and choosing Find Missing Art again stops it.` : '';
       if (!(await ask('Find Missing Art?', `Looks up ${wants} on SteamGridDB. What is found only fills gaps: art you already have is never replaced.${long}`, [['Cancel', 0], ['Find Art', 1]]))) return;
       const r = await api('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
+    });
+    add('SteamGridDB Key', fa.key ? 'saved' : 'none', async () => {
+      if (fa.busy) return toast('Find Missing Art is using the key. Stop it first.');
+      if (fa.key && !(await ask('SteamGridDB Key', 'A key is saved and Find Missing Art is ready. A new one takes its place once SteamGridDB has accepted it.', [['Keep It', 0], ['Enter a New Key', 1]]))) return;
+      if (await openKey()) again();
     });
     const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
     add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });

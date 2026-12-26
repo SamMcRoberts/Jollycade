@@ -5,10 +5,12 @@ package main
 // screen. Each one ends with b.clean(): the page must not have thrown anything.
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -251,14 +253,55 @@ func TestUIFindMissingArt(t *testing.T) {
 		}
 		orig.ServeHTTP(w, r)
 	})
-	os.WriteFile(a.p(sgdbKeyFile), []byte("good"), 0o644)
-	small := `(() => { const x = ` + jsButtons + `.find(x => ` + jsLabel + `(x) === 'Find Missing Art'); const s = x && x.querySelector('small'); return s ? s.textContent : '' })()`
+	smallOf := func(label string) string {
+		return `(() => { const x = ` + jsButtons + `.find(x => ` + jsLabel + `(x) === '` + label + `'); const s = x && x.querySelector('small'); return s ? s.textContent : '' })()`
+	}
+	small := smallOf("Find Missing Art")
+	paste := func(text string) {
+		b.eval(`(() => { const d = new DataTransfer(); d.setData('text', ` + strconv.Quote(text) + `); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })()`)
+	}
+	entered := `(document.querySelector('#overlays .query') || {}).textContent`
+	said := `(document.querySelector('#overlays .dialog p.sub') || {}).textContent || ''`
 
 	b.open(url)
 	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)
 	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
 	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
 	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
+	// 2.6.1: with no key, Find Missing Art leads to the key screen. A pasted key is cleaned,
+	// a key SteamGridDB refuses is not saved, and one it accepts is saved and gone from the page.
+	b.until("it to want a key", small+` === 'needs a key' && `+smallOf("SteamGridDB Key")+` === 'none'`)
+	b.press("Find Missing Art")
+	b.untilDialog("Find Missing Art")
+	if got := b.eval(`document.querySelector('#overlays .dialog').textContent`); strings.Contains(fmt.Sprint(got), ".txt") {
+		t.Fatalf("the note still sends the owner off to name a file: %v", got)
+	}
+	b.press("Enter the Key")
+	b.untilDialog("SteamGridDB Key")
+	// a real keyboard types straight in: letters and digits only, Backspace takes one off
+	b.eval(`for (const k of ['A', '1', '-', ' ', 'z', 'Backspace']) window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))`)
+	b.until("what was typed", entered+` === 'A1' && `+said+` === '2 of 32 characters'`)
+	paste(" \"bad00123456789abcdef0123456789ab\"\r\n")
+	b.until("the pasted key, cleaned", entered+` === 'bad00123456789abcdef0123456789ab' && `+said+` === '32 of 32 characters'`)
+	b.press("Save")
+	b.until("the refusal", said+`.includes('did not accept')`)
+	if exists(a.p(sgdbKeyFile)) {
+		t.Fatal("a refused key was saved")
+	}
+	paste(goodKey)
+	b.until("the new key in place of the old", entered+` === '`+goodKey+`'`)
+	b.press("Save")
+	b.until("the key screen to close and say so", `!S.stack.length && document.querySelector('#toast').textContent === 'Key saved'`)
+	if k, _ := os.ReadFile(a.p(sgdbKeyFile)); strings.TrimSpace(string(k)) != goodKey {
+		t.Fatalf("the key file holds %q", k)
+	}
+	if got := fmt.Sprint(b.eval(`document.documentElement.outerHTML.includes('` + goodKey + `')`)); got != "false" {
+		t.Fatal("the key is still on the page after saving")
+	}
+	b.until("the key to show as saved", smallOf("SteamGridDB Key")+` === 'saved'`)
+	if asked("good0123") {
+		t.Fatal("the key went out in an address")
+	}
 	b.until("what there is to look up", small+` === '3 marquees, 2 pictures to look up'`)
 	b.press("Find Missing Art")
 	b.untilDialog("Find Missing Art?")

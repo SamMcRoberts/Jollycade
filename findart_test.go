@@ -41,7 +41,7 @@ func fakeSGDB(t *testing.T) *httptest.Server {
 		return map[string]any{"url": srv.URL + "/pic/" + name, "width": w, "height": h, "mime": "image/png"}
 	}
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer good" && !strings.HasPrefix(r.URL.Path, "/pic/") {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer good") && !strings.HasPrefix(r.URL.Path, "/pic/") { // "good", or a full-length key that starts with it
 			w.WriteHeader(401)
 			return
 		}
@@ -689,5 +689,101 @@ func TestFindMissingArtStops(t *testing.T) {
 	a.findMissingArt()
 	if done, _ := lastEvent(t, a, ch); done["stopped"] != nil || done["looked"] != float64(47) {
 		t.Fatalf("the run after a stop: %v", done)
+	}
+}
+
+// ---------- 2.6.1: the key is entered in Settings, and the file's name is forgiving ----------
+
+const goodKey = "good0123456789abcdef0123456789ab" // 32, as SteamGridDB's are
+
+// The key file is found under its documented name and with the hyphen left out (the name
+// used to be shown wrapped at the hyphen), and what Notepad or a paste adds is dropped.
+func TestSGDBKeyFileNames(t *testing.T) {
+	a := &App{dir: t.TempDir()}
+	if k := a.sgdbKey(); k != "" {
+		t.Fatalf("no file, but a key: %q", k)
+	}
+	os.WriteFile(a.p("steamgriddbkey.txt"), []byte("\ufeff \"second\"\r\n"), 0o644)
+	if k := a.sgdbKey(); k != "second" {
+		t.Fatalf("the name without its hyphen: %q", k)
+	}
+	os.WriteFile(a.p(sgdbKeyFile), []byte("  \r\n"), 0o644) // an empty file does not hide the other
+	if k := a.sgdbKey(); k != "second" {
+		t.Fatalf("an empty key file: %q", k)
+	}
+	os.WriteFile(a.p(sgdbKeyFile), []byte("first\n"), 0o644)
+	if k := a.sgdbKey(); k != "first" {
+		t.Fatalf("the documented name comes first: %q", k)
+	}
+}
+
+// Settings > Games > SteamGridDB Key: only a key SteamGridDB accepts is saved, it goes in
+// the documented file, and nothing about it is written to the log.
+func TestFindArtKeySave(t *testing.T) {
+	srv := fakeSGDB(t)
+	a := &App{dir: t.TempDir()}
+	os.MkdirAll(a.p("data"), 0o755)
+	logTo, _ := os.Create(filepath.Join(t.TempDir(), "log"))
+	logMu.Lock()
+	oldLog := logFile
+	logFile = logTo
+	logMu.Unlock()
+	defer func() { logMu.Lock(); logFile = oldLog; logMu.Unlock(); logTo.Close() }()
+	send := func(method, body string) map[string]any {
+		w := httptest.NewRecorder()
+		a.hFindArtKey(w, httptest.NewRequest(method, "/api/findartkey", strings.NewReader(body)))
+		var r map[string]any
+		json.Unmarshal(w.Body.Bytes(), &r)
+		return r
+	}
+	saved := func() string { b, _ := os.ReadFile(a.p(sgdbKeyFile)); return string(b) }
+	for name, body := range map[string]string{
+		"not a key at all":  `{"key":"hello"}`,
+		"a pasted sentence": `{"key":"my key is good0123456789abcdef0123456789ab"}`,
+		"nothing":           `{"key":"  "}`,
+		"not JSON":          `good0123456789abcdef0123456789ab`,
+		"refused":           `{"key":"bad00123456789abcdef0123456789ab"}`,
+	} {
+		if r := send("POST", body); r["ok"] != false || r["error"] == "" || saved() != "" {
+			t.Fatalf("%s: %v, file %q", name, r, saved())
+		}
+	}
+	if r := send("GET", ""); r["ok"] != false || saved() != "" {
+		t.Fatalf("a GET saved a key: %v", r)
+	}
+	if r := send("POST", `{"key":"bad00123456789abcdef0123456789ab"}`); !strings.Contains(r["error"].(string), "did not accept") {
+		t.Fatalf("a refused key should say so: %v", r)
+	}
+	// SteamGridDB cannot be reached: the answer is not known, so nothing is saved and it says why
+	base := sgdbBase
+	sgdbBase = "http://127.0.0.1:1"
+	if r := send("POST", `{"key":"`+goodKey+`"}`); r["ok"] != false || !strings.Contains(r["error"].(string), "Could not reach") || saved() != "" {
+		t.Fatalf("offline: %v, file %q", r, saved())
+	}
+	sgdbBase = base
+	// a server that answers 404 to everything has said nothing about the key
+	orig := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
+	if r := send("POST", `{"key":"`+goodKey+`"}`); r["ok"] != false || saved() != "" {
+		t.Fatalf("a 404 counted as a yes: %v", r)
+	}
+	srv.Config.Handler = orig
+	// accepted: saved, as pasted with quotes and a line end around it
+	if r := send("POST", `{"key":" \"`+goodKey+`\"\r\n"}`); r["ok"] != true {
+		t.Fatalf("a good key: %v", r)
+	}
+	if saved() != goodKey+"\r\n" || a.sgdbKey() != goodKey {
+		t.Fatalf("saved %q, read back %q", saved(), a.sgdbKey())
+	}
+	// a refused key afterwards leaves the saved one alone
+	if r := send("POST", `{"key":"bad00123456789abcdef0123456789ab"}`); r["ok"] != false || a.sgdbKey() != goodKey {
+		t.Fatalf("a refused key replaced the saved one: %v %q", r, a.sgdbKey())
+	}
+	logged, _ := os.ReadFile(logTo.Name())
+	if s := string(logged); !strings.Contains(s, "checked and saved") || strings.Contains(s, "good0123") || strings.Contains(s, "bad0012") {
+		t.Fatalf("the log should say a key was saved and never show one: %s", s)
+	}
+	if !guarded["/api/findartkey"] {
+		t.Fatal("saving a key is not behind the lock")
 	}
 }

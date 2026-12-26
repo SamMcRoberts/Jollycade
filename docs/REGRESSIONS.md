@@ -63,6 +63,8 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Find Missing Art and Download Box Art fetching a picture for the same game (#35 review) | 2.6.0, #35 | `TestNeedsPictureLeavesCoversToBoxArt` |
 | Found art replacing art the owner already had, or a stand-in logo beating a found marquee | 2.6.0, #35 | `TestScanUsesFoundArtInGaps` |
 | The wrong game's art taken from SteamGridDB's loose search | 2.6.0, #35 | `TestSGDBFindGame` |
+| The SteamGridDB key file's name shown in a sentence that wrapped at its hyphen, so the file got named without it and Find Missing Art did nothing | 2.6.1 | `TestSGDBKeyFileNames`, `TestUIFindMissingArt` |
+| A wrong SteamGridDB key found out only when a lookup started | 2.6.1 | `TestFindArtKeySave`, `TestUIFindMissingArt` |
 
 ## Only a cabinet can show
 

@@ -352,8 +352,11 @@ YOUR OWN ARTWORK
 MISSING ART FROM STEAMGRIDDB
   Settings > Games > Find Missing Art looks up the games that have no marquee or tile picture
   on SteamGridDB (steamgriddb.com), a free community art site. It needs your own API key: make
-  an account there, copy the key from Preferences > API, and save it on its own line in
-  steamgriddb-key.txt in the Jollycade folder.
+  an account there and copy the key from Preferences > API. Then choose Settings > Games >
+  SteamGridDB Key and type it or paste it with Ctrl+V (the cabinet's keyboard is the easy way).
+  Jollycade checks the key with SteamGridDB and saves it only when it is accepted.
+  The key is kept as plain text in steamgriddb-key.txt in the Jollycade folder. You can also
+  make that file by hand, with the key on its own line.
   A marquee is made from the game's widest SteamGridDB picture, cut to the marquee's shape, with
   the game's logo over it; with no picture, the logo alone on black. Tile pictures are the wide
   kind Polycade uses. What is found goes in data\art\found, laid out like the art folder, and

@@ -50,11 +50,94 @@ func (a *App) foundRoot() string { return a.p("data", "art", "found") }
 
 // sgdbKey reads the owner's key, "" when there is none.
 func (a *App) sgdbKey() string {
-	b, err := os.ReadFile(a.p(sgdbKeyFile))
-	if err != nil {
-		return ""
+	for _, name := range sgdbKeyFiles {
+		if b, err := os.ReadFile(a.p(name)); err == nil {
+			if k := cleanKey(string(b)); k != "" {
+				return k
+			}
+		}
 	}
-	return strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) // Notepad may add a byte-order mark
+	return ""
+}
+
+// sgdbKeyFiles are the names the key file is looked for under, the documented one first.
+// The second is that name with its hyphen left out: on the cabinet the name used to be
+// shown in a sentence that wrapped right at the hyphen, and it read as a line break.
+var sgdbKeyFiles = []string{sgdbKeyFile, "steamgriddbkey.txt"}
+
+// cleanKey is a key as pasted or saved, without what tends to come along with it: a
+// byte-order mark from Notepad, spaces, line ends, quotes.
+func cleanKey(k string) string {
+	return strings.Trim(strings.TrimSpace(strings.TrimPrefix(k, "\ufeff")), "\"'` \t\r\n")
+}
+
+// plausibleKey: letters and digits only, and neither a stray word nor a pasted page.
+// SteamGridDB's keys are 32 of them.
+func plausibleKey(k string) bool {
+	if len(k) < 16 || len(k) > 128 {
+		return false
+	}
+	for _, c := range k {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// checkKey asks SteamGridDB one small question with the key. errSGDBKey: it was refused.
+// Any other error: the answer is not known (no network, SteamGridDB down).
+func checkKey(key string) error {
+	c := &sgdbClient{key: key, cl: http.Client{Timeout: 15 * time.Second}}
+	var r struct {
+		Success bool `json:"success"`
+	}
+	if err := c.get("search/autocomplete/pac-man", &r); err != nil {
+		return err
+	}
+	if !r.Success { // get lets a 404 pass as "nothing there", which says nothing about the key
+		return errors.New("SteamGridDB gave no answer about the key")
+	}
+	return nil
+}
+
+// hFindArtKey saves a key entered in Settings > Games > SteamGridDB Key, as the file a
+// hand-made key lives in. Only a key SteamGridDB accepts is saved, so a mistyped one is
+// found out here and not at the start of a lookup. The key comes in the body of a POST,
+// never in an address, and is not logged.
+func (a *App) hFindArtKey(w http.ResponseWriter, r *http.Request) {
+	fail := func(msg string) { writeJSON(w, map[string]any{"ok": false, "error": msg}) }
+	if r.Method != http.MethodPost {
+		fail("The key is sent, not asked for.")
+		return
+	}
+	var in struct {
+		Key string `json:"key"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+		fail("That did not arrive as a key.")
+		return
+	}
+	key := cleanKey(in.Key)
+	if !plausibleKey(key) {
+		fail("That does not look like a SteamGridDB key. It is 32 letters and digits, with nothing else.")
+		return
+	}
+	switch err := checkKey(key); {
+	case errors.Is(err, errSGDBKey):
+		fail("SteamGridDB did not accept that key. Check it against Preferences, API on steamgriddb.com.")
+		return
+	case err != nil:
+		logf("findart: could not check a key: %v", err)
+		fail("Could not reach SteamGridDB to check the key, so it was not saved. Try again when the cabinet is online.")
+		return
+	}
+	if err := writeFileAtomic(a.p(sgdbKeyFile), []byte(key+"\r\n")); err != nil {
+		fail("The key was accepted but could not be saved: " + err.Error())
+		return
+	}
+	logf("findart: a SteamGridDB key was checked and saved")
+	writeJSON(w, map[string]any{"ok": true})
 }
 
 // needsMarquee: the game shows no marquee, or only its logo or tile picture in place of one.

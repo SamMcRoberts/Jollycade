@@ -776,6 +776,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		writeJSON(w, res)
 	})
 	h("/api/findart", a.hFindArt)
+	h("/api/findartkey", a.hFindArtKey)
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {

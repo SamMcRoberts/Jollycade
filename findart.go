@@ -458,6 +458,52 @@ func sgdbNorm(s string) string {
 // then a store re-release from later; one from another time and no store is another
 // game of the same name and is not taken.
 func (c *sgdbClient) findGame(title string, year int) (int, error) {
+	best := 0
+	err := c.sameNameEach(title, func(ms []sgdbMatch) bool {
+		bestD := math.MaxInt
+		for _, d := range ms {
+			gap := 0 // no year for the game: nothing to tell them apart by, so the first
+			if year > 0 {
+				gap = 4 // no release date: taken only when none is near the year
+				if d.Year > 0 {
+					switch {
+					case d.Year >= year-3 && d.Year <= year+3:
+						gap = max(d.Year-year, year-d.Year)
+					case d.Year > year && d.Store:
+						gap = 5 // sold in a store years later: a re-release of the old game, taken last
+					default:
+						continue // another game of the same name
+					}
+				}
+			}
+			if gap < bestD {
+				best, bestD = d.ID, gap
+			}
+		}
+		return best != 0
+	})
+	return best, err
+}
+
+// sgdbMatch is one of SteamGridDB's games whose name is exactly the title asked for.
+type sgdbMatch struct {
+	ID    int
+	Year  int  // of its release; 0 when SteamGridDB gives none, as for many old games
+	Store bool // sold in a store such as Steam
+}
+
+// sameName is the first set of games sameNameEach finds: all that share the title's name,
+// whatever their year. Choose Art shows the owner art from each.
+func (c *sgdbClient) sameName(title string) (out []sgdbMatch, err error) {
+	err = c.sameNameEach(title, func(ms []sgdbMatch) bool { out = ms; return true })
+	return
+}
+
+// sameNameEach asks SteamGridDB for the games named exactly as the title, in the order it
+// lists them, and hands them to take. When take does not want them, the title's first
+// part is asked about ("Contra - Hard Corps" as "Contra"). Which of them is the game is
+// take's to say: findGame goes by the year.
+func (c *sgdbClient) sameNameEach(title string, take func([]sgdbMatch) bool) error {
 	queries := []string{title}
 	for _, sep := range []string{" - ", ": ", " / ", "  "} { // Polycade's titles have two spaces where a slash was
 		if i := strings.Index(title, sep); i > 0 {
@@ -481,37 +527,24 @@ func (c *sgdbClient) findGame(title string, year int) (int, error) {
 			} `json:"data"`
 		}
 		if err := c.get("search/autocomplete/"+url.PathEscape(q), &r); err != nil {
-			return 0, err
+			return err
 		}
-		best, bestD := 0, math.MaxInt
+		var out []sgdbMatch
 		for _, d := range r.Data {
 			if sgdbNorm(d.Name) != nq {
 				continue
 			}
-			gap := 0 // no year for the game: nothing to tell them apart by, so the first
-			if year > 0 {
-				gap = 4 // no release date: taken only when none is near the year
-				if d.Release > 0 {
-					ry := time.Unix(d.Release, 0).UTC().Year()
-					switch {
-					case ry >= year-3 && ry <= year+3:
-						gap = max(ry-year, year-ry)
-					case ry > year && len(d.Types) > 0:
-						gap = 5 // sold in a store years later: a re-release of the old game, taken last
-					default:
-						continue // another game of the same name
-					}
-				}
+			m := sgdbMatch{ID: d.ID, Store: len(d.Types) > 0}
+			if d.Release > 0 {
+				m.Year = time.Unix(d.Release, 0).UTC().Year()
 			}
-			if gap < bestD {
-				best, bestD = d.ID, gap
-			}
+			out = append(out, m)
 		}
-		if best != 0 {
-			return best, nil
+		if len(out) > 0 && take(out) {
+			return nil
 		}
 	}
-	return 0, nil
+	return nil
 }
 
 // closestTo picks the picture whose shape is nearest the ratio, the larger of two

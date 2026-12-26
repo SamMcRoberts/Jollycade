@@ -68,7 +68,9 @@ type pickCand struct {
 	body    []byte // the downloaded file, kept so choosing after looking does not fetch twice
 }
 
-// pickSession is the list one page of Choose Art is working from. A new page replaces it.
+// pickSession is the list one page of Choose Art is working from, by game. A few are
+// kept: with one, the menu and a second page (the marquee display's, a test's) looking
+// at different games made each other's lists "out of date".
 type pickSession struct {
 	id     string
 	cands  []*pickCand
@@ -213,53 +215,70 @@ func (a *App) onlineCands(ctx context.Context, g *Game, have []*pickCand) (out [
 	if key := a.sgdbKey(); key == "" {
 		notes = append(notes, "SteamGridDB was not asked: no key yet (Settings, Games, SteamGridDB Key).")
 	} else {
+		// Every game of this exact name, not only the one whose year fits. Find Missing Art
+		// goes by the year so that it never takes another game's art unseen (a console port
+		// years after the arcade game gets nothing). Here the owner is looking, and decides.
 		c := &sgdbClient{key: key, cl: http.Client{Timeout: 20 * time.Second}}
-		id, err := c.findGame(g.Title, g.Year)
+		ms, err := c.sameName(g.Title)
 		switch {
 		case errors.Is(err, errSGDBKey):
 			notes = append(notes, "SteamGridDB did not accept the key.")
 		case err != nil:
 			logf("artpick: %s: %v", g.Title, err)
 			notes = append(notes, "SteamGridDB could not be reached.")
-		case id == 0:
+		case len(ms) == 0:
 			notes = append(notes, "SteamGridDB has no game by this exact name.")
 		default:
+			if strict, _ := c.findGame(g.Title, g.Year); strict != 0 { // the one Find Missing Art would use, first
+				sort.SliceStable(ms, func(i, j int) bool { return ms[i].ID == strict && ms[j].ID != strict })
+			}
+			if len(ms) > 3 {
+				ms = ms[:3]
+			}
 			usable := func(p sgdbImage) bool {
 				return p.URL != "" && p.Width > 0 && p.Height > 0 && p.Width*p.Height <= maxArtPixels
 			}
 			th := func(p sgdbImage) string { return firstNonEmpty(p.Thumb, p.URL) }
-			grids, err1 := c.pictures("grids", id)
-			heroes, err2 := c.pictures("heroes", id)
-			logos, err3 := c.pictures("logos", id)
-			if err := errors.Join(err1, err2, err3); err != nil {
-				logf("artpick: %s: %v", g.Title, err)
+			nGrids, nHeroes, failed := 0, 0, false
+			for _, m := range ms {
+				src := "SteamGridDB"
+				if len(ms) > 1 && m.Year > 0 { // several of the name: the year tells them apart
+					src = fmt.Sprintf("SteamGridDB (%d)", m.Year)
+				}
+				grids, err1 := c.pictures("grids", m.ID)
+				heroes, err2 := c.pictures("heroes", m.ID)
+				logos, err3 := c.pictures("logos", m.ID)
+				if err := errors.Join(err1, err2, err3); err != nil {
+					logf("artpick: %s: %v", g.Title, err)
+					failed = true
+				}
+				// wide pictures first: that is the tile's shape
+				sort.SliceStable(grids, func(i, j int) bool { return grids[i].Width*grids[j].Height > grids[j].Width*grids[i].Height })
+				for _, p := range grids {
+					if usable(p) && nGrids < 12 {
+						nGrids++
+						out = append(out, &pickCand{kind: "images", source: src, thumb: th(p), full: p.URL})
+					}
+				}
+				var logo sgdbImage
+				for _, p := range logos { // SteamGridDB lists the best first
+					if usable(p) {
+						logo = p
+						break
+					}
+				}
+				for _, p := range heroes {
+					if usable(p) && nHeroes < 8 {
+						nHeroes++
+						out = append(out, &pickCand{kind: "marquees", source: src, thumb: th(p), full: p.URL, logo: logo.URL, logoTh: th(logo)})
+					}
+				}
+				if logo.URL != "" {
+					out = append(out, &pickCand{kind: "marquees", source: src + ", logo alone", logo: logo.URL, logoTh: th(logo)})
+				}
+			}
+			if failed {
 				notes = append(notes, "SteamGridDB did not answer for everything.")
-			}
-			// wide pictures first: that is the tile's shape
-			sort.SliceStable(grids, func(i, j int) bool { return grids[i].Width*grids[j].Height > grids[j].Width*grids[i].Height })
-			n := 0
-			for _, p := range grids {
-				if usable(p) && n < 12 {
-					n++
-					out = append(out, &pickCand{kind: "images", source: "SteamGridDB", thumb: th(p), full: p.URL})
-				}
-			}
-			var logo sgdbImage
-			for _, p := range logos { // SteamGridDB lists the best first
-				if usable(p) {
-					logo = p
-					break
-				}
-			}
-			n = 0
-			for _, p := range heroes {
-				if usable(p) && n < 8 {
-					n++
-					out = append(out, &pickCand{kind: "marquees", source: "SteamGridDB", thumb: th(p), full: p.URL, logo: logo.URL, logoTh: th(logo)})
-				}
-			}
-			if logo.URL != "" {
-				out = append(out, &pickCand{kind: "marquees", source: "SteamGridDB, logo alone", logo: logo.URL, logoTh: th(logo)})
 			}
 		}
 	}
@@ -586,6 +605,69 @@ func (a *App) choose(g *Game, c *pickCand) error {
 	return nil
 }
 
+const pickSessions = 4
+
+func (a *App) pickFor(id string) *pickSession {
+	a.pickMu.Lock()
+	defer a.pickMu.Unlock()
+	for _, s := range a.picks {
+		if s.id == id {
+			return s
+		}
+	}
+	return nil
+}
+
+func (a *App) setPick(s *pickSession) {
+	a.pickMu.Lock()
+	defer a.pickMu.Unlock()
+	keep := a.picks[:0:0]
+	for _, old := range a.picks {
+		if old.id != s.id {
+			keep = append(keep, old)
+		}
+	}
+	keep = append(keep, s)
+	if len(keep) > pickSessions {
+		keep = keep[len(keep)-pickSessions:]
+	}
+	a.picks = keep
+}
+
+// showChoice puts the game's art as the chosen folder now has it, without a scan: a
+// copy of the game with its picture and marquee set takes the old one's place in the
+// list. A scan gives the same answer (it reads the chosen folder last), but on a big
+// library it takes one to five seconds, longer while Find Missing Art is saving art, and
+// the owner is waiting on a button press.
+func (a *App) showChoice(g *Game) *Game {
+	autoImage, autoMarquee := autoArt(g)
+	ng := *g
+	ng.Picked, ng.Image, ng.Marquee, ng.AutoImage, ng.AutoMarquee = 0, autoImage, autoMarquee, "", ""
+	if p := artFile(a.chosenRoot(), g, "images", stillExts...); p != "" {
+		ng.AutoImage, ng.Image, ng.Picked = autoImage, p, ng.Picked|pickedImage
+	}
+	if p := artFile(a.chosenRoot(), g, "marquees", stillExts...); p != "" {
+		ng.AutoMarquee, ng.Marquee, ng.Picked = autoMarquee, p, ng.Picked|pickedMarquee
+	}
+	a.mu.Lock()
+	games := make([]*Game, len(a.games)) // a new list: the one being shown is never changed in place
+	copy(games, a.games)
+	for i, old := range games {
+		if old == g || old.ID == g.ID {
+			games[i] = &ng
+			break
+		}
+	}
+	a.games = games
+	if a.byID != nil {
+		a.byID[ng.ID] = &ng
+	}
+	n := len(games)
+	a.mu.Unlock()
+	a.emit("library", map[string]any{"count": n})
+	return &ng
+}
+
 func (a *App) pickList(s *pickSession) map[string]any {
 	type row struct {
 		N       int    `json:"n"`
@@ -628,9 +710,7 @@ func (a *App) hArtPick(w http.ResponseWriter, r *http.Request) {
 		fail("Art can be chosen for ROM games only.")
 		return
 	}
-	a.pickMu.Lock()
-	s := a.pick
-	a.pickMu.Unlock()
+	s := a.pickFor(g.ID)
 	cand := func(v string) *pickCand {
 		n, err := strconv.Atoi(v)
 		if err != nil || s == nil || s.id != g.ID || n < 0 || n >= len(s.cands) {
@@ -677,14 +757,9 @@ func (a *App) hArtPick(w http.ResponseWriter, r *http.Request) {
 		}
 		logf("artpick: %s: %s set to %s", g.Title, c.kind, c.source)
 		if c.kind != "bezels" { // a bezel is looked for when the game starts
-			a.rescan()
+			g = a.showChoice(g)
 		}
 		// the list again as the disk now stands, keeping what the online look brought
-		a.mu.RLock()
-		if now := a.byID[g.ID]; now != nil {
-			g = now
-		}
-		a.mu.RUnlock()
 		fresh := &pickSession{id: g.ID, cands: a.localCands(g), online: s.online, notes: s.notes}
 		for _, old := range s.cands {
 			if old.none {
@@ -698,9 +773,7 @@ func (a *App) hArtPick(w http.ResponseWriter, r *http.Request) {
 				fresh.cands = append(fresh.cands, &pickCand{kind: old.kind, source: old.source, path: old.path, thumb: old.thumb, full: old.full, logo: old.logo, logoTh: old.logoTh, artcade: old.artcade, preview: old.preview, body: old.body})
 			}
 		}
-		a.pickMu.Lock()
-		a.pick = fresh
-		a.pickMu.Unlock()
+		a.setPick(fresh)
 		writeJSON(w, map[string]any{"ok": true})
 	case q.Get("online") == "1":
 		if s == nil || s.id != g.ID {
@@ -709,16 +782,12 @@ func (a *App) hArtPick(w http.ResponseWriter, r *http.Request) {
 		if !s.online {
 			more, notes := a.onlineCands(r.Context(), g, s.cands)
 			s = &pickSession{id: g.ID, cands: append(append([]*pickCand{}, s.cands...), more...), online: true, notes: notes}
-			a.pickMu.Lock()
-			a.pick = s
-			a.pickMu.Unlock()
+			a.setPick(s)
 		}
 		writeJSON(w, a.pickList(s))
 	default:
 		s = &pickSession{id: g.ID, cands: a.localCands(g)}
-		a.pickMu.Lock()
-		a.pick = s
-		a.pickMu.Unlock()
+		a.setPick(s)
 		writeJSON(w, a.pickList(s))
 	}
 }

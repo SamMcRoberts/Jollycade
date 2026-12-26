@@ -123,7 +123,7 @@ type App struct {
 	pickMu    sync.Mutex      // guards pick
 	acMu      sync.Mutex      // guards acCache
 	pickWG    sync.WaitGroup  // Choose Art requests being answered; the tests wait for them
-	pick      *pickSession    // the list the open Choose Art page is working from
+	picks     []*pickSession  // the lists open Choose Art pages are working from, newest last
 	acCache   *artcadeCache   // Artcade's listing, kept between looks at single games
 	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex

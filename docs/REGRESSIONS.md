@@ -75,6 +75,9 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | A SteamGridDB picture over 8 MB cut off at the limit without a word, then failing to open on every run (21 games in the first 40 minutes of a real run) | 2.7.1 | `TestGetArtRefusesNotTruncates`, `TestSGDBPassesOverDamagedPictures` |
 | Every version of a game asking SteamGridDB the same questions and building the same marquee (970 marquees for 448 titles on a real run) | 2.7.1 | `TestFindMissingArtAsksOncePerTitle` |
 | A lookup lost when Jollycade closed, updated or lost power | 2.7.1 | `TestFindMissingArtCarriesOn` |
+| Choose Art told "no game by this exact name" for a port released years after the game of that name (Galaga for the Atari 7800, on a cabinet) | 2.7.2 | `TestChooseArtShowsEverySameNamedGame` |
+| A choice in Choose Art waiting on a scan of the whole library (4 to 6 seconds on a cabinet with 61,417 files while Find Missing Art ran) | 2.7.2 | `TestChooseArt` |
+| Two pages on two games putting each other's Choose Art lists out of date | 2.7.2 | `TestChooseArt` |
 
 ## Only a cabinet can show
 

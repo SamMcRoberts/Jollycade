@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -118,8 +119,14 @@ func TestChooseArt(t *testing.T) {
 			}
 		}
 	}
-	// choose the wide tile picture
+	// choose the wide tile picture; no scan is run for it
+	a.mu.Lock()
+	a.scanning = true // a scan asked for now would return at once without doing anything
+	a.mu.Unlock()
 	_, res = artPick(t, a, "id="+beta.ID+"&choose="+strconv.Itoa(rows["images"][0].N))
+	a.mu.Lock()
+	a.scanning = false
+	a.mu.Unlock()
 	if res["ok"] != true {
 		t.Fatalf("choosing: %v", res)
 	}
@@ -198,8 +205,26 @@ func TestChooseArt(t *testing.T) {
 	if _, res = artPick(t, a, "id="+alpha.ID+"&choose=99"); res["ok"] != false {
 		t.Fatalf("candidate 99: %v", res)
 	}
-	if _, res = artPick(t, a, "id="+beta.ID+"&choose=0"); res["ok"] != false {
-		t.Fatalf("a number from another game's list: %v", res)
+	// two pages looking at two games do not put each other's lists out of date
+	rowsA, _ := artPick(t, a, "id="+alpha.ID)
+	artPick(t, a, "id="+beta.ID)
+	var other pickRow
+	for _, c := range rowsA["images"] {
+		if !c.Current {
+			other = c
+		}
+	}
+	if _, res = artPick(t, a, "id="+alpha.ID+"&choose="+strconv.Itoa(other.N)); res["ok"] != true {
+		t.Fatalf("choosing from Alpha's list after Beta's was opened: %v", res)
+	}
+	// a choice is shown without a scan: a scan must then find nothing to change
+	for _, title := range []string{"Alpha", "Beta", "Gamma"} {
+		was := *gameNamed(t, a, title)
+		a.rescan()
+		now := gameNamed(t, a, title)
+		if now.Image != was.Image || now.Marquee != was.Marquee || now.Picked != was.Picked || now.AutoImage != was.AutoImage || now.AutoMarquee != was.AutoMarquee {
+			t.Fatalf("%s as shown after choosing: %q %q %d %q %q; after a scan: %q %q %d %q %q", title, was.Image, was.Marquee, was.Picked, was.AutoImage, was.AutoMarquee, now.Image, now.Marquee, now.Picked, now.AutoImage, now.AutoMarquee)
+		}
 	}
 	if !guarded["/api/artpick"] {
 		t.Fatal("Choose Art is not behind the lock")
@@ -247,5 +272,30 @@ func TestChosenBezelComesFirst(t *testing.T) {
 	}
 	if d := a.mameBezelDirFrom(g, false); !samePath(d, filepath.Dir(found)) {
 		t.Fatalf("without the choice MAME would get %s", d)
+	}
+}
+
+// Choose Art shows art from every SteamGridDB game of the exact name, whatever its year:
+// a console port from years after the arcade game gets nothing from Find Missing Art,
+// which goes by the year, and here the owner is looking and decides. Seen on a cabinet:
+// Galaga for the Atari 7800 was told SteamGridDB had no game by that name.
+func TestChooseArtShowsEverySameNamedGame(t *testing.T) {
+	a := pickApp(t)
+	c := &sgdbClient{key: goodKey}
+	ms, err := c.sameName("Paperboy")
+	if err != nil || len(ms) != 2 || ms[0].ID != 31 || ms[0].Year != 1999 || ms[1].ID != 30 || ms[1].Year != 1984 {
+		t.Fatalf("the games named Paperboy: %+v %v", ms, err)
+	}
+	if id, _ := c.findGame("Paperboy", 2010); id != 0 {
+		t.Fatalf("Find Missing Art took a Paperboy from years away: %d", id)
+	}
+	beta := gameNamed(t, a, "Beta")
+	port := *beta
+	port.Title, port.Year = "Paperboy", 2010
+	_, notes := a.onlineCands(context.Background(), &port, nil)
+	for _, n := range notes {
+		if strings.Contains(n, "no game by this exact name") {
+			t.Fatalf("a port from years later was told there is no such game: %v", notes)
+		}
 	}
 }

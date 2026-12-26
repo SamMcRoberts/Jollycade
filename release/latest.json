@@ -1,12 +1,12 @@
 {
-  "version": "2.7.0",
-  "zip": "Jollycade-2.7.0.zip",
-  "sha256": "2b120689635be8474048d00b65f4794f056422078f172b6219f0a6be7239ee56",
-  "size": 4417251,
+  "version": "2.7.1",
+  "zip": "Jollycade-2.7.1.zip",
+  "sha256": "3ea3ba2635a106e4aa3e2c58d7aa0273a4304c4935f70b29e34c623884dd710e",
+  "size": 4423266,
   "notes": [
-    "New: Choose Art on every game's page, to pick its tile picture, marquee or bezel yourself",
-    "It shows the art on the cabinet and what SteamGridDB and Artcade have, side by side",
-    "New: Artcade Art in Settings > Games, a second source for Find Missing Art (off until you turn it on)",
-    "With Artcade on, Find Missing Art also fetches bezels for arcade games"
+    "Find Missing Art carries on by itself after Jollycade is closed, updated or loses power",
+    "Faster on big libraries: copies of one game no longer ask SteamGridDB the same thing each",
+    "Fixed: marquees that failed every time because a large picture was cut off in the download",
+    "From 2.7.0: Choose Art on every game's page, and Artcade Art in Settings > Games"
   ]
 }

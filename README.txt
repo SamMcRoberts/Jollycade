@@ -1,8 +1,23 @@
-JOLLYCADE 2.7.0
+JOLLYCADE 2.7.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.7.1
+------------
+Find Missing Art, after its first run on a very large library.
+  Carries on    A lookup that is running when Jollycade is closed,
+                updates or loses power starts again by itself at the
+                next start, from where it had got to.
+  Faster        Copies of one game (other regions and revisions) no
+                longer ask SteamGridDB the same thing each. On a
+                library with many versions that is about half the
+                requests.
+  Big pictures  Some marquees failed every time because the picture
+                they are made from was cut off part way through the
+                download. Fixed, and when a picture is damaged the
+                next best one is used.
 
 NEW IN 2.7.0
 ------------

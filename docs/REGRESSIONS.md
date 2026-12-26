@@ -79,6 +79,8 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | A choice in Choose Art waiting on a scan of the whole library (4 to 6 seconds on a cabinet with 61,417 files while Find Missing Art ran) | 2.7.2 | `TestChooseArt` |
 | Two pages on two games putting each other's Choose Art lists out of date | 2.7.2 | `TestChooseArt` |
 | A game filed with its words in another order finding no art ("007 - GoldenEye" for "GoldenEye 007", on a cabinet), and Choose Art offering nothing when the name is only near | 2.7.2 | `TestOddlyNamedGamesFindArt` |
+| A light command with a wrong byte, a hello sent twice or not at all, a failed command remembered as sent, or a controller matched to the wrong row of the table | 2.8.0 | `TestLightTable`, `TestCabinetLights` |
+| Cabinet Lights offering a device that is not a light controller, or showing a color or effect that was not sent | 2.8.0 | `TestUICabinetLights` |
 
 ## Only a cabinet can show
 

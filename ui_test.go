@@ -529,3 +529,68 @@ func TestUIChooseArt(t *testing.T) {
 	b.until("Beta's page again", `S.stack.length === 1 && S.stack[0].name === 'detail'`)
 	b.clean()
 }
+
+// 2.8.0: Cabinet Lights, from finding the controller to a color and an effect, worked the
+// way an owner works it, against a radio that only records what it is sent.
+func TestUICabinetLights(t *testing.T) {
+	b := openBrowser(t)
+	f := withFakeBLE(t)
+	a, url := uiApp(t)
+	withLibrary(t, a)
+	f.devs = []bleDevice{{"Kitchen Speaker", 0x1, -40}, {"ELK-BLEDOM", 0xbe1600000002, -55}}
+	smallOf := func(label string) string {
+		return `(() => { const x = [...document.querySelectorAll('#overlays .dialog button')].find(x => x.querySelector('.lbl') && x.querySelector('.lbl').textContent === '` + label + `'); const s = x && x.querySelector('small'); return s ? s.textContent : '' })()`
+	}
+	b.open(url)
+	b.until("the games to show", `document.querySelectorAll('#grid .tile').length === 3`)
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
+	// the keyboard's own shortcuts, on screen
+	b.press("Keyboard Lights")
+	b.untilDialog("Keyboard Lights")
+	if got := fmt.Sprint(b.eval(`document.querySelector('#overlays .dialog').textContent`)); !strings.Contains(got, "Fn + K") || !strings.Contains(got, "on the keyboard itself") {
+		t.Fatalf("Keyboard Lights says: %s", got)
+	}
+	b.press("Done")
+	// nothing set up: it explains, looks, and lists only what it knows as lights
+	b.press("Cabinet Lights")
+	b.untilDialog("Cabinet Lights")
+	b.press("Find the Lights")
+	b.untilDialog("Choose Your Lights")
+	if got := fmt.Sprint(b.eval(`document.querySelector('#overlays .dialog').textContent`)); strings.Contains(got, "Speaker") {
+		t.Fatalf("a speaker was offered as lights: %s", got)
+	}
+	b.press("ELK-BLEDOM")
+	b.until("the lights page", `(document.querySelector('#overlays .dialog p.sub') || {}).textContent === 'ELK-BLEDOM' && `+smallOf("Controller Type")+` === 'ELK-BLEDOM'`)
+	b.press("Color")
+	b.untilDialog("Color")
+	b.press("Purple")
+	b.until("the color to be sent and shown", smallOf("Color")+` === 'Purple'`)
+	if got := strings.Join(f.take(), " "); got != "fff3:7e0004f00001ff00ef fff3:7e0005038000ff00ef" {
+		t.Fatalf("Purple wrote %s", got)
+	}
+	b.press("Effect")
+	b.untilDialog("Effect")
+	b.press("Blink Red")
+	b.until("the effect to be shown", smallOf("Effect")+` === 'Blink Red' && `+smallOf("Color")+` === ''`)
+	b.press("Turn Off")
+	b.until("it to be off", smallOf("Turn On")+` === 'off'`)
+	if got := f.take(); len(got) != 3 || got[2] != "fff3:7e0004000000ff00ef" {
+		t.Fatalf("the effect and Turn Off wrote %v", got)
+	}
+	// lights that stop answering: said, and the page stays as it was
+	f.mu.Lock()
+	f.fail = 5
+	f.mu.Unlock()
+	b.press("Turn On")
+	b.until("it to say the lights did not answer", `(document.querySelector('.toast') || {}).textContent.includes('did not answer') && `+smallOf("Turn On")+` === 'off'`)
+	b.press("Forget These Lights")
+	b.untilDialog("Forget These Lights?")
+	b.press("Forget")
+	b.until("the dialogs to close", `!document.querySelector('#overlays .dialog')`)
+	for end := time.Now().Add(5 * time.Second); a.lightState().Addr != ""; time.Sleep(20 * time.Millisecond) { // the page closes as it asks
+		if time.Now().After(end) {
+			t.Fatalf("still set up after Forget: %+v", a.lightState())
+		}
+	}
+}

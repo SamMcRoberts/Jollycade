@@ -453,6 +453,23 @@ CHOOSE ART FOR ONE GAME
   Find Missing Art never takes art on a near name. With no key and Artcade off, only what is on the cabinet shows.
   With a lock set, Choose Art asks for the code.
 
+CABINET AND KEYBOARD LIGHTS
+  Settings > General > Cabinet Lights works the LED strip on the back of the cabinet, the one the
+  Lotus Lantern or Magic Lantern phone app controls. The strip's controller has no wire to the
+  PC, so Jollycade talks to it the way the phone does, over Bluetooth.
+  The first time, choose Find the Lights. Jollycade listens for a few seconds and lists the light
+  controllers in range (on a Polycade the name is usually ELK-BLEDOB or ELK-BLEDOM). Close the
+  phone app first: the controller talks to one thing at a time, and while the phone holds it, it
+  does not show up. After that the page has On and Off, ten colors, five brightness steps, the
+  controller's own moving effects and their speed.
+  The controller cannot be asked what it is showing, so the page shows what Jollycade last sent.
+  If the lights do not respond, or do the wrong thing, try another Controller Type: controllers
+  of this family take slightly different commands and go by similar names. Nothing uses
+  Bluetooth until you open Cabinet Lights.
+  Keyboard Lights lists the backlit keyboard's own shortcuts (Fn + K and the rest, the label
+  from under the keyboard). The keyboard works its lights by itself and Windows never sees the
+  Fn key, so no program can press them for you.
+
 CONTROLS
   Stick     move                 A   select            B   back
   X         search               Y   favorite          Start   settings

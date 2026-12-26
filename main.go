@@ -94,6 +94,8 @@ type State struct {
 	UpdatedFrom   string `json:"updatedFrom,omitempty"`    // set by an update, cleared at the next start
 	Artcade       bool   `json:"artcade,omitempty"`        // Find Missing Art also looks in the Artcade collection
 	FindRun       bool   `json:"findRun,omitempty"`        // a Find Missing Art lookup was under way: carried on at the next start
+	// 2.8.0
+	Lights *LightState `json:"lights,omitempty"` // the cabinet's light controller and what was last sent to it
 }
 
 type App struct {
@@ -125,6 +127,8 @@ type App struct {
 	pickWG    sync.WaitGroup  // Choose Art requests being answered; the tests wait for them
 	picks     []*pickSession  // the lists open Choose Art pages are working from, newest last
 	acCache   *artcadeCache   // Artcade's listing, kept between looks at single games
+	bleMu     sync.Mutex      // one thing uses the Bluetooth radio at a time; guards ble
+	ble       bleLink         // the radio, made the first time Cabinet Lights needs it
 	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex
 	jobs      map[string]bool // names of background jobs running (see startExclusive)
@@ -789,6 +793,8 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	h("/api/findart", a.hFindArt)
 	h("/api/findartkey", a.hFindArtKey)
 	h("/api/artpick", a.hArtPick)
+	h("/api/lights", a.hLights)
+	h("/api/hardware", a.hHardware)
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {

@@ -22,6 +22,9 @@ THIRD-PARTY COMPONENTS INCLUDED IN Jollycade.exe
 
 go-webview2 (github.com/jchv/go-webview2), go-winloader (github.com/jchv/go-winloader),
 go-ole (github.com/go-ole/go-ole): MIT License.
+winrt-go (github.com/saltosystems/winrt-go): MIT License, Copyright SALTO SYSTEMS, S.L.
+The light controller command table (lights_models.json) is taken from elkbledom
+(github.com/dave-code-ruiz/elkbledom): MIT License.
 golang.org/x/sys and the Go standard library: BSD 3-Clause License, Copyright The Go Authors.
 Quicksand typeface: SIL Open Font License 1.1, Copyright The Quicksand Project Authors.
 

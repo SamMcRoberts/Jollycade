@@ -713,6 +713,65 @@ function openKey() {
   });
 }
 
+/* ---------- cabinet and keyboard lights ---------- */
+// The cabinet's LED strip is worked over Bluetooth (see lights.go). Everything here is a
+// plain list of choices, so the stick and buttons work it like any other menu.
+const LIGHT_COLORS = [['Red', 'ff0000'], ['Orange', 'ff5000'], ['Yellow', 'ffc800'], ['Green', '00ff00'], ['Cyan', '00ffff'], ['Blue', '0000ff'], ['Purple', '8000ff'], ['Pink', 'ff0080'], ['White', 'ffffff'], ['Warm White', 'ffa040']];
+const LIGHT_STEPS = [['Dim', 10], ['Low', 25], ['Medium', 50], ['High', 75], ['Full', 100]];
+const lightsApi = params => api('lights', params).catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
+async function findLights() {
+  toast('Looking for lights. This takes a few seconds…');
+  const r = await lightsApi({ scan: 1 });
+  if (!r.ok) { await ask('Cabinet Lights', r.error, [['OK', 1]]); return false; }
+  const known = r.devices.filter(d => d.known), list = known.length ? known : r.devices;
+  if (!list.length) { await ask('No Lights Found', 'Nothing answered over Bluetooth. Check that the lights have power, and close the Magic Lantern or Lotus Lantern app on your phone: the controller talks to one thing at a time.', [['OK', 1]]); return false; }
+  const opts = list.map((d, i) => [d.name, i, d.known ? 'light controller' : 'unknown kind']); opts.push(['Cancel', null]);
+  const i = await ask(known.length ? 'Choose Your Lights' : 'No Lights Recognised', known.length ? 'These light controllers are in range, nearest first.' : 'These Bluetooth devices are in range, but none has a name Jollycade knows as a light controller. If one of them is your lights, choose it, then set Controller Type.', opts);
+  if (i === null || i === undefined) return false;
+  const p = await lightsApi({ pick: list[i].addr, name: list[i].name }); if (!p.ok) { toast(p.error, true); return false; }
+  return true;
+}
+async function cabinetLights() {
+  let li = await lightsApi(); if (!li.ok) return toast(li.error, true);
+  if (!li.set) {
+    if (!li.supported) return ask('Cabinet Lights', 'This build of Jollycade cannot use Bluetooth.', [['OK', 1]]);
+    if (!(await ask('Cabinet Lights', 'Jollycade can work the LED lights on the back of the cabinet, the ones the Magic Lantern or Lotus Lantern phone app controls. It finds them over Bluetooth. Close the phone app first: the controller talks to one thing at a time.', [['Cancel', 0], ['Find the Lights', 1]]))) return;
+    if (!(await findLights())) return; li = await lightsApi();
+  }
+  const send = async params => { toast('Sending…'); const r = await lightsApi(params); if (r.ok) { li = r; toast('Done'); } else toast(r.error, true); };
+  let keep = 'power';
+  for (;;) {
+    const fx = li.effects || [], col = LIGHT_COLORS.find(c => c[1] === li.color), step = LIGHT_STEPS.find(x => x[1] === li.bright), spd = LIGHT_STEPS.find(x => x[1] === li.speed);
+    const fxNow = fx.find(e => e[0] === li.effect);
+    const opts = [[li.on ? 'Turn Off' : 'Turn On', 'power', li.on ? 'on' : 'off']];
+    if (li.canColor) opts.push(['Color', 'color', li.effect ? '' : col ? col[0] : '']);
+    if (li.canBright) opts.push(['Brightness', 'bright', step ? step[0] : '']);
+    if (fx.length) opts.push(['Effect', 'effect', fxNow ? fxNow[1] : 'none']);
+    if (fx.length && li.canSpeed) opts.push(['Effect Speed', 'speed', spd ? spd[0] : '']);
+    opts.push(['Controller Type', 'model', li.model || 'unknown'], ['Find the Lights Again', 'find'], ['Forget These Lights', 'forget'], ['Done', null]);
+    const what = await ask('Cabinet Lights', li.name + (li.model ? '' : '. Jollycade does not know this kind of controller: set Controller Type.'), opts, { keep });
+    if (!what) return; keep = what;
+    if (what === 'power') await send({ on: li.on ? 0 : 1 });
+    else if (what === 'color') { const c = await ask('Color', '', [...LIGHT_COLORS.map(x => [x[0], x[1]]), ['Cancel', null]], { keep: li.color }); if (c) await send({ color: c }); }
+    else if (what === 'bright') { const n = await ask('Brightness', '', [...LIGHT_STEPS.map(x => [x[0], x[1]]), ['Cancel', null]], { keep: li.bright }); if (n) await send({ bright: n }); }
+    else if (what === 'effect') { const e = await ask('Effect', 'Choosing a color ends the effect.', [...fx.map(x => [x[1], x[0]]), ['Cancel', null]], { keep: li.effect }); if (e) await send({ effect: e }); }
+    else if (what === 'speed') { const n = await ask('Effect Speed', '', [['Slow', 10], ['Gentle', 25], ['Medium', 50], ['Quick', 75], ['Fast', 100], ['Cancel', null]], { keep: li.speed }); if (n) await send({ speed: n }); }
+    else if (what === 'model') {
+      const m = await ask('Controller Type', 'Controllers of this family take slightly different commands. Jollycade goes by the name the controller gives. If the lights do not respond, or do the wrong thing, try another type.', [['Go by Its Name', '', li.name], ...li.models.map(x => [x, x]), ['Cancel', null]], { keep: li.chosen });
+      if (m !== null && m !== undefined) { const r = await lightsApi({ model: m }); if (r.ok) li = r; else toast(r.error, true); }
+    }
+    else if (what === 'find') { if (await findLights()) li = await lightsApi(); }
+    else if (what === 'forget') { if (await ask('Forget These Lights?', 'Jollycade stops using ' + li.name + '. The lights stay as they are.', [['Cancel', 0], ['Forget', 1]])) { await lightsApi({ forget: 1 }); return; } }
+  }
+}
+// The keyboard's backlight is worked by the keyboard itself: Fn never reaches Windows, so
+// no program can press these for you. This is the label from under the keyboard, on screen.
+function keyboardLights() {
+  return ask('Keyboard Lights', 'The backlit Polycade keyboard sets its own lights, with the Fn key held down. Windows never sees Fn, so these are pressed on the keyboard itself.', [
+    ['Fn + K', 0, 'backlight on or off'], ['Fn + Up or Down', 0, 'brighter or dimmer'], ['Fn + \\', 0, 'next moving pattern'],
+    ['Fn + Left or Right', 0, 'pattern slower or faster'], ['Fn + D', 0, 'next still pattern'], ['Done', 0]]);
+}
+
 /* ---------- search ---------- */
 function openSearch() {
   let q = S.q || ''; let countT;
@@ -905,6 +964,9 @@ async function renderSection() {
       again();
     });
     add('Weekly Update Check', u.auto ? 'on' : 'off', async () => { await api('upcheck', { auto: u.auto ? 0 : 1 }); again(); });
+    btns = group('Lights');
+    add('Cabinet Lights', '', async () => { await cabinetLights(); again(); });
+    add('Keyboard Lights', '', keyboardLights);
     btns = group('Windows');
     add('Wi-Fi Settings', '', open('wifi')); add('Sound Settings', '', open('sound')); add('Display Settings', '', open('display')); add('Windows Update', '', open('update'));
     btns = group('Power');

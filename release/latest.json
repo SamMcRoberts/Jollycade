@@ -1,12 +1,11 @@
 {
-  "version": "2.8.0",
-  "zip": "Jollycade-2.8.0.zip",
-  "sha256": "a6b634a2c2bd1cddeea369b723da041d35f2605e286ec50098c038cbf6d230bb",
-  "size": 4493618,
+  "version": "2.8.1",
+  "zip": "Jollycade-2.8.1.zip",
+  "sha256": "1b2c71c433fa0d4e964ea5aa3240bb87bbafac31358672112e72651219828354",
+  "size": 4499326,
   "notes": [
-    "Cabinet Lights: set the cabinet's LED strip from Settings, General. On and off, color, brightness and effects, over Bluetooth",
-    "Close the Lotus Lantern phone app first, then choose Find the Lights",
-    "Keyboard Lights lists the backlit keyboard's own Fn shortcuts",
-    "The Bluetooth side is new and has not run on a cabinet yet: if the lights do not respond, try another Controller Type"
+    "Cabinet Lights has now run on a Polycade: the strip was found as ELK-BLEDOB and took colors from the menu",
+    "Tools for finding out whether the Polycade keyboard's lights can be set from the PC. Nothing new in the menu yet",
+    "From 2.8.0: Settings, General, Cabinet Lights sets the cabinet's LED strip over Bluetooth"
   ]
 }

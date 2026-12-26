@@ -1,8 +1,18 @@
-JOLLYCADE 2.8.0
+JOLLYCADE 2.8.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.8.1
+------------
+Cabinet Lights, after its first use on a cabinet.
+  It works      The lights on a Polycade answered: found over
+                Bluetooth as ELK-BLEDOB, and colors set from the
+                menu showed on the strip.
+  Under the     Tools for finding out whether the Polycade keyboard's
+  hood          lights can be set from the PC. Nothing new to see in
+                the menu yet.
 
 NEW IN 2.8.0
 ------------

@@ -52,6 +52,17 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | The library cache written out and flushed at every start though nothing had changed | 2.5.5 | `TestCacheIsLeftAloneWhenNothingChanged` |
 | An older save of state.json landing over a newer one (possible once saves are written outside the state lock, as they are from 2.5.5) | 2.5.5 | `TestStateSavesLandInOrder` |
 | The 2.5.5 speed work giving a different answer from the code it replaced: the picture resizer, the hand-written game list, the kept media listings, pictures noted as needing no small copy, moving an unpacked emulator into place | 2.5.5 | `TestShrinkMatchesReference`, `TestGamesListIsValidJSON`, `TestMediaListFollowsTheFolder`, `TestThumbRemembersOriginals`, `TestMoveTree`, `TestMaxPlayers` |
+| Find Missing Art asking the disk about every game, two to four times each, whenever Settings > Games opened (#35 as sent: about 360 ms and 1.5 million pieces of memory for 60,000 games on Linux, more on Windows) | 2.6.0 | `TestArtWantsMatchesTheDisk`, `BenchmarkFindArtStatus60k` |
+| Find Missing Art sending the page an event for every game, fast enough to get the page's event stream closed | 2.6.0 | `TestFindMissingArtRunsQuietly` |
+| Find Missing Art counting, and walking through again, games SteamGridDB had just had nothing for | 2.6.0 | `TestFindMissingArtRunsQuietly` |
+| A lookup that takes hours with no way to stop it | 2.6.0 | `TestFindMissingArtStops`, `TestUIFindMissingArt` |
+| A miss noted in a folder the scan reads, so the next start scanned that whole system again | 2.6.0 | `TestFindArtMissLeavesScanAlone` |
+| A downloaded picture claiming an enormous size opened anyway (four bytes of memory a pixel) | 2.6.0 | `TestFindArtRefusesHugePictures` |
+| A marquee built one pixel at a time through the picture's interface: nine million pieces of memory and a quarter of a second each | 2.6.0 | `TestBuildMarqueeBlendsLogoOverHero`, `TestFindArtFor`, `BenchmarkBuildMarquee` |
+| A listed picture that failed to download marked as missing for 30 days, or leaving a logo-only marquee (#35 review) | 2.6.0, #35 | `TestFindArtForDownloadFailures` |
+| Find Missing Art and Download Box Art fetching a picture for the same game (#35 review) | 2.6.0, #35 | `TestNeedsPictureLeavesCoversToBoxArt` |
+| Found art replacing art the owner already had, or a stand-in logo beating a found marquee | 2.6.0, #35 | `TestScanUsesFoundArtInGaps` |
+| The wrong game's art taken from SteamGridDB's loose search | 2.6.0, #35 | `TestSGDBFindGame` |
 
 ## Only a cabinet can show
 

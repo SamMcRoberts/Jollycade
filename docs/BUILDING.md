@@ -47,7 +47,7 @@ The menu itself is tested too: `ui_test.go` runs `ui/app.js` in headless Chrome 
 go test -run xxx -bench . -benchmem
 ```
 
-`BenchmarkGamesList60k`, `BenchmarkGamesSearch60k` and `BenchmarkSearchCount60k` time the game list, a search and the search box's count. `BenchmarkShrink` times the picture resizer next to `BenchmarkShrinkReference`, the one it replaced, which is kept in the tests so the new one can be held to the same pixels. Measure before and after any change to those paths.
+`BenchmarkGamesList60k`, `BenchmarkGamesSearch60k` and `BenchmarkSearchCount60k` time the game list, a search and the search box's count. `BenchmarkFindArtStatus60k` times what Settings > Games asks about missing art each time it opens, and `BenchmarkBuildMarquee` the making of one marquee (both in `findart_test.go`). `BenchmarkShrink` times the picture resizer next to `BenchmarkShrinkReference`, the one it replaced, which is kept in the tests so the new one can be held to the same pixels. Measure before and after any change to those paths.
 
 `docs/REGRESSIONS.md` lists every bug fixed so far and the test that guards it. A bug fix is not done until a test fails without it, or it is on that file's list of things only a cabinet can show.
 
@@ -59,6 +59,7 @@ go test -run xxx -bench . -benchmem
 | `systems.go` | the table of systems, cores and file types |
 | `scan.go` | ROM scan, gamelist.xml, duplicate grouping |
 | `artfolder.go` | the owner's own artwork folder |
+| `findart.go` | Find Missing Art: marquees and tile pictures looked up on SteamGridDB |
 | `emu.go` | launching, the pause menu, save slots |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |

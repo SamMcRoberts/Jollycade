@@ -2,10 +2,15 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -167,7 +172,7 @@ func TestFindArtFor(t *testing.T) {
 	if m, i, err := a.findArtFor(c, ct, true, true); m || i || err != nil {
 		t.Fatalf("Contra: marquee %v image %v err %v", m, i, err)
 	}
-	for _, p := range []string{filepath.Join("nes", "marquees", "Contra (U).jpg.none"), filepath.Join("nes", "images", "Contra (U).none")} {
+	for _, p := range []string{filepath.Join("nes", "missed", "Contra (U).marquee.none"), filepath.Join("nes", "missed", "Contra (U).picture.none")} {
 		if _, err := os.Stat(filepath.Join(a.foundRoot(), p)); err != nil {
 			t.Errorf("missed marker %s: %v", p, err)
 		}
@@ -176,7 +181,7 @@ func TestFindArtFor(t *testing.T) {
 		t.Errorf("a recent miss is not asked about again: %v %v %v", m, i, err)
 	}
 	old := time.Now().Add(-foundMissFor - time.Hour)
-	os.Chtimes(filepath.Join(a.foundRoot(), "nes", "images", "Contra (U).none"), old, old)
+	os.Chtimes(filepath.Join(a.foundRoot(), "nes", "missed", "Contra (U).picture.none"), old, old)
 	if _, _, err := a.findArtFor(&sgdbClient{key: "bad"}, ct, false, true); err != errSGDBKey {
 		t.Errorf("an old miss is asked about again: %v", err)
 	}
@@ -327,5 +332,362 @@ func TestNeedsPictureLeavesCoversToBoxArt(t *testing.T) {
 	}
 	if a.needsPicture(&Game{Sys: "mame", Image: "x.png"}, true) {
 		t.Fatal("a game with a picture needs none")
+	}
+}
+
+// ---------- added when #35 was merged: a big library, a long run, a hostile picture ----------
+
+// artLibrary is a library of n ROM games in the state a real one is in: some with a
+// picture, some with a marquee, some with a downloaded cover, some box art had nothing
+// for (lately, and long ago), some SteamGridDB had nothing for (lately, and long ago).
+func artLibrary(tb testing.TB, n int) *App {
+	a := bigLibrary(tb, n)
+	r := rand.New(rand.NewSource(7))
+	long := time.Now().Add(-foundMissFor - artMissFor - time.Hour)
+	touch := func(p string, old bool) {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, nil, 0o644)
+		if old {
+			os.Chtimes(p, long, long)
+		}
+	}
+	for i, g := range a.games {
+		if i%2 == 0 {
+			g.Image = ""
+		}
+		switch i % 5 {
+		case 0:
+			g.Marquee = "/art/marquee.png"
+		case 1:
+			g.Marquee = g.Image // the tile picture standing in
+		}
+		if i%100 == 77 {
+			g.Hidden = true
+		}
+		sys, name := artPlace(g)
+		switch r.Intn(12) {
+		case 0:
+			touch(a.coverFile(g), false)
+		case 1, 2:
+			touch(a.coverFile(g)+".none", r.Intn(2) == 0)
+		case 3, 4:
+			touch(a.missFile(sys, name, "marquee")+".none", r.Intn(2) == 0)
+		case 5, 6:
+			touch(a.missFile(sys, name, "picture")+".none", r.Intn(2) == 0)
+		case 7:
+			touch(a.missFile(sys, name, "marquee")+".none", false)
+			touch(a.missFile(sys, name, "picture")+".none", false)
+		}
+	}
+	return a
+}
+
+// artWants reads each folder once for the whole library. It must give exactly what
+// asking the disk about every game gives, with box art on and off.
+func TestArtWantsMatchesTheDisk(t *testing.T) {
+	a := artLibrary(t, 4000)
+	for _, boxArt := range []bool{false, true} {
+		a.st.Art = boxArt
+		var wantM, wantI int
+		var want []*Game
+		for _, g := range a.games {
+			if g.Hidden || isPC(g) {
+				continue
+			}
+			sys, name := artPlace(g)
+			m := needsMarquee(g) && !missedRecently(a.missFile(sys, name, "marquee"))
+			i := a.needsPicture(g, boxArt) && !missedRecently(a.missFile(sys, name, "picture"))
+			if m {
+				wantM++
+			}
+			if i {
+				wantI++
+			}
+			if m || i {
+				want = append(want, g)
+			}
+		}
+		m, i, games := a.artWants()
+		if m != wantM || i != wantI || len(games) != len(want) {
+			t.Fatalf("box art %v: artWants says %d marquees, %d pictures, %d games; the disk says %d, %d, %d", boxArt, m, i, len(games), wantM, wantI, len(want))
+		}
+		for k := range games {
+			if games[k] != want[k] {
+				t.Fatalf("box art %v: game %d is %q, want %q", boxArt, k, games[k].Title, want[k].Title)
+			}
+		}
+		if wantM == 0 || wantI == 0 || wantM == len(a.games) || wantI == len(a.games) {
+			t.Fatalf("the test library is one-sided: %d marquees, %d pictures of %d", wantM, wantI, len(a.games))
+		}
+	}
+}
+
+// Settings > Games asks what is missing every time it opens. Worst case: 60,000 games,
+// none with any art.
+func BenchmarkFindArtStatus60k(b *testing.B) {
+	a := bigLibrary(b, 60000)
+	for i, g := range a.games {
+		g.Image = ""
+		if i%4 == 0 { // box art had no cover for a quarter of them
+			p := a.coverFile(g) + ".none"
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.WriteFile(p, nil, 0o644)
+		}
+		if i%5 == 0 { // and SteamGridDB nothing for a fifth
+			sys, name := artPlace(g)
+			os.MkdirAll(a.missDir(sys), 0o755)
+			os.WriteFile(a.missFile(sys, name, "marquee")+".none", nil, 0o644)
+		}
+	}
+	a.st.Art = true
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		w := httptest.NewRecorder()
+		a.hFindArt(w, httptest.NewRequest("GET", "/api/findart", nil))
+	}
+}
+
+func BenchmarkBuildMarquee(b *testing.B) {
+	noisy := func(w, h int) *image.NRGBA {
+		r := rand.New(rand.NewSource(2))
+		m := image.NewNRGBA(image.Rect(0, 0, w, h))
+		r.Read(m.Pix)
+		return m
+	}
+	var buf bytes.Buffer
+	jpeg.Encode(&buf, noisy(3840, 1240), nil)
+	hero, _ := jpeg.Decode(&buf)
+	logo := noisy(1000, 400)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		buildMarquee(hero, logo)
+	}
+}
+
+// The logo goes over the hero by its own transparency: clear parts show the hero, solid
+// parts cover it, and a half-clear part is half of each.
+func TestBuildMarqueeBlendsLogoOverHero(t *testing.T) {
+	hero := image.NewNRGBA(image.Rect(0, 0, 1920, 620))
+	for i := 0; i < len(hero.Pix); i += 4 {
+		hero.Pix[i], hero.Pix[i+3] = 200, 255 // red
+	}
+	logo := image.NewNRGBA(image.Rect(0, 0, 900, 300)) // thirds: clear, half-clear white, solid white
+	for y := 0; y < 300; y++ {
+		for x := 300; x < 900; x++ {
+			al := uint8(255)
+			if x < 600 {
+				al = 128
+			}
+			logo.SetNRGBA(x, y, color.NRGBA{255, 255, 255, al})
+		}
+	}
+	m := buildMarquee(hero, logo)
+	box := fitRect(logo.Bounds(), image.Rect(marqueeW/2-560, 30, marqueeW/2+560, marqueeH-30))
+	at := func(third int) color.RGBA { return m.RGBAAt(box.Min.X+box.Dx()*(2*third+1)/6, marqueeH/2) }
+	near := func(got, want uint8) bool { return got >= want-3 && got <= want+3 }
+	if c := at(0); !near(c.R, 200) || c.G > 3 || c.B > 3 {
+		t.Errorf("under the clear part of the logo: %v, want the hero's red", c)
+	}
+	if c := at(1); !near(c.R, 228) || !near(c.G, 128) || !near(c.B, 128) {
+		t.Errorf("under the half-clear part: %v, want half white over red", c)
+	}
+	if c := at(2); c.R < 252 || c.G < 252 || c.B < 252 {
+		t.Errorf("under the solid part: %v, want white", c)
+	}
+	if c := m.RGBAAt(20, marqueeH/2); !near(c.R, 200) || c.G > 3 || c.A != 255 {
+		t.Errorf("beside the logo: %v, want the hero's red", c)
+	}
+}
+
+// A miss is noted in a folder the scan does not read, so it cannot make the next start
+// scan the whole system again.
+func TestFindArtMissLeavesScanAlone(t *testing.T) {
+	fakeSGDB(t)
+	roms, _ := fakePolycadeList(t)
+	a := &App{dir: t.TempDir()}
+	games, _ := a.scanRoots([]string{roms}, nil)
+	var contra *Game
+	for _, g := range games {
+		if filepath.Base(g.Path) == "Contra (U).zip" {
+			contra = g
+		}
+	}
+	if contra == nil || len(a.scanFolders) == 0 {
+		t.Fatalf("no Contra or no folders remembered: %v", a.scanFolders)
+	}
+	if m, i, err := a.findArtFor(&sgdbClient{key: "good"}, contra, true, true); m || i || err != nil {
+		t.Fatalf("Contra has nothing on the stand-in server: %v %v %v", m, i, err)
+	}
+	if !missedRecently(a.missFile("nes", "Contra (U)", "marquee")) {
+		t.Fatal("the miss was not noted")
+	}
+	for _, f := range a.scanFolders {
+		if !f.unchanged() {
+			t.Errorf("%s would be scanned again because of a miss", f.Key)
+		}
+	}
+	// art that is found does change what the scan reads
+	wj := &Game{Sys: "nes", Path: filepath.Join(roms, "nes", "Metroid (U).zip"), Title: "Windjammers"}
+	if m, _, err := a.findArtFor(&sgdbClient{key: "good"}, wj, true, false); !m || err != nil {
+		t.Fatalf("a marquee from the stand-in server: %v %v", m, err)
+	}
+	changed := 0
+	for _, f := range a.scanFolders {
+		if !f.unchanged() {
+			changed++
+		}
+	}
+	if changed != 1 {
+		t.Errorf("found art should make its one system scan again, %d would", changed)
+	}
+}
+
+// pngClaiming is the start of a PNG file that says it is w by h pixels.
+func pngClaiming(w, h uint32) []byte {
+	var hdr [13]byte
+	binary.BigEndian.PutUint32(hdr[0:], w)
+	binary.BigEndian.PutUint32(hdr[4:], h)
+	hdr[8], hdr[9] = 8, 6 // 8 bits, RGBA
+	b := []byte("\x89PNG\r\n\x1a\n")
+	b = binary.BigEndian.AppendUint32(b, 13)
+	chunk := append([]byte("IHDR"), hdr[:]...)
+	b = append(b, chunk...)
+	b = binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(chunk))
+	return append(b, make([]byte, 200)...)
+}
+
+// A picture that claims to be enormous is refused before memory is set aside for it,
+// and one listed as enormous is never asked for.
+func TestFindArtRefusesHugePictures(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngClaiming(60000, 60000)) // 14 GB if it were opened
+	}))
+	defer srv.Close()
+	old := sgdbGap
+	sgdbGap = 0
+	defer func() { sgdbGap = old }()
+	c := &sgdbClient{}
+	if img, _, _, err := c.download(srv.URL + "/huge.png"); err == nil || img != nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("a 60000 x 60000 picture: %v", err)
+	}
+	if asked != 1 {
+		t.Fatalf("asked %d times", asked)
+	}
+	pics := []sgdbImage{{URL: "big", Width: 60000, Height: 60000}, {URL: "ok", Width: 1920, Height: 620}}
+	if p := closestTo(pics, 1, 0); p == nil || p.URL != "ok" {
+		t.Fatalf("a picture listed as 60000 x 60000 was chosen: %+v", p)
+	}
+	if p := closestTo(pics[:1], 1, 0); p != nil {
+		t.Fatalf("the only picture is too large, so there is none: %+v", p)
+	}
+}
+
+// findLibrary is n arcade games with no art, a key, and a page listening for events.
+func findLibrary(t *testing.T, n int) (*App, chan string) {
+	a := &App{dir: t.TempDir(), subs: map[chan string]bool{}, byID: map[string]*Game{}}
+	a.st.Plays, a.st.Fav = map[string]*PlayStat{}, map[string]bool{}
+	os.MkdirAll(a.p("data"), 0o755)
+	os.WriteFile(a.p(sgdbKeyFile), []byte("\ufeffgood\r\n"), 0o644)
+	var games []*Game
+	for i := 0; i < n; i++ {
+		p := filepath.Join("C:", "roms", "arcade", fmt.Sprintf("game%04d.zip", i))
+		title := fmt.Sprintf("Qwxzy %04d", i)
+		games = append(games, &Game{ID: gameID(p), Sys: "mame", Path: p, Title: title, Sort: title, PrimAll: true, PrimSys: true})
+	}
+	a.setGames(games, nil)
+	ch := make(chan string, 64) // as /api/events makes them
+	a.subs[ch] = true
+	return a, ch
+}
+
+// lastEvent reads what the page was sent and returns the "done" event. It fails when the
+// listener was closed for falling behind.
+func lastEvent(t *testing.T, a *App, ch chan string) (done map[string]any, events int) {
+	t.Helper()
+	a.subsMu.Lock()
+	open := a.subs[ch]
+	a.subsMu.Unlock()
+	if !open {
+		t.Fatal("the page's event stream was closed: progress came faster than a page can read it")
+	}
+	for {
+		select {
+		case s := <-ch:
+			events++
+			var e struct {
+				Type string
+				Data map[string]any
+			}
+			json.Unmarshal([]byte(s), &e)
+			if e.Type == "findart" && e.Data["done"] == true {
+				done = e.Data
+			}
+		default:
+			if done == nil {
+				t.Fatalf("no done event among %d", events)
+			}
+			return
+		}
+	}
+}
+
+// A run over many games must not drown the page in progress events (a listener that
+// falls 64 behind is closed), and a second run asks about none of the games it has
+// just been told SteamGridDB does not have.
+func TestFindMissingArtRunsQuietly(t *testing.T) {
+	fakeSGDB(t)
+	a, ch := findLibrary(t, 600)
+	if m, i, _ := a.artWants(); m != 600 || i != 600 {
+		t.Fatalf("before: %d marquees, %d pictures to look up", m, i)
+	}
+	a.findMissingArt()
+	done, events := lastEvent(t, a, ch)
+	if done["looked"] != float64(600) || done["marquees"] != float64(0) || done["error"] != nil || done["stopped"] != nil {
+		t.Fatalf("first run: %v", done)
+	}
+	if events > 64 {
+		t.Fatalf("%d events for one run", events)
+	}
+	if m, i, games := a.artWants(); m != 0 || i != 0 || len(games) != 0 {
+		t.Fatalf("after: %d marquees, %d pictures, %d games still to look up", m, i, len(games))
+	}
+	w := httptest.NewRecorder()
+	a.hFindArt(w, httptest.NewRequest("GET", "/api/findart", nil))
+	var st map[string]any
+	json.Unmarshal(w.Body.Bytes(), &st)
+	if st["key"] != true || st["busy"] != false || st["marquees"] != float64(0) || st["images"] != float64(0) {
+		t.Fatalf("Settings is told: %v", st)
+	}
+	a.findMissingArt()
+	if done, _ := lastEvent(t, a, ch); done["looked"] != float64(0) {
+		t.Fatalf("second run looked games up again: %v", done)
+	}
+}
+
+// Stop ends the run after the game it is on, keeps what was found, and says so.
+func TestFindMissingArtStops(t *testing.T) {
+	srv := fakeSGDB(t)
+	a, ch := findLibrary(t, 50)
+	orig := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "0002") { // the third game: the owner chooses Stop
+			a.hFindArt(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/findart?stop=1", nil))
+		}
+		orig.ServeHTTP(w, r)
+	})
+	a.findMissingArt()
+	done, _ := lastEvent(t, a, ch)
+	if done["stopped"] != true || done["looked"] != float64(3) || done["error"] != nil {
+		t.Fatalf("stopped on the third game: %v", done)
+	}
+	// and the next run starts clean, not already stopped
+	a.findMissingArt()
+	if done, _ := lastEvent(t, a, ch); done["stopped"] != nil || done["looked"] != float64(47) {
+		t.Fatalf("the run after a stop: %v", done)
 	}
 }

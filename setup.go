@@ -244,7 +244,7 @@ func (a *App) artCache(g *Game) (string, []string) {
 	for _, n := range names {
 		urls = append(urls, thumbBase+url.PathEscape(strings.ReplaceAll(thumbSys[g.Sys], " ", "_"))+"/master/Named_Boxarts/"+url.PathEscape(thumbBad.Replace(n))+".png")
 	}
-	return a.p("data", "art", g.Sys, gameID(g.Path)+".png"), urls
+	return a.coverFile(g), urls
 }
 
 // fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.

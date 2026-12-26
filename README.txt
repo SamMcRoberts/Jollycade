@@ -339,6 +339,9 @@ MISSING ART FROM STEAMGRIDDB
   game SteamGridDB has nothing for is asked about again after 30 days. With Download Box Art on,
   console covers are left to it, and SteamGridDB is asked only when it has none. Delete data\art\found
   to start over.
+  A lookup takes about three quarters of a second a game, so a library of thousands takes hours.
+  It says how long before it starts and runs in the background. Choose Find Missing Art again to
+  stop it: what it has found is kept, and the next run carries on with the rest.
 
 CONTROLS
   Stick     move                 A   select            B   back

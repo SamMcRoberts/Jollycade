@@ -117,6 +117,7 @@ type App struct {
 	setupMu   sync.Mutex
 	setupMsg  string          // what first-run setup is doing, under setupMu
 	findMsg   string          // what Find Missing Art is doing, under setupMu; "" when idle
+	findStop  atomic.Bool     // the owner asked Find Missing Art to stop
 	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex
 	jobs      map[string]bool // names of background jobs running (see startExclusive)

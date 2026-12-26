@@ -879,15 +879,20 @@ async function renderSection() {
     });
     add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
     const fa = await api('findart'); if (tok !== secTok) return;
-    const wants = [fa.marquees ? fa.marquees + (fa.marquees === 1 ? ' marquee' : ' marquees') : '', fa.images ? fa.images + (fa.images === 1 ? ' picture' : ' pictures') : ''].filter(Boolean).join(', ');
-    add('Find Missing Art', fa.busy ? 'working' : !fa.key ? 'needs a key' : wants ? wants + ' missing' : 'nothing missing', async () => {
-      if (fa.busy) return;
+    const wants = [fa.marquees ? nf.format(fa.marquees) + (fa.marquees === 1 ? ' marquee' : ' marquees') : '', fa.images ? nf.format(fa.images) + (fa.images === 1 ? ' picture' : ' pictures') : ''].filter(Boolean).join(', ');
+    add('Find Missing Art', fa.busy ? 'working' : !fa.key ? 'needs a key' : wants ? wants + ' to look up' : 'nothing to look up', async () => {
+      if (fa.busy) {
+        if (await ask('Find Missing Art', 'Still looking. What has been found so far is kept, and the rest can be looked up another time.', [['Keep Looking', 0], ['Stop', 1]])) { await api('findart', { stop: 1 }); toast('Stopping after this game…'); }
+        return;
+      }
       if (!fa.key) {
         if (await ask('Find Missing Art', `This looks up marquees and tile pictures on SteamGridDB. Make a free account at steamgriddb.com, copy your API key from Preferences, API, and save it on its own in ${fa.keyFile}. Then choose this again.`, [['OK', 0], ['Open Jollycade Folder', 1]])) open('arcade')();
         return;
       }
-      if (!wants) return toast('Every game has a marquee and a picture');
-      if (!(await ask('Find Missing Art?', `Looks up ${wants} on SteamGridDB. What is found only fills gaps: art you already have is never replaced.`, [['Cancel', 0], ['Find Art', 1]]))) return;
+      if (!wants) return toast('Nothing to look up. A game SteamGridDB had nothing for is asked about again after 30 days.');
+      const games = Math.max(fa.marquees, fa.images), mins = games * 0.75 / 60; // about three quarters of a second a game: 27 games took 20 seconds on a cabinet
+      const long = mins >= 90 ? ` That is about ${Math.round(mins / 60)} hours for a library this size. It runs in the background, and choosing Find Missing Art again stops it.` : mins >= 3 ? ` That is about ${Math.round(mins)} minutes. It runs in the background, and choosing Find Missing Art again stops it.` : '';
+      if (!(await ask('Find Missing Art?', `Looks up ${wants} on SteamGridDB. What is found only fills gaps: art you already have is never replaced.${long}`, [['Cancel', 0], ['Find Art', 1]]))) return;
       const r = await api('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
     });
     const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
@@ -1231,7 +1236,7 @@ function listen() {
     }
     else if (type === 'findart') {
       const st = document.getElementById('findStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
-      if (data.done) { if (data.error) toast(data.error, true); else toast(data.marquees || data.images ? `Found ${data.marquees} marquees and ${data.images} pictures` : 'SteamGridDB had nothing new for these games'); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection(); }
+      if (data.done) { if (data.error) toast(data.error, true); else toast((data.stopped ? 'Stopped. ' : '') + (data.marquees || data.images ? `Found ${data.marquees} ${data.marquees === 1 ? 'marquee' : 'marquees'} and ${data.images} ${data.images === 1 ? 'picture' : 'pictures'}` : data.stopped ? 'Nothing found so far.' : 'SteamGridDB had nothing new for these games')); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection(); }
     }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
     else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }

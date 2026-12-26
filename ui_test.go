@@ -212,6 +212,14 @@ func TestUILibraryAndSettings(t *testing.T) {
 	if a.artFolder() != "" {
 		t.Fatal("cancelling the picker set an art folder")
 	}
+	// Find Missing Art (2.6.0) with no key: it says how to get one and looks nothing up
+	b.press("Find Missing Art")
+	b.untilDialog("Find Missing Art")
+	b.press("OK")
+	b.until("the note to close", `!S.stack.length`)
+	if asked("findart?go") {
+		t.Fatal("Find Missing Art started with no key")
+	}
 	b.press("Tile Pictures")
 	b.until("tiles to fill", `document.body.classList.contains('fill')`)
 	a.stMu.Lock()
@@ -219,6 +227,70 @@ func TestUILibraryAndSettings(t *testing.T) {
 	a.stMu.Unlock()
 	if !fill {
 		t.Fatal("Tile Pictures was not saved")
+	}
+	b.clean()
+}
+
+// Find Missing Art (2.6.0, #35) from the menu, against a stand-in SteamGridDB: the button says
+// what there is to look up, asks first, shows the art it found without a restart, and
+// afterwards has nothing left to ask about. While it works, choosing it again offers Stop.
+func TestUIFindMissingArt(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	withLibrary(t, a) // Alpha has a picture; Beta and Gamma have none; no game has a marquee
+	srv := fakeSGDB(t)
+	orig := srv.Config.Handler
+	hold := make(chan struct{})
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search/autocomplete/Beta": // SteamGridDB knows Beta, with a hero, a logo and a wide picture
+			w.Write([]byte(`{"success":true,"data":[{"id":1,"name":"Beta"}]}`))
+			return
+		case "/search/autocomplete/Gamma": // the last game waits here until the test has seen Stop offered
+			<-hold
+		}
+		orig.ServeHTTP(w, r)
+	})
+	os.WriteFile(a.p(sgdbKeyFile), []byte("good"), 0o644)
+	small := `(() => { const x = ` + jsButtons + `.find(x => ` + jsLabel + `(x) === 'Find Missing Art'); const s = x && x.querySelector('small'); return s ? s.textContent : '' })()`
+
+	b.open(url)
+	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
+	b.until("what there is to look up", small+` === '3 marquees, 2 pictures to look up'`)
+	b.press("Find Missing Art")
+	b.untilDialog("Find Missing Art?")
+	b.press("Cancel")
+	b.until("the question to close", `!S.stack.length`)
+	if asked("findart?go") {
+		t.Fatal("Cancel started the lookup")
+	}
+	b.press("Find Missing Art")
+	b.untilDialog("Find Missing Art?")
+	b.press("Find Art")
+	b.until("it to say it is working", small+` === 'working'`)
+	b.press("Find Missing Art")
+	b.untilDialog("Find Missing Art")
+	if !b.hasButton("Stop") {
+		t.Fatalf("no Stop while it works: %v", b.screen())
+	}
+	b.press("Keep Looking")
+	b.until("the question to close", `!S.stack.length`)
+	close(hold)
+	b.until("it to say what it found", `document.querySelector('#toast').textContent === 'Found 1 marquee and 1 picture'`)
+	b.until("nothing left to look up", small+` === 'nothing to look up'`)
+	a.mu.RLock()
+	var beta *Game
+	for _, g := range a.games {
+		if g.Title == "Beta" {
+			beta = g
+		}
+	}
+	a.mu.RUnlock()
+	if beta == nil || !strings.HasPrefix(beta.Marquee, a.foundRoot()) || !strings.HasPrefix(beta.Image, a.foundRoot()) {
+		t.Fatalf("Beta did not take the art that was found: %+v", beta)
 	}
 	b.clean()
 }

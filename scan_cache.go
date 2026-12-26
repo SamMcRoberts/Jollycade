@@ -18,7 +18,7 @@ import (
 // scanCacheVersion guards against reusing folders saved by different scan
 // logic. Bump it whenever scanSystem's output changes. The cache is also
 // ignored after any change of version.
-const scanCacheVersion = 2 // 2: media beside the ROM is matched first (#25)
+const scanCacheVersion = 3 // 2: media beside the ROM is matched first (#25); 3: art from Find Missing Art
 
 // dirListing is one folder a scan read and a sum of what it found there.
 type dirListing struct {

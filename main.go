@@ -116,6 +116,7 @@ type App struct {
 	scanMsg   string
 	setupMu   sync.Mutex
 	setupMsg  string          // what first-run setup is doing, under setupMu
+	findMsg   string          // what Find Missing Art is doing, under setupMu; "" when idle
 	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex
 	jobs      map[string]bool // names of background jobs running (see startExclusive)
@@ -773,6 +774,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		}
 		writeJSON(w, res)
 	})
+	h("/api/findart", a.hFindArt)
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {

@@ -398,6 +398,7 @@ func hidDevices() (out []hidDevice) {
 			var caps [32]uint16 // HIDP_CAPS: usage, usage page, input, output and feature report lengths, then counts
 			if r, _, _ := pHidPGetCaps.Call(pp, uintptr(unsafe.Pointer(&caps[0]))); uint32(r) == hidpStatusSuccess {
 				d.Usage, d.Page, d.In, d.Out, d.Feature = caps[0], caps[1], caps[2], caps[3], caps[4]
+				d.Counts = caps[22:32] // link nodes, then button caps, value caps and data indices for input, output and feature
 			}
 			pHidDFreePreparsedData.Call(pp)
 		} else {
@@ -407,4 +408,109 @@ func hidDevices() (out []hidDevice) {
 		out = append(out, d)
 	}
 	return out
+}
+
+// hidPath finds the path of the collection with this id (as hidDevices names it).
+func hidPath(id string) (string, error) {
+	paths, err := windows.CM_Get_Device_Interface_List("", &hidInterfaceGUID, windows.CM_GET_DEVICE_INTERFACE_LIST_PRESENT)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range paths {
+		if strings.Contains(strings.ToLower(p), "hid#"+strings.ToLower(id)+"#") {
+			return p, nil
+		}
+	}
+	return "", errors.New("no such HID collection")
+}
+
+func hidOpen(id string, access, flags uint32) (windows.Handle, error) {
+	path, err := hidPath(id)
+	if err != nil {
+		return 0, err
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	return windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
+}
+
+// hidListen reads the input reports a collection sends for the time given. It only
+// listens: nothing is written to the device.
+func hidListen(id string, d time.Duration, size int) (out []hidReport, err error) {
+	h, err := hidOpen(id, windows.GENERIC_READ, windows.FILE_FLAG_OVERLAPPED)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(h)
+	ev, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(ev)
+	if size < 1 || size > 4096 {
+		size = 64
+	}
+	start := time.Now()
+	for len(out) < 2000 {
+		left := d - time.Since(start)
+		if left <= 0 {
+			break
+		}
+		buf := make([]byte, size)
+		ov := windows.Overlapped{HEvent: ev}
+		windows.ResetEvent(ev)
+		var n uint32
+		err := windows.ReadFile(h, buf, &n, &ov)
+		if err == windows.ERROR_IO_PENDING {
+			if w, _ := windows.WaitForSingleObject(ev, uint32(left/time.Millisecond)+1); w != windows.WAIT_OBJECT_0 {
+				windows.CancelIoEx(h, &ov)
+				windows.GetOverlappedResult(h, &ov, &n, true) // wait for the cancel to land before buf goes away
+				break
+			}
+			err = windows.GetOverlappedResult(h, &ov, &n, false)
+		}
+		if err != nil {
+			return out, err
+		}
+		out = append(out, hidReport{Ms: int(time.Since(start) / time.Millisecond), Hex: fmt.Sprintf("%x", buf[:n])})
+	}
+	return out, nil
+}
+
+var pHidDGetInputReport = modHID.NewProc("HidD_GetInputReport")
+var pHidDGetFeature = modHID.NewProc("HidD_GetFeature")
+
+// hidGet asks a collection for its current input report (or feature report), a read.
+func hidGet(id string, reportID byte, size int, feature bool) ([]byte, error) {
+	h, err := hidOpen(id, windows.GENERIC_READ|windows.GENERIC_WRITE, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(h)
+	if size < 2 || size > 4096 {
+		size = 64
+	}
+	buf := make([]byte, size)
+	buf[0] = reportID
+	proc := pHidDGetInputReport
+	if feature {
+		proc = pHidDGetFeature
+	}
+	if r, _, e := proc.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r == 0 {
+		return nil, e
+	}
+	return buf, nil
+}
+
+// hidSend writes one output report: the report number first, then the data.
+func hidSend(id string, data []byte) error {
+	h, err := hidOpen(id, windows.GENERIC_READ|windows.GENERIC_WRITE, 0)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	var n uint32
+	return windows.WriteFile(h, data, &n, nil)
 }

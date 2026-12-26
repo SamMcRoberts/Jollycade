@@ -18,6 +18,7 @@ package main
 
 import (
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -498,6 +499,46 @@ func (a *App) dropLights() {
 // what is advertising over Bluetooth. It changes nothing: it is here so a question such as
 // "can this keyboard's lights be set from the PC" is answered from the cabinet itself.
 func (a *App) hHardware(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	fail := func(err error) { writeJSON(w, map[string]any{"ok": false, "error": err.Error()}) }
+	size, _ := strconv.Atoi(q.Get("size"))
+	switch {
+	case q.Has("listen"): // ?listen=ID&secs=N: what the collection says by itself, for up to 30 seconds
+		secs, _ := strconv.Atoi(q.Get("secs"))
+		if secs < 1 || secs > 30 {
+			secs = 5
+		}
+		reps, err := hidListen(q.Get("listen"), time.Duration(secs)*time.Second, size)
+		if err != nil && len(reps) == 0 {
+			fail(err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "reports": reps})
+		return
+	case q.Has("get"): // ?get=ID&rid=N[&feature=1]: ask for the current report
+		rid, _ := strconv.Atoi(q.Get("rid"))
+		b, err := hidGet(q.Get("get"), byte(rid), size, q.Get("feature") == "1")
+		if err != nil {
+			fail(err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "hex": hex.EncodeToString(b)})
+		return
+	case q.Has("send"): // ?send=ID&hex=...: one output report, to the Polycade keyboard only
+		id := strings.ToLower(q.Get("send"))
+		b, err := hex.DecodeString(q.Get("hex"))
+		if !strings.HasPrefix(id, polycadeKB) || err != nil || len(b) == 0 || len(b) > 64 {
+			fail(errors.New("Reports are only sent to the Polycade keyboard, as hex."))
+			return
+		}
+		logf("hardware: sending %x to %s", b, id)
+		if err := hidSend(id, b); err != nil {
+			fail(err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+		return
+	}
 	out := map[string]any{"ok": true, "hid": hidDevices()}
 	if r.URL.Query().Get("ble") == "1" {
 		devs, err := a.lightScan()
@@ -514,12 +555,22 @@ func (a *App) hHardware(w http.ResponseWriter, r *http.Request) {
 // vendor-defined page (0xFF00 and up) with an output or feature report is the only way a
 // keyboard's lights could be set from the PC.
 type hidDevice struct {
-	ID      string `json:"id"` // the vid, pid, interface and collection part of the path
-	Product string `json:"product,omitempty"`
-	Page    uint16 `json:"usagePage"`
-	Usage   uint16 `json:"usage"`
-	In      uint16 `json:"inputBytes"`
-	Out     uint16 `json:"outputBytes"`
-	Feature uint16 `json:"featureBytes"`
-	Err     string `json:"error,omitempty"`
+	ID      string   `json:"id"` // the vid, pid, interface and collection part of the path
+	Product string   `json:"product,omitempty"`
+	Page    uint16   `json:"usagePage"`
+	Usage   uint16   `json:"usage"`
+	In      uint16   `json:"inputBytes"`
+	Out     uint16   `json:"outputBytes"`
+	Feature uint16   `json:"featureBytes"`
+	Err     string   `json:"error,omitempty"`
+	Counts  []uint16 `json:"counts,omitempty"`
 }
+
+// hidReport is one report heard from a collection, with when it came.
+type hidReport struct {
+	Ms  int    `json:"ms"`
+	Hex string `json:"hex"`
+}
+
+// polycadeKB is the backlit keyboard Polycade ships. Writes go to nothing else.
+const polycadeKB = "vid_0e6a&pid_1620"

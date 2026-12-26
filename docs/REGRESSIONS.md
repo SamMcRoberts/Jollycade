@@ -81,6 +81,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | A game filed with its words in another order finding no art ("007 - GoldenEye" for "GoldenEye 007", on a cabinet), and Choose Art offering nothing when the name is only near | 2.7.2 | `TestOddlyNamedGamesFindArt` |
 | A light command with a wrong byte, a hello sent twice or not at all, a failed command remembered as sent, or a controller matched to the wrong row of the table | 2.8.0 | `TestLightTable`, `TestCabinetLights` |
 | Cabinet Lights offering a device that is not a light controller, or showing a color or effect that was not sent | 2.8.0 | `TestUICabinetLights` |
+| The hardware page writing to a device other than the Polycade keyboard, or answering while locked | 2.8.1 | `TestHardwareSendsOnlyToTheKeyboard` |
 
 ## Only a cabinet can show
 

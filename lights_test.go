@@ -259,3 +259,26 @@ func TestCabinetLights(t *testing.T) {
 		t.Fatalf("a build without Bluetooth says it has it: %v", r)
 	}
 }
+
+// The hardware page sends reports to the Polycade keyboard and to nothing else.
+func TestHardwareSendsOnlyToTheKeyboard(t *testing.T) {
+	a := &App{dir: t.TempDir()}
+	get := func(q string) map[string]any {
+		w := httptest.NewRecorder()
+		a.hHardware(w, httptest.NewRequest("GET", "/api/hardware?"+q, nil))
+		var r map[string]any
+		json.Unmarshal(w.Body.Bytes(), &r)
+		return r
+	}
+	for _, q := range []string{"send=vid_046d%26pid_c52b%26mi_01&hex=0102", "send=" + polycadeKB + "%26mi_01%26col05&hex=zz", "send=" + polycadeKB + "%26mi_01%26col05&hex="} {
+		if r := get(q); r["ok"] != false || !strings.Contains(r["error"].(string), "only sent to the Polycade keyboard") {
+			t.Errorf("%s: %v", q, r)
+		}
+	}
+	if !guarded["/api/hardware"] || !guarded["/api/lights"] {
+		t.Error("the lights and hardware pages are open while Jollycade is locked")
+	}
+	if r := get(""); r["ok"] != true {
+		t.Errorf("the listing: %v", r)
+	}
+}

@@ -24,6 +24,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -325,7 +327,62 @@ type sgdbClient struct {
 	key  string
 	cl   http.Client
 	last time.Time
+	// One run's memory of what it has just looked up. A library holds many versions of a
+	// game under one title, next to each other in the list: without this each version asked
+	// SteamGridDB the same questions and built the same marquee again. On the first real run
+	// over 61,000 files, 970 marquees were made for 448 titles.
+	ids  map[string]int   // title and year -> SteamGridDB's game, 0 for none
+	arts map[int]*sgdbArt // by SteamGridDB game
+	seen []int            // the games in arts, oldest first
 }
+
+// sgdbArt is what SteamGridDB had for one of its games, as it would be saved.
+type sgdbArt struct {
+	marqueeAsked, imageAsked bool
+	marquee                  []byte // a finished JPEG; nil when there is none
+	marqueeNote              string // for the log
+	image                    []byte
+	imageExt                 string
+}
+
+const sgdbRemember = 48 // games: versions of one title sit together, so a short memory is enough
+
+func (c *sgdbClient) artOf(id int) *sgdbArt {
+	if a := c.arts[id]; a != nil {
+		return a
+	}
+	if c.arts == nil {
+		c.arts = map[int]*sgdbArt{}
+	}
+	if len(c.seen) >= sgdbRemember {
+		delete(c.arts, c.seen[0])
+		c.seen = c.seen[1:]
+	}
+	a := &sgdbArt{}
+	c.arts[id], c.seen = a, append(c.seen, id)
+	return a
+}
+
+// gameID is findGame, remembered for the run.
+func (c *sgdbClient) gameID(title string, year int) (int, error) {
+	k := sgdbNorm(title) + "|" + strconv.Itoa(year)
+	if id, ok := c.ids[k]; ok {
+		return id, nil
+	}
+	id, err := c.findGame(title, year)
+	if err != nil {
+		return 0, err
+	}
+	if c.ids == nil || len(c.ids) > 4*sgdbRemember {
+		c.ids = map[string]int{}
+	}
+	c.ids[k] = id
+	return id, nil
+}
+
+// errBadPicture: the file came down but is no use (damaged, too big, not a picture).
+// Asking again gets the same file, so the next candidate is tried instead.
+var errBadPicture = errors.New("unusable picture")
 
 type sgdbImage struct {
 	URL    string `json:"url"`
@@ -484,21 +541,145 @@ func (c *sgdbClient) download(u string) (image.Image, []byte, string, error) {
 		time.Sleep(d)
 	}
 	c.last = time.Now()
-	b, _, err := getArt(context.Background(), &c.cl, u)
+	// 32 MB: SteamGridDB's largest heroes are PNGs of 10 MB and more, which the 8 MB that
+	// box art covers get cut off part way
+	b, code, err := getArtMax(context.Background(), &c.cl, u, 32<<20)
 	if err != nil {
+		if errors.Is(err, errArtTooBig) || errors.Is(err, errNotPicture) || code == 404 { // it answered, and what it sent is no use
+			return nil, nil, "", fmt.Errorf("%w: %v", errBadPicture, err)
+		}
 		return nil, nil, "", err
 	}
 	// the size the file claims, before any memory is set aside for it
 	if cfg, _, err := image.DecodeConfig(bytes.NewReader(b)); err != nil {
-		return nil, nil, "", err
+		return nil, nil, "", fmt.Errorf("%w: %v", errBadPicture, err)
 	} else if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxArtPixels/cfg.Height {
-		return nil, nil, "", fmt.Errorf("picture too large to open (%d x %d)", cfg.Width, cfg.Height)
+		return nil, nil, "", fmt.Errorf("%w: picture too large to open (%d x %d)", errBadPicture, cfg.Width, cfg.Height)
 	}
 	img, format, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, "", fmt.Errorf("%w: %v", errBadPicture, err)
 	}
 	return img, b, format, nil
+}
+
+// rankedTo is closestTo's order for all the usable pictures, best first, at most n.
+func rankedTo(pics []sgdbImage, ratio, min float64, n int) []sgdbImage {
+	var out []sgdbImage
+	for _, p := range pics {
+		if p.URL == "" || p.Width <= 0 || p.Height <= 0 || p.Width*p.Height > maxArtPixels {
+			continue
+		}
+		if r := float64(p.Width) / float64(p.Height); min > 0 && r < min {
+			continue
+		}
+		out = append(out, p)
+	}
+	d := func(p sgdbImage) float64 { return math.Abs(float64(p.Width)/float64(p.Height) - ratio) }
+	sort.SliceStable(out, func(i, j int) bool {
+		if di, dj := d(out[i]), d(out[j]); di != dj {
+			return di < dj
+		}
+		return out[i].Width*out[i].Height > out[j].Width*out[j].Height
+	})
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
+}
+
+// marqueeOf makes the marquee for one of SteamGridDB's games, once a run: the hero whose
+// shape is nearest the marquee's with the logo over it. A hero that comes down damaged
+// or too big is passed over for the next nearest (three are tried); a hero or logo that
+// could not be fetched at all is an error, and nothing is remembered, so it is asked
+// again. nil with no error: SteamGridDB has neither.
+func (c *sgdbClient) marqueeOf(id int) ([]byte, string, error) {
+	art := c.artOf(id)
+	if art.marqueeAsked {
+		return art.marquee, art.marqueeNote, nil
+	}
+	var hero, logo image.Image
+	heroes, err := c.pictures("heroes", id)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, p := range rankedTo(heroes, float64(marqueeW)/marqueeH, 0, 3) {
+		if hero, _, _, err = c.download(p.URL); err == nil {
+			break
+		}
+		if !errors.Is(err, errBadPicture) { // not a logo-only marquee in its place: asked again next run
+			return nil, "", fmt.Errorf("hero: %w", err)
+		}
+		logf("findart: a hero was passed over: %v", err)
+	}
+	logos, err := c.pictures("logos", id)
+	if err != nil {
+		return nil, "", err
+	}
+	var logoErr error
+	tried := 0
+	for _, p := range logos { // SteamGridDB lists the best first
+		if p.URL == "" || p.Width*p.Height > maxArtPixels {
+			continue
+		}
+		if tried++; tried > 3 {
+			break
+		}
+		if logo, _, _, logoErr = c.download(p.URL); logoErr == nil {
+			break
+		}
+		if !errors.Is(logoErr, errBadPicture) { // listed but could not be fetched: not a miss
+			return nil, "", fmt.Errorf("logo: %w", logoErr)
+		}
+	}
+	art.marqueeAsked = true
+	if hero == nil && logo == nil {
+		return nil, "", nil
+	}
+	m := buildMarquee(hero, logo)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, m, &jpeg.Options{Quality: 90}); err != nil {
+		art.marqueeAsked = false
+		return nil, "", err
+	}
+	art.marquee = buf.Bytes()
+	art.marqueeNote = fmt.Sprintf("hero %v, logo %v, usable width %.0f%%", hero != nil, logo != nil, usableWidth(m)*100)
+	return art.marquee, art.marqueeNote, nil
+}
+
+// imageOf fetches the tile picture for one of SteamGridDB's games, once a run: the wide
+// shape Polycade's own tiles use, upright covers skipped. A picture that comes down
+// damaged, or is not as wide as it was listed, is passed over for the next (three are
+// tried). nil with no error: there is no wide picture.
+func (c *sgdbClient) imageOf(id int) ([]byte, string, error) {
+	art := c.artOf(id)
+	if art.imageAsked {
+		return art.image, art.imageExt, nil
+	}
+	grids, err := c.pictures("grids", id)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, p := range rankedTo(grids, 460.0/215.0, 1.5, 3) {
+		img, b, format, err := c.download(p.URL)
+		if errors.Is(err, errBadPicture) {
+			logf("findart: a tile picture was passed over: %v", err)
+			continue
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("grid: %w", err)
+		}
+		if bb := img.Bounds(); float64(bb.Dx())/float64(bb.Dy()) < 1.5 { // listed as wide, but is not
+			continue
+		}
+		art.image, art.imageExt = b, ".png"
+		if format == "jpeg" {
+			art.imageExt = ".jpg"
+		}
+		break
+	}
+	art.imageAsked = true
+	return art.image, art.imageExt, nil
 }
 
 // ---------- pictures ----------
@@ -625,7 +806,7 @@ func (a *App) findArtFor(c *sgdbClient, g *Game, wantMarquee, wantImage bool) (g
 		return
 	}
 	miss := func(p string) { writeFileAtomic(p+".none", nil) }
-	id, err := c.findGame(g.Title, g.Year)
+	id, err := c.gameID(g.Title, g.Year)
 	if err != nil || id == 0 {
 		if err == nil {
 			if wantMarquee {
@@ -638,69 +819,28 @@ func (a *App) findArtFor(c *sgdbClient, g *Game, wantMarquee, wantImage bool) (g
 		return
 	}
 	if wantMarquee {
-		var hero, logo image.Image
-		heroes, err := c.pictures("heroes", id)
+		m, note, err := c.marqueeOf(id)
 		if err != nil {
 			return gotMarquee, gotImage, err
 		}
-		if p := closestTo(heroes, float64(marqueeW)/marqueeH, 0); p != nil {
-			if hero, _, _, err = c.download(p.URL); err != nil { // not a logo-only marquee in its place: asked again next run
-				return gotMarquee, gotImage, fmt.Errorf("hero: %w", err)
-			}
-		}
-		logos, err := c.pictures("logos", id)
-		if err != nil {
-			return gotMarquee, gotImage, err
-		}
-		var logoErr error
-		for _, p := range logos { // SteamGridDB lists the best first
-			if p.URL == "" || p.Width*p.Height > maxArtPixels {
-				continue
-			}
-			if logo, _, _, logoErr = c.download(p.URL); logoErr == nil {
-				break
-			}
-		}
-		switch {
-		case logo == nil && logoErr != nil: // listed but could not be fetched: not a miss
-			return gotMarquee, gotImage, fmt.Errorf("logo: %w", logoErr)
-		case hero == nil && logo == nil:
+		if m == nil {
 			miss(mqMiss)
-		default:
-			m := buildMarquee(hero, logo)
-			var buf bytes.Buffer
-			if err := jpeg.Encode(&buf, m, &jpeg.Options{Quality: 90}); err != nil {
-				return gotMarquee, gotImage, err
-			}
-			if err := writeFileAtomic(mq, buf.Bytes()); err != nil {
+		} else {
+			if err := writeFileAtomic(mq, m); err != nil {
 				return gotMarquee, gotImage, err
 			}
 			gotMarquee = true
-			logf("findart: %s: marquee (hero %v, logo %v, usable width %.0f%%)", g.Title, hero != nil, logo != nil, usableWidth(m)*100)
+			logf("findart: %s: marquee (%s)", g.Title, note)
 		}
 	}
 	if wantImage {
-		grids, err := c.pictures("grids", id)
+		b, ext, err := c.imageOf(id)
 		if err != nil {
 			return gotMarquee, gotImage, err
 		}
-		// the wide grid shape Polycade's own tiles use; upright covers are skipped
-		p := closestTo(grids, 460.0/215.0, 1.5)
-		if p == nil { // no wide grid: the only true miss
+		if b == nil { // no wide picture: the only true miss
 			miss(imMiss)
 			return gotMarquee, gotImage, nil
-		}
-		img, b, format, err := c.download(p.URL)
-		if err != nil {
-			return gotMarquee, gotImage, fmt.Errorf("grid: %w", err)
-		}
-		if bb := img.Bounds(); float64(bb.Dx())/float64(bb.Dy()) < 1.5 { // listed as wide, but is not
-			miss(imMiss)
-			return gotMarquee, gotImage, nil
-		}
-		ext := ".png"
-		if format == "jpeg" {
-			ext = ".jpg"
 		}
 		if err := writeFileAtomic(im+ext, b); err != nil {
 			return gotMarquee, gotImage, err
@@ -728,8 +868,14 @@ func (a *App) findMissingArt() {
 	a.findStop.Store(false)
 	a.setFindMsg("Looking for art…")
 	defer a.setFindMsg("")
+	// Noted on the disk before the first request: if Jollycade is closed, updated or loses
+	// power part way, the next start sees the note and carries on (resumeFindArt). There is
+	// no list of what is left to keep: what was found is on the disk, what was not there is
+	// noted in the missed folders, and artWants leaves both out.
+	a.setFindRun(true)
 	key, artcade := a.sgdbKey(), a.artcadeOn()
 	if key == "" && !artcade {
+		a.setFindRun(false)
 		a.emit("findart", map[string]any{"done": true, "error": "No SteamGridDB key yet."})
 		return
 	}
@@ -749,7 +895,7 @@ func (a *App) findMissingArt() {
 			games, stopped = nil, true // stopped while the list was being read: nothing was looked up
 		} else if err != nil {
 			logf("artcade: %v", err)
-			if key == "" {
+			if key == "" { // the note stays: with nothing else to ask, it is tried again at the next start
 				a.emit("findart", map[string]any{"done": true, "error": "Artcade could not be reached."})
 				return
 			}
@@ -800,6 +946,12 @@ func (a *App) findMissingArt() {
 		}
 	}
 	logf("findart: %d of %d games looked up, %d marquees, %d tile pictures and %d bezels found, %d errors, stopped by the owner: %v, stopped: %v", looked, len(games), marquees, images, bezels, failed, stopped, stop)
+	// Finished, stopped by the owner, or the key was refused: the run is over. Stopped
+	// because nothing could be reached (stop is set, and it is not the key): the note
+	// stays, and the next start tries again.
+	if stop == nil || errors.Is(stop, errSGDBKey) {
+		a.setFindRun(false)
+	}
 	if marquees+images > 0 { // a bezel is looked for when the game starts: no scan needed
 		a.rescan()
 	}
@@ -814,6 +966,40 @@ func (a *App) findMissingArt() {
 		res["stopped"] = true
 	}
 	a.emit("findart", res)
+}
+
+func (a *App) setFindRun(on bool) {
+	a.stMu.Lock()
+	if a.st.FindRun == on {
+		a.stMu.Unlock()
+		return
+	}
+	a.st.FindRun = on
+	a.saveStateUnlock()
+}
+
+// resumeFindArt carries on a lookup that was under way when Jollycade last stopped.
+func (a *App) resumeFindArt() {
+	a.stMu.Lock()
+	on := a.st.FindRun
+	a.stMu.Unlock()
+	if !on {
+		return
+	}
+	if a.sgdbKey() == "" && !a.artcadeOn() { // the key was taken away since: nothing to carry on with
+		a.setFindRun(false)
+		return
+	}
+	if a.startExclusive("findart", a.findMissingArt) {
+		logf("findart: carrying on with the lookup that was under way when Jollycade stopped")
+		a.emit("findart", map[string]any{"resumed": true})
+	}
+}
+
+func (a *App) getFindRunning() bool {
+	a.jobsMu.Lock()
+	defer a.jobsMu.Unlock()
+	return a.jobs["findart"]
 }
 
 func (a *App) setFindMsg(m string) { a.setupMu.Lock(); a.findMsg = m; a.setupMu.Unlock() }
@@ -844,10 +1030,7 @@ func (a *App) hFindArt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true})
 		return
 	}
-	a.jobsMu.Lock()
-	busy := a.jobs["findart"]
-	a.jobsMu.Unlock()
-	if busy { // working: what is left is not worth a walk through the library to count
+	if a.getFindRunning() { // working: what is left is not worth a walk through the library to count
 		writeJSON(w, map[string]any{"key": true, "keyFile": a.p(sgdbKeyFile), "artcade": a.artcadeOn(), "marquees": 0, "images": 0, "bezels": 0, "busy": true, "msg": a.getFindMsg()})
 		return
 	}

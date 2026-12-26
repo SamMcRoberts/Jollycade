@@ -302,6 +302,17 @@ func (a *App) fetchArt(ctx context.Context, g *Game) string {
 
 // getArt downloads one picture. A page that is not an image (an HTML error page, say) is an error.
 func getArt(ctx context.Context, cl *http.Client, u string) ([]byte, int, error) {
+	return getArtMax(ctx, cl, u, 8<<20)
+}
+
+// errArtTooBig: the picture is larger than the download allows. Up to 2.7.0 such a
+// picture was cut off at the limit without a word and then failed to open, every run.
+var errArtTooBig = errors.New("picture too big to download")
+
+var errNotPicture = errors.New("not a picture")
+
+// getArtMax downloads one picture of at most max bytes.
+func getArtMax(ctx context.Context, cl *http.Client, u string, max int64) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, 0, err
@@ -316,14 +327,17 @@ func getArt(ctx context.Context, cl *http.Client, u string) ([]byte, int, error)
 		return nil, resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "application/octet-stream") {
-		return nil, 200, fmt.Errorf("not a picture (%s)", ct)
+		return nil, 200, fmt.Errorf("%w (%s)", errNotPicture, ct)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil {
 		return nil, 200, err
 	}
+	if int64(len(b)) > max {
+		return nil, 200, errArtTooBig
+	}
 	if len(b) < 100 || !strings.HasPrefix(http.DetectContentType(b), "image/") {
-		return nil, 200, errors.New("not a picture")
+		return nil, 200, errNotPicture
 	}
 	return b, 200, nil
 }

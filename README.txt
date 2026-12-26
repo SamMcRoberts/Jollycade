@@ -395,6 +395,9 @@ MISSING ART FROM STEAMGRIDDB
   A lookup takes about three quarters of a second a game, so a library of thousands takes hours.
   It says how long before it starts and runs in the background. Choose Find Missing Art again to
   stop it: what it has found is kept, and the next run carries on with the rest.
+  If Jollycade is closed, updates itself or loses power while a lookup is running, the lookup
+  carries on by itself a few seconds after Jollycade next starts, from where it had got to.
+  Only Stop ends it early.
 
   Artcade (off until you turn it on in Settings > Games > Artcade Art) is a collection of
   arcade marquees, bezels and tile pictures that Polycade owners share for the community art

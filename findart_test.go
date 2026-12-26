@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -16,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -814,5 +817,217 @@ func TestFindArtKeySave(t *testing.T) {
 	}
 	if !guarded["/api/findartkey"] {
 		t.Fatal("saving a key is not behind the lock")
+	}
+}
+
+// ---------- 2.7.1: from the first real run on a 61,000-file library ----------
+
+// Versions of one game share a title and sit together in the list. The first one asks
+// SteamGridDB; the rest use what it was told, so the requests do not grow with the copies.
+func TestFindMissingArtAsksOncePerTitle(t *testing.T) {
+	srv := fakeSGDB(t)
+	a, ch := findLibrary(t, 0)
+	var games []*Game
+	for i := 0; i < 5; i++ {
+		p := filepath.Join("C:", "roms", "neogeo", fmt.Sprintf("Windjammers (v%d).zip", i))
+		games = append(games, &Game{ID: gameID(p), Sys: "mame", Path: p, Title: "Windjammers", Sort: "windjammers", PrimSys: i == 0, PrimAll: i == 0})
+	}
+	a.setGames(games, nil)
+	var mu sync.Mutex
+	asked := map[string]int{}
+	orig := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.URL.Path]++
+		mu.Unlock()
+		orig.ServeHTTP(w, r)
+	})
+	a.findMissingArt()
+	done, _ := lastEvent(t, a, ch)
+	if done["marquees"] != float64(5) || done["images"] != float64(5) || done["error"] != nil {
+		t.Fatalf("five versions of one game: %v", done)
+	}
+	total := 0
+	for p, n := range asked {
+		total += n
+		if n != 1 {
+			t.Errorf("%s was asked for %d times", p, n)
+		}
+	}
+	if total > 7 { // one search, three lists, a hero, a logo, a tile picture
+		t.Errorf("%d requests for one title: %v", total, asked)
+	}
+	var first []byte
+	for i := 0; i < 5; i++ {
+		b := mustRead(t, filepath.Join(a.foundRoot(), "neogeo", "marquees", fmt.Sprintf("Windjammers (v%d).jpg", i)))
+		if i == 0 {
+			first = b
+		} else if !bytes.Equal(b, first) {
+			t.Errorf("version %d got a different marquee", i)
+		}
+		if !exists(filepath.Join(a.foundRoot(), "neogeo", "images", fmt.Sprintf("Windjammers (v%d).png", i))) {
+			t.Errorf("version %d got no tile picture", i)
+		}
+	}
+	// the memory is short: it does not grow with the library
+	c := &sgdbClient{key: "good"}
+	for id := 1; id <= 500; id++ {
+		c.artOf(id)
+	}
+	if len(c.arts) != sgdbRemember || len(c.seen) != sgdbRemember || c.arts[500] == nil || c.arts[1] != nil {
+		t.Fatalf("the run remembers %d games (%d in order), want the last %d", len(c.arts), len(c.seen), sgdbRemember)
+	}
+}
+
+// A picture larger than the download allows is refused as too big. It used to be cut off
+// at the limit and handed on, and then failed to open on every run.
+func TestGetArtRefusesNotTruncates(t *testing.T) {
+	big := pngOf(600, 600, color.NRGBA{1, 2, 3, 255})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(big)
+	}))
+	defer srv.Close()
+	if b, _, err := getArtMax(context.Background(), srv.Client(), srv.URL, int64(len(big))); err != nil || len(b) != len(big) {
+		t.Fatalf("a picture exactly at the limit: %d bytes, %v", len(b), err)
+	}
+	if b, _, err := getArtMax(context.Background(), srv.Client(), srv.URL, int64(len(big))-1); !errors.Is(err, errArtTooBig) || b != nil {
+		t.Fatalf("a picture one byte over the limit: %d bytes, %v", len(b), err)
+	}
+}
+
+// A hero that comes down damaged is passed over for the next nearest, and the marquee is
+// still made with a hero. The same for a tile picture. On the real run 21 games failed on
+// a cut-off hero, and would have failed again on every run.
+func TestSGDBPassesOverDamagedPictures(t *testing.T) {
+	srv := fakeSGDB(t)
+	orig := srv.Config.Handler
+	whole := pngOf(1920, 620, color.NRGBA{0, 0, 200, 255})
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pic := func(name string, wd, h int) map[string]any {
+			return map[string]any{"url": srv.URL + "/pic/" + name, "width": wd, "height": h, "mime": "image/png"}
+		}
+		switch r.URL.Path {
+		case "/heroes/game/1": // nearest the marquee's shape first: cut off, then gone, then whole
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{pic("cut", 3840, 720), pic("gone", 3840, 800), pic("whole", 1920, 620)}})
+		case "/grids/game/1":
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{pic("cut", 920, 430), pic("grid", 460, 215)}})
+		case "/pic/cut":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(whole[:len(whole)/2])
+		case "/pic/gone":
+			w.WriteHeader(404)
+		case "/pic/whole":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(whole)
+		default:
+			orig.ServeHTTP(w, r)
+		}
+	})
+	a := &App{dir: t.TempDir()}
+	g := &Game{Sys: "mame", Path: filepath.Join("C:", "roms", "neogeo", "wjammers.zip"), Title: "Windjammers"}
+	m, i, err := a.findArtFor(&sgdbClient{key: "good"}, g, true, true)
+	if !m || !i || err != nil {
+		t.Fatalf("with damaged pictures listed first: marquee %v, picture %v, %v", m, i, err)
+	}
+	mq, _, err := image.Decode(bytes.NewReader(mustRead(t, filepath.Join(a.foundRoot(), "neogeo", "marquees", "wjammers.jpg"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, b, _ := mq.At(40, 180).RGBA(); b>>8 < 150 || r>>8 > 60 || g>>8 > 60 {
+		t.Fatalf("the marquee was made without the whole hero: the corner is %d %d %d", r>>8, g>>8, b>>8)
+	}
+	// every hero damaged: the logo alone, and no error to come back to on every run
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pic/hero" || r.URL.Path == "/pic/hero-square" {
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(whole[:len(whole)/2])
+			return
+		}
+		orig.ServeHTTP(w, r)
+	})
+	b := &App{dir: t.TempDir()}
+	if m, _, err := b.findArtFor(&sgdbClient{key: "good"}, g, true, false); !m || err != nil {
+		t.Fatalf("with every hero damaged: marquee %v, %v", m, err)
+	}
+}
+
+// A lookup that was under way when Jollycade stopped (closed, updated, power cut) is
+// noted in the saved state and carried on at the next start. Finishing or Stop ends it;
+// a run that stopped because nothing could be reached is tried again.
+func TestFindMissingArtCarriesOn(t *testing.T) {
+	srv := fakeSGDB(t)
+	a, ch := findLibrary(t, 30)
+	noted := func() bool {
+		var st State
+		json.Unmarshal(mustRead(t, a.p("data", "state.json")), &st)
+		return st.FindRun
+	}
+	// while a run is going, the note is on the disk
+	orig := srv.Config.Handler
+	during := false
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "0010") {
+			during = noted()
+		}
+		orig.ServeHTTP(w, r)
+	})
+	a.findMissingArt()
+	if done, _ := lastEvent(t, a, ch); done["looked"] != float64(30) || !during || noted() || a.st.FindRun {
+		t.Fatalf("a whole run: %v, noted during %v, noted after %v", done, during, noted())
+	}
+	srv.Config.Handler = orig
+
+	// Jollycade stopped part way through an earlier run: 12 games done, the note left behind
+	b, ch := findLibrary(t, 30)
+	a = b
+	for _, g := range b.games[:12] {
+		sys, name := artPlace(g)
+		writeFileAtomic(b.missFile(sys, name, "marquee")+".none", nil)
+		writeFileAtomic(b.missFile(sys, name, "picture")+".none", nil)
+	}
+	b.setFindRun(true)
+	if !noted() {
+		t.Fatal("the note was not saved")
+	}
+	b.resumeFindArt()
+	for i := 0; i < 500 && b.getFindRunning(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if done, _ := lastEvent(t, b, ch); done["looked"] != float64(18) || noted() {
+		t.Fatalf("carried on: %v (want the 18 games that were left), noted after %v", done, noted())
+	}
+	// with no note, a start does nothing
+	b.resumeFindArt()
+	if b.getFindRunning() {
+		t.Fatal("a lookup started by itself with nothing to carry on")
+	}
+
+	// the owner's Stop ends the run for good
+	c, ch := findLibrary(t, 30)
+	a = c
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.findStop.Store(true)
+		orig.ServeHTTP(w, r)
+	})
+	c.findMissingArt()
+	if done, _ := lastEvent(t, c, ch); done["stopped"] != true || noted() {
+		t.Fatalf("after Stop: %v, noted %v", done, noted())
+	}
+	srv.Config.Handler = orig
+
+	// nothing could be reached: the run gives up, and the note stays for the next start
+	d, ch := findLibrary(t, 30)
+	a = d
+	sgdbBase = "http://127.0.0.1:1/"
+	d.findMissingArt()
+	if done, _ := lastEvent(t, d, ch); done["error"] == nil || !noted() {
+		t.Fatalf("offline: %v, noted %v", done, noted())
+	}
+	// and a key that has since been taken away ends it without a run
+	os.Remove(d.p(sgdbKeyFile))
+	d.resumeFindArt()
+	if noted() || d.getFindRunning() {
+		t.Fatal("carried on with no key")
 	}
 }

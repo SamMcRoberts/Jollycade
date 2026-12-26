@@ -93,6 +93,7 @@ type State struct {
 	UpdateTold    string `json:"updateTold,omitempty"`     // the newer version the notice was last shown for
 	UpdatedFrom   string `json:"updatedFrom,omitempty"`    // set by an update, cleared at the next start
 	Artcade       bool   `json:"artcade,omitempty"`        // Find Missing Art also looks in the Artcade collection
+	FindRun       bool   `json:"findRun,omitempty"`        // a Find Missing Art lookup was under way: carried on at the next start
 }
 
 type App struct {
@@ -294,6 +295,10 @@ func main() {
 	if app.st.Setup {
 		go ensureShortcut()
 	}
+	go func() { // a lookup cut short by closing, an update or a power cut carries on, once the menu is up
+		time.Sleep(12 * time.Second)
+		app.resumeFindArt()
+	}()
 
 	if *dev {
 		fmt.Println(url)

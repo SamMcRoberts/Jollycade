@@ -1364,6 +1364,7 @@ function listen() {
     }
     else if (type === 'findart') {
       const st = document.getElementById('findStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
+      if (data.resumed) toast('Carrying on with Find Missing Art');
       if (data.done) {
         const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`, found = [pl(data.marquees, 'marquee', 'marquees'), pl(data.images, 'picture', 'pictures')].concat(data.bezels ? [pl(data.bezels, 'bezel', 'bezels')] : []);
         if (data.error) toast(data.error, true); else toast((data.stopped ? 'Stopped. ' : '') + (data.marquees || data.images || data.bezels ? 'Found ' + found.slice(0, -1).join(', ') + ' and ' + found.at(-1) : data.stopped ? 'Nothing found so far.' : 'Nothing new was found for these games'));

@@ -339,10 +339,12 @@ func TestNeedsPictureLeavesCoversToBoxArt(t *testing.T) {
 
 // artLibrary is a library of n ROM games in the state a real one is in: some with a
 // picture, some with a marquee, some with a downloaded cover, some box art had nothing
-// for (lately, and long ago), some SteamGridDB had nothing for (lately, and long ago).
+// for (lately, and long ago), some SteamGridDB or Artcade had nothing for (lately, and long ago),
+// some MAME games with a bezel found.
 func artLibrary(tb testing.TB, n int) *App {
 	a := bigLibrary(tb, n)
 	r := rand.New(rand.NewSource(7))
+	r2 := rand.New(rand.NewSource(8))
 	long := time.Now().Add(-foundMissFor - artMissFor - time.Hour)
 	touch := func(p string, old bool) {
 		os.MkdirAll(filepath.Dir(p), 0o755)
@@ -378,46 +380,69 @@ func artLibrary(tb testing.TB, n int) *App {
 			touch(a.missFile(sys, name, "marquee")+".none", false)
 			touch(a.missFile(sys, name, "picture")+".none", false)
 		}
+		switch r2.Intn(6) { // Artcade: asked lately or long ago; a bezel already found
+		case 0:
+			touch(a.missFile(sys, name, "artcade")+".none", r2.Intn(2) == 0)
+		case 1:
+			touch(filepath.Join(a.foundRoot(), sys, "bezels", name+".zip"), false)
+		}
 	}
 	return a
 }
 
 // artWants reads each folder once for the whole library. It must give exactly what
-// asking the disk about every game gives, with box art on and off.
+// asking the disk about every game gives, with box art on and off, and with Artcade
+// off, on alone, and on beside a SteamGridDB key.
 func TestArtWantsMatchesTheDisk(t *testing.T) {
 	a := artLibrary(t, 4000)
-	for _, boxArt := range []bool{false, true} {
-		a.st.Art = boxArt
-		var wantM, wantI int
-		var want []*Game
-		for _, g := range a.games {
-			if g.Hidden || isPC(g) {
-				continue
-			}
-			sys, name := artPlace(g)
-			m := needsMarquee(g) && !missedRecently(a.missFile(sys, name, "marquee"))
-			i := a.needsPicture(g, boxArt) && !missedRecently(a.missFile(sys, name, "picture"))
-			if m {
-				wantM++
-			}
-			if i {
-				wantI++
-			}
-			if m || i {
-				want = append(want, g)
-			}
+	for _, src := range []struct{ artcade, key bool }{{false, false}, {true, false}, {true, true}} {
+		a.st.Artcade = src.artcade
+		os.Remove(a.p(sgdbKeyFile))
+		if src.key {
+			os.WriteFile(a.p(sgdbKeyFile), []byte("k"), 0o644)
 		}
-		m, i, games := a.artWants()
-		if m != wantM || i != wantI || len(games) != len(want) {
-			t.Fatalf("box art %v: artWants says %d marquees, %d pictures, %d games; the disk says %d, %d, %d", boxArt, m, i, len(games), wantM, wantI, len(want))
-		}
-		for k := range games {
-			if games[k] != want[k] {
-				t.Fatalf("box art %v: game %d is %q, want %q", boxArt, k, games[k].Title, want[k].Title)
+		sgdb := !src.artcade || src.key
+		for _, boxArt := range []bool{false, true} {
+			a.st.Art = boxArt
+			var wantM, wantI, wantB int
+			var want []*Game
+			for _, g := range a.games {
+				if g.Hidden || isPC(g) {
+					continue
+				}
+				sys, name := artPlace(g)
+				ac := src.artcade && !missedRecently(a.missFile(sys, name, "artcade"))
+				m := needsMarquee(g) && (sgdb && !missedRecently(a.missFile(sys, name, "marquee")) || ac)
+				i := a.needsPicture(g, boxArt) && (sgdb && !missedRecently(a.missFile(sys, name, "picture")) || ac)
+				b := ac && a.needsBezel(g)
+				if m {
+					wantM++
+				}
+				if i {
+					wantI++
+				}
+				if b {
+					wantB++
+				}
+				if m || i || b {
+					want = append(want, g)
+				}
 			}
-		}
-		if wantM == 0 || wantI == 0 || wantM == len(a.games) || wantI == len(a.games) {
-			t.Fatalf("the test library is one-sided: %d marquees, %d pictures of %d", wantM, wantI, len(a.games))
+			m, i, b, games := a.artWants()
+			if m != wantM || i != wantI || b != wantB || len(games) != len(want) {
+				t.Fatalf("%+v, box art %v: artWants says %d marquees, %d pictures, %d bezels, %d games; the disk says %d, %d, %d, %d", src, boxArt, m, i, b, len(games), wantM, wantI, wantB, len(want))
+			}
+			for k := range games {
+				if games[k] != want[k] {
+					t.Fatalf("%+v, box art %v: game %d is %q, want %q", src, boxArt, k, games[k].Title, want[k].Title)
+				}
+			}
+			if wantM == 0 || wantI == 0 || wantM == len(a.games) || wantI == len(a.games) {
+				t.Fatalf("the test library is one-sided: %d marquees, %d pictures of %d", wantM, wantI, len(a.games))
+			}
+			if src.artcade && (wantB == 0 || wantB == len(a.games)/8) {
+				t.Fatalf("the test library is one-sided: %d bezels for %d MAME games", wantB, len(a.games)/8)
+			}
 		}
 	}
 }
@@ -440,11 +465,15 @@ func BenchmarkFindArtStatus60k(b *testing.B) {
 		}
 	}
 	a.st.Art = true
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		w := httptest.NewRecorder()
-		a.hFindArt(w, httptest.NewRequest("GET", "/api/findart", nil))
+	for _, artcade := range []bool{false, true} { // with Artcade on, bezels for the MAME games are counted too
+		a.st.Artcade = artcade
+		b.Run(map[bool]string{false: "SteamGridDB", true: "Artcade"}[artcade], func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				w := httptest.NewRecorder()
+				a.hFindArt(w, httptest.NewRequest("GET", "/api/findart", nil))
+			}
+		})
 	}
 }
 
@@ -642,7 +671,7 @@ func lastEvent(t *testing.T, a *App, ch chan string) (done map[string]any, event
 func TestFindMissingArtRunsQuietly(t *testing.T) {
 	fakeSGDB(t)
 	a, ch := findLibrary(t, 600)
-	if m, i, _ := a.artWants(); m != 600 || i != 600 {
+	if m, i, _, _ := a.artWants(); m != 600 || i != 600 {
 		t.Fatalf("before: %d marquees, %d pictures to look up", m, i)
 	}
 	a.findMissingArt()
@@ -653,7 +682,7 @@ func TestFindMissingArtRunsQuietly(t *testing.T) {
 	if events > 64 {
 		t.Fatalf("%d events for one run", events)
 	}
-	if m, i, games := a.artWants(); m != 0 || i != 0 || len(games) != 0 {
+	if m, i, _, games := a.artWants(); m != 0 || i != 0 || len(games) != 0 {
 		t.Fatalf("after: %d marquees, %d pictures, %d games still to look up", m, i, len(games))
 	}
 	w := httptest.NewRecorder()

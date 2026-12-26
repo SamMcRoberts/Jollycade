@@ -261,7 +261,7 @@ func TestUIFindMissingArt(t *testing.T) {
 		b.eval(`(() => { const d = new DataTransfer(); d.setData('text', ` + strconv.Quote(text) + `); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })()`)
 	}
 	entered := `(document.querySelector('#overlays .query') || {}).textContent`
-	said := `(document.querySelector('#overlays .dialog p.sub') || {}).textContent || ''`
+	said := `((document.querySelector('#overlays .dialog p.sub') || {}).textContent || '')` // in brackets: it is compared and searched below
 
 	b.open(url)
 	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)

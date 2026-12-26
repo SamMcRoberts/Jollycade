@@ -92,6 +92,7 @@ type State struct {
 	UpdateChecked int64  `json:"updateChecked,omitempty"`  // when it last looked (Unix time)
 	UpdateTold    string `json:"updateTold,omitempty"`     // the newer version the notice was last shown for
 	UpdatedFrom   string `json:"updatedFrom,omitempty"`    // set by an update, cleared at the next start
+	Artcade       bool   `json:"artcade,omitempty"`        // Find Missing Art also looks in the Artcade collection
 }
 
 type App struct {

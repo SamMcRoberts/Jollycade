@@ -184,7 +184,7 @@ func (a *App) boxArtOn() bool {
 }
 
 // missFile is the marker for a game SteamGridDB had nothing for, without its ".none".
-// kind is "marquee" or "picture". Markers are kept in a folder of their own, beside the
+// kind is "marquee" or "picture", or "artcade" for a game Artcade had nothing more for. Markers are kept in a folder of their own, beside the
 // folders the scan lists: a miss changes nothing the scan reads, so it must not make
 // the next start scan the whole system again.
 func (a *App) missFile(sys, name, kind string) string {
@@ -194,15 +194,17 @@ func (a *App) missDir(sys string) string { return filepath.Join(a.foundRoot(), s
 
 // artNote is what one listing of a folder says about one game: for a folder of covers,
 // that the cover is there (have) and when box art last found none (missA); for a folder
-// of misses, when SteamGridDB last had no marquee (missA) and no picture (missB).
+// of misses, when SteamGridDB last had no marquee (missA) and no picture (missB), and
+// when Artcade last had nothing more (missC).
 type artNote struct {
-	have         bool
-	missA, missB time.Time
+	have                bool
+	missA, missB, missC time.Time
 }
 
 // listNotes lists a folder once and sorts its files by game: a file named
-// <game><sufHave> is the art itself, <game><sufA> and <game><sufB> are miss markers.
-func listNotes(dir, sufHave, sufA, sufB string) map[string]artNote {
+// <game><sufHave> is the art itself, <game><sufA>, <game><sufB> and <game><sufC> are
+// miss markers.
+func listNotes(dir, sufHave, sufA, sufB, sufC string) map[string]artNote {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -228,6 +230,10 @@ func listNotes(dir, sufHave, sufA, sufB string) map[string]artNote {
 			n := m[g]
 			n.missB = when(e)
 			m[g] = n
+		} else if g, ok := strings.CutSuffix(name, sufC); ok && sufC != "" {
+			n := m[g]
+			n.missC = when(e)
+			m[g] = n
 		} else if g, ok := strings.CutSuffix(name, sufHave); ok && sufHave != "" {
 			n := m[g]
 			n.have = true
@@ -239,15 +245,23 @@ func listNotes(dir, sufHave, sufA, sufB string) map[string]artNote {
 
 // artWants lists what Find Missing Art would look up now: ROM games only, since store
 // games bring their own pictures, and not what SteamGridDB had nothing for in the last
-// 30 days.
+// 30 days. With Artcade on, a game Artcade has not been asked about lately counts too,
+// and bezels, which only come from Artcade, count as well.
 //
 // Settings > Games asks this every time it is shown, so it has to stay quick with a
 // big library. Asked of the disk one game at a time it was two to four lookups, and a
 // handful of file names built, for every game without art; here each system's cover
 // folder and its folder of misses are listed once (BenchmarkFindArtStatus60k), and
 // TestArtWantsMatchesTheDisk holds the answer to what the disk says game by game.
-func (a *App) artWants() (marquees, images int, games []*Game) {
-	boxArt := a.boxArtOn()
+func (a *App) artWants() (marquees, images, bezels int, games []*Game) {
+	boxArt, artcade := a.boxArtOn(), a.artcadeOn()
+	// SteamGridDB is a source when there is a key; with Artcade off it is the only one,
+	// so the count says what a key would look up
+	sgdb := !artcade || a.sgdbKey() != ""
+	var bezelWanted func(*Game) bool
+	if artcade {
+		bezelWanted = a.bezelFinder()
+	}
 	a.mu.RLock()
 	all := a.games // never changed in place: a scan puts a new list in its place
 	a.mu.RUnlock()
@@ -258,11 +272,11 @@ func (a *App) artWants() (marquees, images int, games []*Game) {
 		if g.Hidden || isPC(g) {
 			continue
 		}
-		m, i := needsMarquee(g), false
+		m, i, b := needsMarquee(g), false, artcade && bezelWanted(g)
 		if g.Image == "" {
 			c, ok := covers[g.Sys]
 			if !ok {
-				c = listNotes(a.p("data", "art", g.Sys), ".png", ".png.none", "") // as coverFile names them
+				c = listNotes(a.p("data", "art", g.Sys), ".png", ".png.none", "", "") // as coverFile names them
 				covers[g.Sys] = c
 			}
 			var n artNote
@@ -271,18 +285,21 @@ func (a *App) artWants() (marquees, images int, games []*Game) {
 			}
 			i = pictureWanted(g, boxArt, n.have, lately(n.missA, artMissFor))
 		}
-		if m || i {
+		if m || i || b {
 			sys, name := artPlace(g)
 			ms, ok := missed[sys]
 			if !ok {
-				ms = listNotes(a.missDir(sys), "", ".marquee.none", ".picture.none") // as missFile names them
+				ms = listNotes(a.missDir(sys), "", ".marquee.none", ".picture.none", ".artcade.none") // as missFile names them
 				missed[sys] = ms
 			}
+			var n artNote
 			if len(ms) > 0 {
-				n := ms[name]
-				m = m && !lately(n.missA, foundMissFor)
-				i = i && !lately(n.missB, foundMissFor)
+				n = ms[name]
 			}
+			ac := artcade && !lately(n.missC, foundMissFor) // Artcade still to be asked
+			m = m && (sgdb && !lately(n.missA, foundMissFor) || ac)
+			i = i && (sgdb && !lately(n.missB, foundMissFor) || ac)
+			b = b && ac
 		}
 		if m {
 			marquees++
@@ -290,7 +307,10 @@ func (a *App) artWants() (marquees, images int, games []*Game) {
 		if i {
 			images++
 		}
-		if m || i {
+		if b {
+			bezels++
+		}
+		if m || i || b {
 			games = append(games, g)
 		}
 	}
@@ -707,24 +727,58 @@ func (a *App) findMissingArt() {
 	a.findStop.Store(false)
 	a.setFindMsg("Looking for art…")
 	defer a.setFindMsg("")
-	key := a.sgdbKey()
-	if key == "" {
+	key, artcade := a.sgdbKey(), a.artcadeOn()
+	if key == "" && !artcade {
 		a.emit("findart", map[string]any{"done": true, "error": "No SteamGridDB key yet."})
 		return
 	}
-	_, _, games := a.artWants()
+	_, _, _, games := a.artWants()
 	boxArt := a.boxArtOn()
 	c := &sgdbClient{key: key, cl: http.Client{Timeout: 20 * time.Second}}
-	var marquees, images, failed, looked int
+	var ac *artcadeClient
+	var ix artcadeIndex
+	var marquees, images, bezels, failed, looked int
 	var stop error
 	stopped := false
+	if artcade && len(games) > 0 {
+		say("Reading the Artcade list…")
+		ac = &artcadeClient{cl: http.Client{Timeout: 30 * time.Second}, stop: a.findStop.Load}
+		var err error
+		if ix, err = ac.load(games, map[string]bool{"marquees": true, "images": true, "bezels": true}); errors.Is(err, errArtcadeStopped) {
+			games, stopped = nil, true // stopped while the list was being read: nothing was looked up
+		} else if err != nil {
+			logf("artcade: %v", err)
+			if key == "" {
+				a.emit("findart", map[string]any{"done": true, "error": "Artcade could not be reached."})
+				return
+			}
+		}
+	}
 	for i, g := range games {
 		if stopped = a.findStop.Load(); stopped {
 			break
 		}
 		say(fmt.Sprintf("Looking up %d of %d: %s", i+1, len(games), g.Title))
-		m, im, err := a.findArtFor(c, g, needsMarquee(g), a.needsPicture(g, boxArt))
 		looked++
+		wm, wi := needsMarquee(g), a.needsPicture(g, boxArt)
+		if ix != nil {
+			m, im, b := a.artcadeFor(ac, ix, g, wm, wi, a.needsBezel(g))
+			if m {
+				marquees++
+				wm = false
+			}
+			if im {
+				images++
+				wi = false
+			}
+			if b {
+				bezels++
+			}
+		}
+		if key == "" || !wm && !wi {
+			continue
+		}
+		m, im, err := a.findArtFor(c, g, wm, wi)
 		if m {
 			marquees++
 		}
@@ -744,17 +798,17 @@ func (a *App) findMissingArt() {
 			}
 		}
 	}
-	logf("findart: %d of %d games looked up, %d marquees and %d tile pictures found, %d errors, stopped by the owner: %v, stopped: %v", looked, len(games), marquees, images, failed, stopped, stop)
-	if marquees+images > 0 {
+	logf("findart: %d of %d games looked up, %d marquees, %d tile pictures and %d bezels found, %d errors, stopped by the owner: %v, stopped: %v", looked, len(games), marquees, images, bezels, failed, stopped, stop)
+	if marquees+images > 0 { // a bezel is looked for when the game starts: no scan needed
 		a.rescan()
 	}
-	res := map[string]any{"done": true, "marquees": marquees, "images": images, "looked": looked}
+	res := map[string]any{"done": true, "marquees": marquees, "images": images, "bezels": bezels, "looked": looked}
 	switch {
 	case stop != nil:
 		res["error"] = stop.Error()
 	case failed > 0: // the owner should know to try again, not read it as "nothing new"
 		res["failed"] = failed
-		res["error"] = fmt.Sprintf("Found %d marquees and %d pictures, but %d lookups failed. Try Find Missing Art again later.", marquees, images, failed)
+		res["error"] = fmt.Sprintf("Found %d marquees, %d pictures and %d bezels, but %d lookups failed. Try Find Missing Art again later.", marquees, images, bezels, failed)
 	case stopped:
 		res["stopped"] = true
 	}
@@ -765,15 +819,20 @@ func (a *App) setFindMsg(m string) { a.setupMu.Lock(); a.findMsg = m; a.setupMu.
 func (a *App) getFindMsg() string  { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.findMsg }
 
 // hFindArt: GET tells what Find Missing Art would do; ?go=1 starts it and ?stop=1
-// stops it after the game it is on.
+// stops it after the game it is on; ?artcade=1 or 0 turns the Artcade collection on or off.
 func (a *App) hFindArt(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("stop") == "1" {
 		a.findStop.Store(true)
 		writeJSON(w, map[string]any{"ok": true})
 		return
 	}
+	if v := r.URL.Query().Get("artcade"); v != "" {
+		a.stMu.Lock()
+		a.st.Artcade = v == "1"
+		a.saveStateUnlock()
+	}
 	if r.URL.Query().Get("go") == "1" {
-		if a.sgdbKey() == "" {
+		if a.sgdbKey() == "" && !a.artcadeOn() {
 			writeJSON(w, map[string]any{"ok": false, "error": "No SteamGridDB key yet."})
 			return
 		}
@@ -788,9 +847,9 @@ func (a *App) hFindArt(w http.ResponseWriter, r *http.Request) {
 	busy := a.jobs["findart"]
 	a.jobsMu.Unlock()
 	if busy { // working: what is left is not worth a walk through the library to count
-		writeJSON(w, map[string]any{"key": true, "keyFile": a.p(sgdbKeyFile), "marquees": 0, "images": 0, "busy": true, "msg": a.getFindMsg()})
+		writeJSON(w, map[string]any{"key": true, "keyFile": a.p(sgdbKeyFile), "artcade": a.artcadeOn(), "marquees": 0, "images": 0, "bezels": 0, "busy": true, "msg": a.getFindMsg()})
 		return
 	}
-	m, i, _ := a.artWants()
-	writeJSON(w, map[string]any{"key": a.sgdbKey() != "", "keyFile": a.p(sgdbKeyFile), "marquees": m, "images": i, "busy": false, "msg": ""})
+	m, i, b, _ := a.artWants()
+	writeJSON(w, map[string]any{"key": a.sgdbKey() != "", "keyFile": a.p(sgdbKeyFile), "artcade": a.artcadeOn(), "marquees": m, "images": i, "bezels": b, "busy": false, "msg": ""})
 }

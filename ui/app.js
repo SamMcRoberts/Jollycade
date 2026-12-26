@@ -930,26 +930,33 @@ async function renderSection() {
     });
     add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
     const fa = await api('findart'); if (tok !== secTok) return;
-    const wants = [fa.marquees ? nf.format(fa.marquees) + (fa.marquees === 1 ? ' marquee' : ' marquees') : '', fa.images ? nf.format(fa.images) + (fa.images === 1 ? ' picture' : ' pictures') : ''].filter(Boolean).join(', ');
-    add('Find Missing Art', fa.busy ? 'working' : !fa.key ? 'needs a key' : wants ? wants + ' to look up' : 'nothing to look up', async () => {
+    const count = (n, one, many) => n ? nf.format(n) + ' ' + (n === 1 ? one : many) : '';
+    const wants = [count(fa.marquees, 'marquee', 'marquees'), count(fa.images, 'picture', 'pictures'), count(fa.bezels, 'bezel', 'bezels')].filter(Boolean).join(', ');
+    const where = [fa.artcade ? 'Artcade' : '', fa.key ? 'SteamGridDB' : ''].filter(Boolean).join(', then ');
+    add('Find Missing Art', fa.busy ? 'working' : !where ? 'needs a key' : wants ? wants + ' to look up' : 'nothing to look up', async () => {
       if (fa.busy) {
         if (await ask('Find Missing Art', 'Still looking. What has been found so far is kept, and the rest can be looked up another time.', [['Keep Looking', 0], ['Stop', 1]])) { await api('findart', { stop: 1 }); toast('Stopping after this game…'); }
         return;
       }
-      if (!fa.key) {
-        if (await ask('Find Missing Art', 'This looks up marquees and tile pictures on SteamGridDB, with a free key of your own. Make a free account at steamgriddb.com and copy your API key from Preferences, API. Then choose SteamGridDB Key and type or paste it in.', [['OK', 0], ['Enter the Key', 1]]) && await openKey()) again();
+      if (!where) {
+        if (await ask('Find Missing Art', 'This looks up marquees and tile pictures on SteamGridDB, with a free key of your own. Make a free account at steamgriddb.com and copy your API key from Preferences, API. Then choose SteamGridDB Key and type or paste it in. Artcade Art, below, is another source that needs no key.', [['OK', 0], ['Enter the Key', 1]]) && await openKey()) again();
         return;
       }
-      if (!wants) return toast('Nothing to look up. A game SteamGridDB had nothing for is asked about again after 30 days.');
-      const games = Math.max(fa.marquees, fa.images), mins = games * 0.75 / 60; // about three quarters of a second a game: 27 games took 20 seconds on a cabinet
+      if (!wants) return toast(`Nothing to look up. A game ${where.replace(', then ', ' or ')} had nothing for is asked about again after 30 days.`);
+      // SteamGridDB takes about three quarters of a second a game (27 games took 20 seconds on a cabinet); Artcade is read once, then fetches only what it has
+      const games = fa.key ? Math.max(fa.marquees, fa.images) : 0, mins = games * 0.75 / 60;
       const long = mins >= 90 ? ` That is about ${Math.round(mins / 60)} hours for a library this size. It runs in the background, and choosing Find Missing Art again stops it.` : mins >= 3 ? ` That is about ${Math.round(mins)} minutes. It runs in the background, and choosing Find Missing Art again stops it.` : '';
-      if (!(await ask('Find Missing Art?', `Looks up ${wants} on SteamGridDB. What is found only fills gaps: art you already have is never replaced.${long}`, [['Cancel', 0], ['Find Art', 1]]))) return;
+      if (!(await ask('Find Missing Art?', `Looks up ${wants} on ${where}. What is found only fills gaps: art you already have is never replaced.${long}`, [['Cancel', 0], ['Find Art', 1]]))) return;
       const r = await api('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
     });
     add('SteamGridDB Key', fa.key ? 'saved' : 'none', async () => {
       if (fa.busy) return toast('Find Missing Art is using the key. Stop it first.');
       if (fa.key && !(await ask('SteamGridDB Key', 'A key is saved and Find Missing Art is ready. A new one takes its place once SteamGridDB has accepted it.', [['Keep It', 0], ['Enter a New Key', 1]]))) return;
       if (await openKey()) again();
+    });
+    add('Artcade Art', fa.artcade ? 'on' : 'off', async () => {
+      if (!fa.artcade && !(await ask('Use Artcade?', 'Artcade is a collection of arcade marquees, bezels and tile pictures shared by Polycade owners. Other owners run it, not Jollycade or Polycade, and its art is not checked. With it on, Find Missing Art looks there first, by exact MAME set name, then on SteamGridDB.', [['Cancel', 0], ['Turn On', 1]]))) return;
+      await api('findart', { artcade: fa.artcade ? 0 : 1 }); again();
     });
     const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
     add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
@@ -966,6 +973,7 @@ async function renderSection() {
     right.append(el('h2', '', 'Where Art Comes From'));
     note(right, 'Each game shows the first art found: your Art Folder, then artwork next to the ROMs (gamelist.xml), then Polycade\'s own.');
     note(right, 'What is still missing can be downloaded. Download Box Art fetches console covers as you browse. Find Missing Art looks up marquees and tile pictures on SteamGridDB, with your own free key. Downloads only fill gaps, and the two never fetch for the same game.');
+    note(right, 'Artcade Art, off unless you turn it on, adds a collection of arcade marquees, bezels and tile pictures shared by Polycade owners. Find Missing Art looks there before SteamGridDB.');
     if (b.marqueeDisplay) note(right, 'The marquee display shows the marquee of the game that is up. Between games it shows the set chosen in Screensavers, Marquee Artwork.');
   }
 
@@ -1292,7 +1300,11 @@ function listen() {
     }
     else if (type === 'findart') {
       const st = document.getElementById('findStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
-      if (data.done) { if (data.error) toast(data.error, true); else toast((data.stopped ? 'Stopped. ' : '') + (data.marquees || data.images ? `Found ${data.marquees} ${data.marquees === 1 ? 'marquee' : 'marquees'} and ${data.images} ${data.images === 1 ? 'picture' : 'pictures'}` : data.stopped ? 'Nothing found so far.' : 'SteamGridDB had nothing new for these games')); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection(); }
+      if (data.done) {
+        const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`, found = [pl(data.marquees, 'marquee', 'marquees'), pl(data.images, 'picture', 'pictures')].concat(data.bezels ? [pl(data.bezels, 'bezel', 'bezels')] : []);
+        if (data.error) toast(data.error, true); else toast((data.stopped ? 'Stopped. ' : '') + (data.marquees || data.images || data.bezels ? 'Found ' + found.slice(0, -1).join(', ') + ' and ' + found.at(-1) : data.stopped ? 'Nothing found so far.' : 'Nothing new was found for these games'));
+        if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection();
+      }
     }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
     else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }

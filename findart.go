@@ -488,8 +488,82 @@ func (c *sgdbClient) findGame(title string, year int) (int, error) {
 // sgdbMatch is one of SteamGridDB's games whose name is exactly the title asked for.
 type sgdbMatch struct {
 	ID    int
+	Name  string
 	Year  int  // of its release; 0 when SteamGridDB gives none, as for many old games
 	Store bool // sold in a store such as Steam
+}
+
+// sgdbWords is a title as its words in a fixed order, for telling that two titles are
+// the same words put differently: ROM sets file "GoldenEye 007" as "007 - GoldenEye".
+func sgdbWords(s string) string {
+	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+	sort.Strings(words)
+	return strings.Join(words, " ")
+}
+
+// search is SteamGridDB's own search for a few words: its results, best first, whatever
+// their names.
+func (c *sgdbClient) search(q string) ([]sgdbMatch, error) {
+	var r struct {
+		Data []struct {
+			ID      int      `json:"id"`
+			Name    string   `json:"name"`
+			Release int64    `json:"release_date"` // Unix time; missing for many old games
+			Types   []string `json:"types"`        // the stores that sell it, such as steam
+		} `json:"data"`
+	}
+	if err := c.get("search/autocomplete/"+url.PathEscape(q), &r); err != nil {
+		return nil, err
+	}
+	out := make([]sgdbMatch, 0, len(r.Data))
+	for _, d := range r.Data {
+		m := sgdbMatch{ID: d.ID, Name: d.Name, Store: len(d.Types) > 0}
+		if d.Release > 0 {
+			m.Year = time.Unix(d.Release, 0).UTC().Year()
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// nearName is for a title with no game of its name: what SteamGridDB's search offers for
+// it, at most n, under whatever names. Only Choose Art uses it, where the owner sees the
+// names and the art and decides; Find Missing Art never takes a game on a near name.
+// The title is tried whole, then its parts the other way round, then its longest part.
+func (c *sgdbClient) nearName(title string, n int) ([]sgdbMatch, error) {
+	queries := []string{title}
+	for _, sep := range []string{" - ", ": ", " / ", "  "} {
+		if i := strings.Index(title, sep); i > 0 {
+			a, b := strings.TrimSpace(title[:i]), strings.TrimSpace(title[i+len(sep):])
+			queries = append(queries, b+" "+a)
+			if len(b) > len(a) {
+				a = b
+			}
+			queries = append(queries, a)
+			break
+		}
+	}
+	tried := map[string]bool{}
+	for _, q := range queries {
+		if nq := sgdbNorm(q); len(nq) < 3 || tried[nq] {
+			continue
+		} else {
+			tried[nq] = true
+		}
+		ms, err := c.search(q)
+		if err != nil {
+			return nil, err
+		}
+		if len(ms) > n {
+			ms = ms[:n]
+		}
+		if len(ms) > 0 {
+			return ms, nil
+		}
+	}
+	return nil, nil
 }
 
 // sameName is the first set of games sameNameEach finds: all that share the title's name,
@@ -500,7 +574,8 @@ func (c *sgdbClient) sameName(title string) (out []sgdbMatch, err error) {
 }
 
 // sameNameEach asks SteamGridDB for the games named exactly as the title, in the order it
-// lists them, and hands them to take. When take does not want them, the title's first
+// lists them, and hands them to take. A name made of the same words in another order
+// counts when none is exactly the same ("007 - GoldenEye" is "GoldenEye 007"). When take does not want them, the title's first
 // part is asked about ("Contra - Hard Corps" as "Contra"). Which of them is the game is
 // take's to say: findGame goes by the year.
 func (c *sgdbClient) sameNameEach(title string, take func([]sgdbMatch) bool) error {
@@ -518,27 +593,23 @@ func (c *sgdbClient) sameNameEach(title string, take func([]sgdbMatch) bool) err
 			continue
 		}
 		tried[nq] = true
-		var r struct {
-			Data []struct {
-				ID      int      `json:"id"`
-				Name    string   `json:"name"`
-				Release int64    `json:"release_date"` // Unix time; missing for many old games
-				Types   []string `json:"types"`        // the stores that sell it, such as steam
-			} `json:"data"`
-		}
-		if err := c.get("search/autocomplete/"+url.PathEscape(q), &r); err != nil {
+		found, err := c.search(q)
+		if err != nil {
 			return err
 		}
+		// the same name; failing that, the same words in another order
 		var out []sgdbMatch
-		for _, d := range r.Data {
-			if sgdbNorm(d.Name) != nq {
-				continue
+		for _, d := range found {
+			if sgdbNorm(d.Name) == nq {
+				out = append(out, d)
 			}
-			m := sgdbMatch{ID: d.ID, Store: len(d.Types) > 0}
-			if d.Release > 0 {
-				m.Year = time.Unix(d.Release, 0).UTC().Year()
+		}
+		if wq := sgdbWords(q); len(out) == 0 && strings.Contains(wq, " ") {
+			for _, d := range found {
+				if sgdbWords(d.Name) == wq {
+					out = append(out, d)
+				}
 			}
-			out = append(out, m)
 		}
 		if len(out) > 0 && take(out) {
 			return nil

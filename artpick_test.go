@@ -251,7 +251,7 @@ func TestChooseArtSaysWhatWasNotAsked(t *testing.T) {
 	}
 	os.WriteFile(a.p(sgdbKeyFile), []byte(goodKey), 0o644)
 	gamma := gameNamed(t, a, "Gamma") // the stand-in SteamGridDB does not know it
-	if _, res = artPick(t, a, "id="+gamma.ID+"&online=1"); !strings.Contains(res["notes"].(string), "no game by this exact name") {
+	if _, res = artPick(t, a, "id="+gamma.ID+"&online=1"); !strings.Contains(res["notes"].(string), "no game by this name or one near it") {
 		t.Fatalf("an unknown game: %v", res)
 	}
 }
@@ -297,5 +297,58 @@ func TestChooseArtShowsEverySameNamedGame(t *testing.T) {
 		if strings.Contains(n, "no game by this exact name") {
 			t.Fatalf("a port from years later was told there is no such game: %v", notes)
 		}
+	}
+}
+
+// A ROM set's odd name for a game still finds its art. The same words in another order
+// are the same game for Find Missing Art too ("007 - GoldenEye" is "GoldenEye 007").
+// A name that is only near is never taken unseen: Choose Art shows what SteamGridDB's
+// search offers, under SteamGridDB's own names, and the owner decides.
+func TestOddlyNamedGamesFindArt(t *testing.T) {
+	a := pickApp(t)
+	var srv *httptest.Server
+	base := strings.TrimSuffix(sgdbBase, "/")
+	old := sgdbBase
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		out := func(v any) { json.NewEncoder(w).Encode(map[string]any{"success": true, "data": v}) }
+		pic := func(name string, wd, h int) map[string]any {
+			return map[string]any{"url": base + "/pic/" + name, "width": wd, "height": h, "mime": "image/png"}
+		}
+		switch r.URL.Path {
+		case "/search/autocomplete/007 - GoldenEye":
+			out([]any{map[string]any{"id": 77, "name": "GoldenEye 007", "release_date": 872467200}, map[string]any{"id": 78, "name": "GoldenEye: Rogue Agent"}})
+		case "/search/autocomplete/Tetris Plus Deluxe": // nothing of the name or its words: only near
+			out([]any{map[string]any{"id": 80, "name": "Tetris Plus", "release_date": 820454400}, map[string]any{"id": 81, "name": "Tetris DX"}})
+		case "/grids/game/77", "/grids/game/80":
+			out([]any{pic("grid", 920, 430)})
+		case "/heroes/game/77", "/heroes/game/80", "/logos/game/77", "/logos/game/80", "/grids/game/81", "/heroes/game/81", "/logos/game/81":
+			out([]any{})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	sgdbBase = srv.URL + "/"
+	defer func() { sgdbBase = old }()
+
+	c := &sgdbClient{key: goodKey}
+	if id, err := c.findGame("007 - GoldenEye", 1997); id != 77 || err != nil {
+		t.Fatalf("007 - GoldenEye: SteamGridDB game %d, %v; want GoldenEye 007", id, err)
+	}
+	if id, _ := c.findGame("Tetris Plus Deluxe", 1996); id != 0 {
+		t.Fatalf("Find Missing Art took a near name unseen: %d", id)
+	}
+	if sgdbWords("007 - GoldenEye") != sgdbWords("GoldenEye 007") || sgdbWords("GoldenEye 007") == sgdbWords("GoldenEye: Rogue Agent") || sgdbWords("Contra") == sgdbWords("Contra III") {
+		t.Fatal("sgdbWords does not tell the same words from other words")
+	}
+	beta := *gameNamed(t, a, "Beta")
+	beta.Title, beta.Year = "Tetris Plus Deluxe", 1996
+	cands, notes := a.onlineCands(context.Background(), &beta, nil)
+	var got []string
+	for _, c := range cands {
+		got = append(got, c.kind+" "+c.source)
+	}
+	if len(got) != 1 || got[0] != "images SteamGridDB: Tetris Plus (1996)" || !strings.Contains(strings.Join(notes, " "), "nearest it has") {
+		t.Fatalf("a near name in Choose Art: %v, notes %v", got, notes)
 	}
 }

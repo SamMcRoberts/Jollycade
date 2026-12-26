@@ -432,8 +432,10 @@ CHOOSE ART FOR ONE GAME
   to go back.
   A choice is a copy kept in data\art\chosen, laid out like the art folder, and it wins over
   every other source. Nothing else is changed or deleted. SteamGridDB needs your key and finds a
-  game only under its exact name; when it has several games of that name, art from each is shown
-  with its year. With no key and Artcade off, only what is on the cabinet shows.
+  game under its exact name, or the same words in another order; when it has several games of
+  that name, art from each is shown with its year. When it has none, Choose Art shows the nearest
+  games its search offers, each under SteamGridDB's own name, so check the name before you choose.
+  Find Missing Art never takes art on a near name. With no key and Artcade off, only what is on the cabinet shows.
   With a lock set, Choose Art asks for the code.
 
 CONTROLS

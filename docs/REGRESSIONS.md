@@ -78,6 +78,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Choose Art told "no game by this exact name" for a port released years after the game of that name (Galaga for the Atari 7800, on a cabinet) | 2.7.2 | `TestChooseArtShowsEverySameNamedGame` |
 | A choice in Choose Art waiting on a scan of the whole library (4 to 6 seconds on a cabinet with 61,417 files while Find Missing Art ran) | 2.7.2 | `TestChooseArt` |
 | Two pages on two games putting each other's Choose Art lists out of date | 2.7.2 | `TestChooseArt` |
+| A game filed with its words in another order finding no art ("007 - GoldenEye" for "GoldenEye 007", on a cabinet), and Choose Art offering nothing when the name is only near | 2.7.2 | `TestOddlyNamedGamesFindArt` |
 
 ## Only a cabinet can show
 

@@ -220,6 +220,11 @@ func (a *App) onlineCands(ctx context.Context, g *Game, have []*pickCand) (out [
 		// years after the arcade game gets nothing). Here the owner is looking, and decides.
 		c := &sgdbClient{key: key, cl: http.Client{Timeout: 20 * time.Second}}
 		ms, err := c.sameName(g.Title)
+		near := false
+		if err == nil && len(ms) == 0 { // no game of that name: what SteamGridDB's search offers for it, named
+			ms, err = c.nearName(g.Title, 3)
+			near = len(ms) > 0
+		}
 		switch {
 		case errors.Is(err, errSGDBKey):
 			notes = append(notes, "SteamGridDB did not accept the key.")
@@ -227,7 +232,7 @@ func (a *App) onlineCands(ctx context.Context, g *Game, have []*pickCand) (out [
 			logf("artpick: %s: %v", g.Title, err)
 			notes = append(notes, "SteamGridDB could not be reached.")
 		case len(ms) == 0:
-			notes = append(notes, "SteamGridDB has no game by this exact name.")
+			notes = append(notes, "SteamGridDB has no game by this name or one near it.")
 		default:
 			if strict, _ := c.findGame(g.Title, g.Year); strict != 0 { // the one Find Missing Art would use, first
 				sort.SliceStable(ms, func(i, j int) bool { return ms[i].ID == strict && ms[j].ID != strict })
@@ -242,8 +247,11 @@ func (a *App) onlineCands(ctx context.Context, g *Game, have []*pickCand) (out [
 			nGrids, nHeroes, failed := 0, 0, false
 			for _, m := range ms {
 				src := "SteamGridDB"
-				if len(ms) > 1 && m.Year > 0 { // several of the name: the year tells them apart
-					src = fmt.Sprintf("SteamGridDB (%d)", m.Year)
+				if near { // not this game's name: say whose art it is
+					src = "SteamGridDB: " + m.Name
+				}
+				if (near || len(ms) > 1) && m.Year > 0 { // several: the year tells them apart
+					src += fmt.Sprintf(" (%d)", m.Year)
 				}
 				grids, err1 := c.pictures("grids", m.ID)
 				heroes, err2 := c.pictures("heroes", m.ID)
@@ -279,6 +287,9 @@ func (a *App) onlineCands(ctx context.Context, g *Game, have []*pickCand) (out [
 			}
 			if failed {
 				notes = append(notes, "SteamGridDB did not answer for everything.")
+			}
+			if near {
+				notes = append(notes, "SteamGridDB has no game by this exact name. These are the nearest it has: check the name under each.")
 			}
 		}
 	}

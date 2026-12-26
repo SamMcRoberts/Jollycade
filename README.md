@@ -16,6 +16,10 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Menu tones, system pictures, control panel tester, button layout editing, emulator resets
 - Collections by players and genre, a random pick, hide games and systems, mark games beaten, play time
 - A stick-code lock for kids and guests, a controls card and manual viewer on the pause menu
+- Artwork from several places: your own Art Folder, art beside the ROMs, Polycade's own, and box art fetched as you browse
+- Find Missing Art: looks up missing marquees and tile pictures on SteamGridDB with your own free key, and optionally in Artcade, a collection shared by Polycade owners. It runs in the background and picks up where it left off after a restart
+- Choose Art: on any game's page, see every tile picture, marquee and bezel available for it and pick the one you want
+- Cabinet Lights: sets the LED strip on the back of the cabinet (on and off, color, brightness, effects) over Bluetooth, in place of the Lotus Lantern or Magic Lantern phone app
 - CRT look, RetroAchievements, trackball and spinner navigation
 - Updates itself: a weekly check, a notice when a new version is out, one button to install it
 - One exe, no installer, no account, no telemetry
@@ -41,7 +45,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsg
 
 Read [docs/CAVEATS.md](docs/CAVEATS.md) before relying on this. The big ones:
 
-- Built and tested on **one** Polycade cabinet. Nothing else.
+- Built and tested mostly on **one** Polycade cabinet, with a few features run on a contributor's.
 - Several features have only been tested against simulations, not real hardware. The caveats file lists which.
 - The screensaver gallery depends on a Polycade server that could change or disappear.
 - BIOS files are yours to supply.

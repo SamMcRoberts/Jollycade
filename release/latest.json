@@ -1,11 +1,12 @@
 {
-  "version": "2.6.1",
-  "zip": "Jollycade-2.6.1.zip",
-  "sha256": "f201f7bc05fc32e4268d9c7ce636974404e7f093b6a886a2c45c36a97df926ee",
-  "size": 4371151,
+  "version": "2.7.0",
+  "zip": "Jollycade-2.7.0.zip",
+  "sha256": "2b120689635be8474048d00b65f4794f056422078f172b6219f0a6be7239ee56",
+  "size": 4417251,
   "notes": [
-    "New: Settings > Games > SteamGridDB Key, to type or paste the key for Find Missing Art",
-    "The key is checked with SteamGridDB before it is saved",
-    "Fixed: a key file named steamgriddbkey.txt, without the hyphen, now works too"
+    "New: Choose Art on every game's page, to pick its tile picture, marquee or bezel yourself",
+    "It shows the art on the cabinet and what SteamGridDB and Artcade have, side by side",
+    "New: Artcade Art in Settings > Games, a second source for Find Missing Art (off until you turn it on)",
+    "With Artcade on, Find Missing Art also fetches bezels for arcade games"
   ]
 }

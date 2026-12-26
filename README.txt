@@ -1,8 +1,23 @@
-JOLLYCADE 2.6.1
+JOLLYCADE 2.7.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.7.0
+------------
+Art you choose yourself, and a second place to find it.
+  Choose Art    On every game's page. It shows all the tile pictures,
+                marquees and bezels there are for that game, on the
+                cabinet and online, and the one you choose becomes
+                the game's art. Automatic puts it back.
+  Artcade       Settings > Games > Artcade Art, off until you turn it
+                on. Find Missing Art then also looks in the art
+                collection Polycade owners share, which has arcade
+                marquees SteamGridDB lacks. Sent in by nathanpalmer.
+  Bezels        With Artcade on, Find Missing Art fetches bezels for
+                arcade games that have none.
+  No key needed Artcade works without a SteamGridDB key.
 
 NEW IN 2.6.1
 ------------

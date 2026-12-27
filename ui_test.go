@@ -735,7 +735,7 @@ func TestUIWheelScroll(t *testing.T) {
 	}
 	b.eval(`window.tops = []; (function w() { tops.push(scroller.scrollTop); requestAnimationFrame(w) })()`)
 	settled := func(rows int) string {
-		return fmt.Sprintf(`wheelTo === null && Math.abs(scroller.scrollTop - %d * S.rowH) < 1`, rows)
+		return fmt.Sprintf(`wheelTo === null && scroller.scrollTop === Math.round(%d * S.rowH)`, rows)
 	}
 	wheel(100)
 	b.until("one notch to land one row down", settled(1))

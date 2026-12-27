@@ -209,9 +209,9 @@ let scrollRAF = 0;
 let wheelTo = null, wheelSum = 0, wheelRAF = 0;
 function wheelGlide() {
   wheelRAF = 0; if (wheelTo == null) return;
-  const d = wheelTo - scroller.scrollTop;
-  if (Math.abs(d) < 1) { scroller.scrollTop = wheelTo; wheelTo = null; return; }
-  const before = scroller.scrollTop; scroller.scrollTop = before + d * 0.28 + Math.sign(d) * 0.5; // eases in to the row; the half pixel keeps the last steps from stalling on rounding
+  const before = scroller.scrollTop, d = wheelTo - before;
+  if (Math.abs(d) < 1) { wheelTo = null; return; }
+  scroller.scrollTop = before + Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * 0.28)); // eases in to the row, in whole pixels: the browser keeps the list on whole ones, and a part of one left it a pixel or two short
   if (scroller.scrollTop === before) { wheelTo = null; return; } // the end of the list
   wheelRAF = requestAnimationFrame(wheelGlide);
 }
@@ -224,7 +224,7 @@ scroller.addEventListener('wheel', e => {
   wheelSum = 0;
   const max = scroller.scrollHeight - scroller.clientHeight, from = wheelTo != null ? wheelTo : scroller.scrollTop;
   const at = rows > 0 ? Math.floor(from / S.rowH + 0.01) : Math.ceil(from / S.rowH - 0.01); // from between rows, the first notch finishes the row
-  wheelTo = Math.max(0, Math.min(max, (at + Math.sign(rows) * Math.max(1, Math.round(Math.abs(rows) / 2))) * S.rowH));
+  wheelTo = Math.round(Math.max(0, Math.min(max, (at + Math.sign(rows) * Math.max(1, Math.round(Math.abs(rows) / 2))) * S.rowH)));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { scroller.scrollTop = wheelTo; wheelTo = null; return; }
   if (!wheelRAF) wheelRAF = requestAnimationFrame(wheelGlide);
 }, { passive: false });

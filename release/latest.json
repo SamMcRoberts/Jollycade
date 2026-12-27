@@ -1,15 +1,13 @@
 {
-  "version": "3.0.0",
-  "zip": "Jollycade-3.0.0.zip",
-  "sha256": "4d0745d2ba06c2141f1e294832ecd0622aee6c791babcb1e66f3c5c6cd24375e",
-  "size": 5041438,
+  "version": "3.1.0",
+  "zip": "Jollycade-3.1.0.zip",
+  "sha256": "c192affb731e9ba4f0d28ac0d6a84f9133fef9ecfeb2485f0a7748d34d8570fe",
+  "size": 5046542,
   "notes": [
-    "PlayStation 2, PlayStation 3 and Nintendo Switch games, in PCSX2, RPCS3 and Eden",
-    "Update Emulators downloads each one when you have games for it",
-    "Controllers are set up in all three at every start",
-    "A Switch Pro Controller works the menus, and is paired again when it loses its link",
-    "Switch games are set up for this PC's hardware, with a setting to turn it up or down",
-    "A system waiting on a BIOS says which file, where it goes, and opens the folder",
-    "Settings with several choices open a list that explains each one"
+    "The Polycade Yoke moves through the menus",
+    "Game marquees fill the marquee display, with a setting to bring the border back",
+    "From 3.0.0: PlayStation 2, PlayStation 3 and Nintendo Switch games",
+    "From 3.0.0: a Switch Pro Controller works the menus and is paired again when it loses its link",
+    "From 3.0.0: a system waiting on a BIOS says which file, where it goes, and opens the folder"
   ]
 }

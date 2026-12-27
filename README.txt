@@ -1,8 +1,25 @@
-JOLLYCADE 2.9.0
+JOLLYCADE 2.9.1
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.9.1
+------------
+Guidebooks, after their first use on a cabinet.
+  Page turns    Turning a page showed the cover for a moment and then
+                zoomed to the right page. Jollycade now draws the
+                pages itself, each fitted to the screen, with the next
+                one made ready ahead of time: a turn is one page
+                swapped for another.
+  Open booklet  Upright pages show two at a time, side by side, the
+                way the booklet opens. The reader says which pages are
+                showing and how many there are.
+  Bumpers       The bumpers and shoulder buttons turn pages, as well
+                as Previous Page and Next Page.
+  Mouse wheel   Scrolling a game list with a mouse wheel pulled the
+                list back and forth as it settled on a row. A notch
+                now glides the list one whole row.
 
 NEW IN 2.9.0
 ------------
@@ -500,7 +517,8 @@ GUIDEBOOKS
   has for the game: the manual collections people have put there for each system, and the
   archive's own search, which also finds strategy guides and single booklets. Each result is
   listed under its own name with where it comes from and its size. Choose one and it is fetched
-  and opened to read: Previous Page and Next Page turn the pages. Save keeps it, and the game's
+  and opened to read: Previous Page and Next Page turn the pages, and so do the bumpers. Each
+  page is fitted to the screen, two side by side when the pages are upright. Save keeps it, and the game's
   page shows Read Guidebook from then on, with Guidebook on the pause menu while you play.
   A game filed under an odd name may find nothing: Search Other Words takes a few words typed on
   the screen or a keyboard. Results marked as going by another name are near matches, so check
@@ -630,3 +648,4 @@ FILES
   data\guides          guidebooks you saved, and the lists of what the manual collections hold
   data\arcade.log      short log
   Source code (Go + HTML/CSS/JS, MIT licence): https://github.com/SamMcRoberts/Jollycade
+  Guidebook pages are drawn by Mozilla's pdf.js 3.11.174 (Apache 2.0 licence), built into the exe.

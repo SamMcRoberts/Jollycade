@@ -1,12 +1,12 @@
 {
-  "version": "2.9.0",
-  "zip": "Jollycade-2.9.0.zip",
-  "sha256": "b3acbf1d0df66b88ddd4f5c56f9a49e597743fe2abd22000fdf7251ad0f75acb",
-  "size": 4581433,
+  "version": "2.9.1",
+  "zip": "Jollycade-2.9.1.zip",
+  "sha256": "923dbeb99b61a7bd1cdaeb5f604b7c0766f98ae886a3b72a676a095cbfe6d9e7",
+  "size": 4967712,
   "notes": [
-    "Guidebook, a new button on a game's page: finds the game's manual on the Internet Archive",
-    "Choose one to read it. Save keeps it, and the page offers Read Guidebook from then on",
-    "Search Other Words looks under another name when a ROM is filed under an odd one",
-    "First try: this has not run on a cabinet or met the real Internet Archive yet"
+    "Guidebook page turns no longer flash the cover: pages are drawn fitted to the screen, the next one ready ahead",
+    "Upright pages show two at a time, like the open booklet. The bumpers turn pages",
+    "The mouse wheel moves a game list one whole row per notch, with no pull back",
+    "From 2.9.0: Guidebook on a game's page finds its manual on the Internet Archive, to read and save"
   ]
 }

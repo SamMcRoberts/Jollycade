@@ -1,7 +1,7 @@
 {
-  "version": "2.99.9",
-  "zip": "Jollycade-2.99.9.zip",
-  "sha256": "9267d85ef2e158f75b3f3635ef53dec4eb44c90720ada66be40a0069a07fcd64",
-  "size": 5015765,
-  "notes": ["Test build of 3.0 from branch v3: controllers in Switch games, and a Switch Pro Controller works the menus."]
+  "version": "2.99.10",
+  "zip": "Jollycade-2.99.10.zip",
+  "sha256": "98cd21ae7b8b7a692342d72e7bf8d036ba3baf362214358a8069b8c229cdbd61",
+  "size": 5018755,
+  "notes": ["Test build of 3.0 from branch v3: Switch games run smoother (shaders built in the background, lower resolution scaled up)."]
 }

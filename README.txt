@@ -1,8 +1,24 @@
-JOLLYCADE 2.8.1
+JOLLYCADE 2.9.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.9.0
+------------
+Guidebooks: a game's instruction booklet, found online and kept.
+  Guidebook     A new button on every ROM game's page. It looks the
+                game up in the manual collections on the Internet
+                Archive and lists what it finds, each under its own
+                name. Choose one to read it. Save keeps it.
+  Read          A game with a guidebook shows Read Guidebook on its
+  Guidebook     page from then on, and Guidebook on the pause menu.
+                A manual kept with the ROMs shows the same way.
+  Other words   Search Other Words looks under another name, for a
+                ROM filed under an odd one.
+  First try     This has not met the real Internet Archive or run on
+                a cabinet yet. If a search finds nothing, or a
+                guidebook will not open, data\arcade.log says why.
 
 NEW IN 2.8.1
 ------------
@@ -479,6 +495,23 @@ CHOOSE ART FOR ONE GAME
   Find Missing Art never takes art on a near name. With no key and Artcade off, only what is on the cabinet shows.
   With a lock set, Choose Art asks for the code.
 
+GUIDEBOOKS
+  Open a game and choose Guidebook. Jollycade asks the Internet Archive (archive.org) what it
+  has for the game: the manual collections people have put there for each system, and the
+  archive's own search, which also finds strategy guides and single booklets. Each result is
+  listed under its own name with where it comes from and its size. Choose one and it is fetched
+  and opened to read: Previous Page and Next Page turn the pages. Save keeps it, and the game's
+  page shows Read Guidebook from then on, with Guidebook on the pause menu while you play.
+  A game filed under an odd name may find nothing: Search Other Words takes a few words typed on
+  the screen or a keyboard. Results marked as going by another name are near matches, so check
+  the name. Find Another, in the reader, goes back to the search, and Remove Saved Guidebook
+  deletes the saved copy.
+  A saved guidebook is a PDF in data\guides, in a folder named like the system's ROM folder and
+  named like the ROM. A manual you put in a "manuals" folder next to the ROMs still works, and
+  a saved guidebook is shown ahead of it. Only PDFs are kept, up to 256 MB, and only from
+  archive.org. Nothing is looked up until you choose Guidebook, one game at a time. With a
+  lock set, finding one asks for the code. Store games (Steam, Xbox, GOG) have no Guidebook.
+
 CABINET AND KEYBOARD LIGHTS
   Settings > General > Cabinet Lights works the LED strip on the back of the cabinet, the one the
   Lotus Lantern or Magic Lantern phone app controls. The strip's controller has no wire to the
@@ -580,7 +613,7 @@ WHAT IT CHANGES ON THE PC
     turn it off or uninstall)
   It reads, but never writes, the Polycade app's game list and artwork.
   It sends nothing about you anywhere. Network use: the emulator and box art downloads you
-  ask for, Polycade's public screensaver list when you open Settings > Screensavers, and a
+  ask for, the guidebooks you look for on the Internet Archive, Polycade's public screensaver list when you open Settings > Screensavers, and a
   weekly look at Jollycade's own page on GitHub for a newer version (Settings > General >
   Weekly Update Check turns that off).
 
@@ -594,5 +627,6 @@ FILES
   config.json          ROM folder, art folder, emulator paths, download addresses
   steamgriddb-key.txt  your SteamGridDB API key, for Find Missing Art (only if you add it)
   data\state.json      favorites, play counts, preferences
+  data\guides          guidebooks you saved, and the lists of what the manual collections hold
   data\arcade.log      short log
   Source code (Go + HTML/CSS/JS, MIT licence): https://github.com/SamMcRoberts/Jollycade

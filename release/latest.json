@@ -1,11 +1,12 @@
 {
-  "version": "2.8.1",
-  "zip": "Jollycade-2.8.1.zip",
-  "sha256": "1b2c71c433fa0d4e964ea5aa3240bb87bbafac31358672112e72651219828354",
-  "size": 4499326,
+  "version": "2.9.0",
+  "zip": "Jollycade-2.9.0.zip",
+  "sha256": "b3acbf1d0df66b88ddd4f5c56f9a49e597743fe2abd22000fdf7251ad0f75acb",
+  "size": 4581433,
   "notes": [
-    "Cabinet Lights has now run on a Polycade: the strip was found as ELK-BLEDOB and took colors from the menu",
-    "Tools for finding out whether the Polycade keyboard's lights can be set from the PC. Nothing new in the menu yet",
-    "From 2.8.0: Settings, General, Cabinet Lights sets the cabinet's LED strip over Bluetooth"
+    "Guidebook, a new button on a game's page: finds the game's manual on the Internet Archive",
+    "Choose one to read it. Save keeps it, and the page offers Read Guidebook from then on",
+    "Search Other Words looks under another name when a ROM is filed under an odd one",
+    "First try: this has not run on a cabinet or met the real Internet Archive yet"
   ]
 }

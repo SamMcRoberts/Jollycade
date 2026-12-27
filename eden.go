@@ -316,31 +316,33 @@ func edenControls(text string, pads []edenPad) string {
 	return strings.Join(out, nl)
 }
 
-// edenSpeed are the settings Jollycade moves off Eden's defaults, for a cabinet PC
-// without a graphics card of its own. Names and values are Eden v0.2.1's
-// (src/common/settings.h, settings_enums.h).
-var edenSpeed = [][2]string{
-	// Shaders are built in the background and an effect shows a moment late, where the
-	// default stops the game for each one: a hitch at every new effect.
-	{"use_asynchronous_shaders", "true"},
-	{"gpu_accuracy", "0"},     // Low, from Medium
-	{"resolution_setup", "2"}, // three quarters of the Switch's own resolution, from 1x
-	{"scaling_filter", "6"},   // FSR, to bring that back up to the screen, from bilinear
+// edenDetail is what each Game Detail level means in Eden, by Eden v0.2.1's names and
+// numbers (src/common/settings.h, settings_enums.h). Shaders are built in the background
+// at every level: an effect shows a moment late, where Eden's default stops the game for
+// each new one, a hitch at every new effect (333 of them in the first 85 seconds of one
+// game on a cabinet).
+var edenDetail = [5][][2]string{
+	1: {{"use_asynchronous_shaders", "true"}, {"gpu_accuracy", "0"}, {"resolution_setup", "1"}, {"scaling_filter", "6"}}, // half resolution, scaled up with FSR
+	2: {{"use_asynchronous_shaders", "true"}, {"gpu_accuracy", "0"}, {"resolution_setup", "2"}, {"scaling_filter", "6"}}, // three quarters
+	3: {{"use_asynchronous_shaders", "true"}, {"gpu_accuracy", "1"}, {"resolution_setup", "3"}, {"scaling_filter", "1"}}, // the Switch's own resolution
+	4: {{"use_asynchronous_shaders", "true"}, {"gpu_accuracy", "1"}, {"resolution_setup", "6"}, {"scaling_filter", "1"}}, // twice that
 }
 
-// edenTune sets each of edenSpeed that is still at Eden's default: a setting the owner
-// has changed (its name\default line says false) is theirs and is left alone, and so
-// is one Jollycade has already set. A settings file Eden has not written yet has none of
-// these lines and is left as it is: Eden writes them all on its first run.
-func edenTune(text string) string {
+// edenTune writes a Game Detail level into Eden's settings. A settings file Eden has not
+// written yet has none of these lines and is left as it is: Eden writes them all on its
+// first run, and the level goes in from the second.
+func edenTune(text string, level int) string {
+	if level < 1 || level > 4 {
+		return text
+	}
 	nl := "\n"
 	if strings.Contains(text, "\r\n") {
 		nl = "\r\n"
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	for _, kv := range edenSpeed {
+	for _, kv := range edenDetail[level] {
 		for i := 0; i+1 < len(lines); i++ {
-			if lines[i] == kv[0]+`\default=true` && strings.HasPrefix(lines[i+1], kv[0]+"=") {
+			if strings.HasPrefix(lines[i], kv[0]+`\default=`) && strings.HasPrefix(lines[i+1], kv[0]+"=") {
 				lines[i], lines[i+1] = kv[0]+`\default=false`, kv[0]+"="+kv[1]
 				break
 			}
@@ -351,7 +353,7 @@ func edenTune(text string) string {
 
 func edenConfig(dir string) string { return filepath.Join(dir, "user", "config", "sdl2-config.ini") }
 
-// edenPrepare writes the controllers and the speed settings into Eden's settings before
+// edenPrepare writes the controllers and the Game Detail level into Eden's settings before
 // a game starts.
 func edenPrepare(home, dir string, g *Game) error {
 	if g == nil {
@@ -366,7 +368,9 @@ func edenPrepare(home, dir string, g *Game) error {
 	}
 	ini := edenConfig(dir)
 	old, _ := os.ReadFile(ini)
-	now := edenTune(edenControls(string(old), pads))
+	level := detailLevel()
+	logf("eden: game detail %s", detailNames[level])
+	now := edenTune(edenControls(string(old), pads), level)
 	if now == string(old) {
 		return nil
 	}

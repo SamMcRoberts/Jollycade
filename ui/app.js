@@ -1279,6 +1279,14 @@ async function renderSection() {
       if (!haveCrt) return toast('Update Emulators downloads the CRT shaders. Then choose this again.');
       const order = ['off', 'light', 'heavy']; await api('pref', { crt: order[(order.indexOf(ex.crt || 'off') + 1) % 3] }); again();
     });
+    // How hard Switch games are run: picked from this PC's processor and graphics, or by the owner.
+    add('Switch Game Detail', ex.detail, async () => {
+      const order = ['auto', 'fastest', 'fast', 'balanced', 'sharp'];
+      const next = order[(order.indexOf(ex.detail.split(' ')[0]) + 1) % order.length];
+      await api('pref', { detail: next });
+      toast(next === 'auto' ? 'Chosen from this PC: ' + (ex.hardware.gpu || 'graphics unknown') + '.' : 'From the next Switch game. Lower is smoother, higher is sharper.');
+      again();
+    });
     btns = group('RetroAchievements');
     add('Achievements', ex.cheevos ? 'on' : 'off', async () => { await api('pref', { cheevos: ex.cheevos ? 0 : 1 }); again(); });
     if (ex.cheevos) {

@@ -183,26 +183,57 @@ func TestSwitchReport(t *testing.T) {
 
 func TestEdenTune(t *testing.T) {
 	ini := "[Renderer]\r\nresolution_setup\\default=true\r\nresolution_setup=3\r\nscaling_filter\\default=false\r\nscaling_filter=1\r\n" +
-		"gpu_accuracy\\default=true\r\ngpu_accuracy=1\r\nuse_asynchronous_shaders\\default=true\r\nuse_asynchronous_shaders=false\r\n"
-	now := edenTune(ini)
+		"gpu_accuracy\\default=true\r\ngpu_accuracy=1\r\nuse_asynchronous_shaders\\default=true\r\nuse_asynchronous_shaders=false\r\nuse_vsync\\default=true\r\nuse_vsync=2\r\n"
+	fast := edenTune(ini, 2)
 	for key, want := range map[string]string{
 		"use_asynchronous_shaders": "true", "use_asynchronous_shaders\\default": "false",
-		"gpu_accuracy": "0", "resolution_setup": "2", "resolution_setup\\default": "false",
-		"scaling_filter": "1", // the owner's own choice stays
+		"gpu_accuracy": "0", "resolution_setup": "2", "resolution_setup\\default": "false", "scaling_filter": "6",
+		"use_vsync": "2", "use_vsync\\default": "true",
 	} {
-		if got := iniValue(t, now, key); got != want {
-			t.Errorf("%s = %s, want %s", key, got, want)
+		if got := iniValue(t, fast, key); got != want {
+			t.Errorf("fast: %s = %s, want %s", key, got, want)
 		}
 	}
-	if edenTune(now) != now {
-		t.Error("tuning twice changed the file")
+	if edenTune(fast, 2) != fast {
+		t.Error("the same level twice changed the file")
 	}
-	// set back by the owner after Jollycade set it: theirs now
-	back := strings.Replace(now, "use_asynchronous_shaders=true", "use_asynchronous_shaders=false", 1)
-	if edenTune(back) != back {
-		t.Error("a setting the owner changed back was set again")
+	sharp := edenTune(fast, 4) // the owner turns it up: the level's settings replace the last level's
+	if iniValue(t, sharp, "resolution_setup") != "6" || iniValue(t, sharp, "scaling_filter") != "1" || iniValue(t, sharp, "gpu_accuracy") != "1" {
+		t.Errorf("sharp after fast:\n%s", sharp)
 	}
-	if edenTune("") != "" || edenTune("[Renderer]\n") != "[Renderer]\n" {
-		t.Error("a file without the settings must be left alone")
+	if iniValue(t, edenTune(ini, 1), "resolution_setup") != "1" {
+		t.Error("fastest is half resolution")
+	}
+	if edenTune("", 2) != "" || edenTune("[Renderer]\n", 2) != "[Renderer]\n" || edenTune(ini, 0) != ini {
+		t.Error("a file without the settings, or no level, must leave the file alone")
+	}
+}
+
+// The level auto picks: by whether the graphics are built into the processor, how much
+// memory a graphics card has, and how many threads the processor runs.
+func TestAutoDetail(t *testing.T) {
+	for _, c := range []struct {
+		h    hardware
+		want int
+	}{
+		{hardware{"AMD Ryzen 7 5800U", 16, "AMD Radeon(TM) Graphics", 512 << 20}, 2}, // the first cabinet
+		{hardware{"Intel N100", 4, "Intel(R) UHD Graphics", 128 << 20}, 1},
+		{hardware{"Intel Core i5-1240P", 16, "Intel(R) Iris(R) Xe Graphics", 1 << 30}, 2},
+		{hardware{"AMD Ryzen 5 5600", 12, "NVIDIA GeForce GTX 1650", 4 << 30}, 3},
+		{hardware{"Intel Core i9-13900HX", 32, "NVIDIA GeForce RTX 4080 Laptop GPU", 12 << 30}, 4},
+		{hardware{"Intel Core i3-10100", 4, "AMD Radeon RX 6600", 8 << 30}, 3},
+		{hardware{"AMD Ryzen 7 8700G", 16, "AMD Radeon(TM) Graphics", 4 << 30}, 2}, // built in, however much memory it was lent
+		{hardware{"unknown", 8, "", 0}, 2},
+	} {
+		if got := autoDetail(c.h); got != c.want {
+			t.Errorf("%s with %s: %s, want %s", c.h.CPU, c.h.GPU, detailNames[got], detailNames[c.want])
+		}
+	}
+	defer detailPref.Store(0)
+	if !setDetail("sharp") || detailLevel() != 4 || detailLabel() != "sharp" || setDetail("ludicrous") || detailLevel() != 4 {
+		t.Error("a chosen level must hold, and an unknown name must change nothing")
+	}
+	if !setDetail("auto") || !strings.HasPrefix(detailLabel(), "auto (") {
+		t.Errorf("auto: %s", detailLabel())
 	}
 }

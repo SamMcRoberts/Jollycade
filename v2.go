@@ -551,7 +551,8 @@ func (a *App) v2Routes(h func(string, http.HandlerFunc)) {
 		nh, ns := len(a.st.HideGame), len(a.st.HideSys)
 		a.stMu.Unlock()
 		writeJSON(w, map[string]any{"crt": crt, "crtLight": a.crtShader("light") != "", "crtHeavy": a.crtShader("heavy") != "", "cheevos": ch, "cheevosHard": hard,
-			"cheevosUser": a.raSetting("cheevos_username"), "trackball": tb, "attractSpeed": speed, "lock": lock, "hiddenGames": nh, "hiddenSystems": ns})
+			"cheevosUser": a.raSetting("cheevos_username"), "trackball": tb, "attractSpeed": speed, "lock": lock, "hiddenGames": nh, "hiddenSystems": ns,
+			"detail": detailLabel(), "hardware": hardwareNow()})
 	})
 }
 

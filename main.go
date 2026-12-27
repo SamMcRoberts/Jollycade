@@ -88,6 +88,7 @@ type State struct {
 	CheevosHard  bool            `json:"achievementsHardcore,omitempty"`
 	CRT          string          `json:"crtLook,omitempty"`      // "", "light" or "heavy"
 	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
+	Detail       string          `json:"gameDetail,omitempty"`   // "" for auto, or fastest, fast, balanced, sharp (perf.go)
 	TileFill     bool            `json:"tileFill,omitempty"`     // game tiles: the picture fills the tile, trimmed to fit
 	// 2.2.0
 	NoUpdateCheck bool   `json:"updateCheckOff,omitempty"` // the weekly look for a newer Jollycade
@@ -425,6 +426,10 @@ func (a *App) loadState() {
 			}
 		}
 	}
+	if !setDetail(a.st.Detail) {
+		detailPref.Store(0)
+	}
+	go hardwareNow() // read once and logged, ahead of the first game that asks
 	if a.st.Fav == nil {
 		a.st.Fav = map[string]bool{}
 	}
@@ -759,6 +764,9 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		}
 		if v := r.URL.Query().Get("crt"); v == "off" || v == "light" || v == "heavy" {
 			a.st.CRT = strings.TrimPrefix(v, "off")
+		}
+		if v := r.URL.Query().Get("detail"); setDetail(v) {
+			a.st.Detail = strings.TrimPrefix(v, "auto")
 		}
 		if v := r.URL.Query().Get("attractSpeed"); v == "normal" || v == "slow" || v == "fast" {
 			a.st.AttractSpeed = strings.TrimPrefix(v, "normal")

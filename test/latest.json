@@ -1,7 +1,7 @@
 {
-  "version": "2.99.4",
-  "zip": "Jollycade-2.99.4.zip",
-  "sha256": "455f23cdd5329b66c764045a132dd68c9dc9baeb30049ebc7b6a7f35e5f2aaf1",
-  "size": 4995526,
-  "notes": ["Test build of 3.0 from branch v3: PS2 save states and Resume, two players, PS3 packages."]
+  "version": "2.99.5",
+  "zip": "Jollycade-2.99.5.zip",
+  "sha256": "2e07e2b4393a707e2c9c1686e97746b67ab79bccf92716b0e170f35d8bd2d87e",
+  "size": 4998789,
+  "notes": ["Test build of 3.0 from branch v3: PS2 save states and Resume, two players, PS3 packages and controllers."]
 }

@@ -1,7 +1,7 @@
 {
-  "version": "2.99.5",
-  "zip": "Jollycade-2.99.5.zip",
-  "sha256": "2e07e2b4393a707e2c9c1686e97746b67ab79bccf92716b0e170f35d8bd2d87e",
-  "size": 4998789,
-  "notes": ["Test build of 3.0 from branch v3: PS2 save states and Resume, two players, PS3 packages and controllers."]
+  "version": "2.99.6",
+  "zip": "Jollycade-2.99.6.zip",
+  "sha256": "7475b4689f298aa4b9612f8ef3c180e9027da1c22fb47a57ecb900ef0c9487f6",
+  "size": 4998523,
+  "notes": ["Test build of 3.0 from branch v3: PS3 games no longer hold the screen: Windows key and Exit work."]
 }

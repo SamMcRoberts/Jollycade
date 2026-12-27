@@ -12,14 +12,15 @@ import (
 
 var handhelds = map[string]bool{"gb": true, "gbc": true, "gba": true, "nds": true, "virtualboy": true, "gameandwatch": true, "gamegear": true,
 	"psp": true, "pspminis": true, "ngp": true, "ngpc": true, "atarilynx": true}
-var computers = map[string]bool{"atari800": true, "atarist": true, "amiga": true, "c64": true, "amstradcpc": true, "zxspectrum": true, "msx": true, "msx2": true}
+var computers = map[string]bool{"atari800": true, "atarist": true, "amiga": true, "c64": true, "amstradcpc": true, "zxspectrum": true, "msx": true, "msx2": true,
+	"apple2": true, "apple2gs": true}
 
 // sysKind picks which built-in drawing stands in when a system has no picture of its own.
 func sysKind(s *System) string {
 	switch {
 	case s.Emu == "pc":
 		return "pc"
-	case s.Arcade || s.Emu == "mame" || s.Emu == "openbor":
+	case s.Arcade || s.romSet() || s.Emu == "openbor":
 		return "arcade"
 	case handhelds[s.ID]:
 		return "handheld"

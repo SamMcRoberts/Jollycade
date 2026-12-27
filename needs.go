@@ -30,6 +30,8 @@ var biosWhat = map[string]string{
 	"coleco":        "The ColecoVision's built-in BIOS.",
 	"intellivision": "The Intellivision's two built-in ROMs. Both are needed.",
 	"odyssey":       "The Odyssey 2's built-in BIOS.",
+	"apple2":        "The Apple IIe's built-in ROMs, a zip named as MAME names it. MAME's disk drive ROMs go beside it: a2diskiing.zip, d2fdc.zip and votrsc01a.zip.",
+	"apple2gs":      "The Apple IIGS's built-in ROMs, a zip named as MAME names it.",
 }
 
 const biosOrigin = " It is a copy of the machine's own system ROM, from your own console. It is copyrighted, so Jollycade does not download it."
@@ -62,14 +64,14 @@ func (a *App) setupNeeds(s *System) []need {
 		}
 		return out
 	}
-	sysDir := filepath.Join(a.retroArchDir(), "system")
+	dirs := a.biosDirs(s)
+	sysDir := dirs[0]
 	for _, group := range s.BIOS {
 		alts := strings.Split(group, "|")
 		have := false
 		for _, f := range alts {
-			if exists(filepath.Join(sysDir, filepath.FromSlash(f))) {
-				have = true
-				break
+			for _, d := range dirs {
+				have = have || exists(filepath.Join(d, filepath.FromSlash(f)))
 			}
 		}
 		if have {

@@ -1419,7 +1419,7 @@ async function renderSection() {
       });
       note(right, 'Choose a system above for what its file is, where it goes, and a button that opens the folder.');
     }
-    if (h.systems.some(sy => sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
+    if (h.systems.some(sy => !sy.machine && sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
     note(right, 'RetroArch is in ' + h.retroarchDir + '.');
   }
 

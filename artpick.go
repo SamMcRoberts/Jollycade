@@ -163,7 +163,7 @@ func (a *App) localCands(g *Game) []*pickCand {
 	}
 	add("marquees", artFile(found, g, "marquees", stillExts...), g.Marquee, autoMarquee)
 	// bezels, for games MAME runs: the file must be named after the set
-	if s := systemByID[g.Sys]; s != nil && s.Emu == "mame" {
+	if s := systemByID[g.Sys]; s.romSet() {
 		file := stem(g.Path) + ".zip"
 		cur, auto := "", ""
 		if d := a.mameBezelDir(g); d != "" {
@@ -188,7 +188,7 @@ func (a *App) localCands(g *Game) []*pickCand {
 	if g.Picked&pickedMarquee != 0 && autoMarquee == "" {
 		out = append(out, &pickCand{kind: "marquees", source: "No marquee", auto: true, none: true})
 	}
-	if s := systemByID[g.Sys]; s != nil && s.Emu == "mame" && artFile(chosen, g, "bezels", ".zip") != "" && a.mameBezelDirFrom(g, false) == "" {
+	if s := systemByID[g.Sys]; s.romSet() && artFile(chosen, g, "bezels", ".zip") != "" && a.mameBezelDirFrom(g, false) == "" {
 		out = append(out, &pickCand{kind: "bezels", source: "No bezel", auto: true, none: true})
 	}
 	return out
@@ -302,7 +302,7 @@ func (a *App) onlineCands(ctx context.Context, g *Game, have []*pickCand) (out [
 		limits := map[string]int{"images": 6, "marquees": 6, "bezels": 4}
 		for _, k := range pickKinds {
 			if k.kind == "bezels" {
-				if s := systemByID[g.Sys]; s == nil || s.Emu != "mame" {
+				if s := systemByID[g.Sys]; !s.romSet() {
 					continue
 				}
 			}

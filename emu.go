@@ -75,6 +75,14 @@ func (a *App) emuFor(s *System) (string, error) {
 	return "", errors.New("no emulator configured")
 }
 
+// biosDirs: where a system's BIOS files are looked for, the one to put them in first.
+func (a *App) biosDirs(s *System) []string {
+	if s.Machine != "" {
+		return a.mameRomDirs()
+	}
+	return []string{filepath.Join(a.retroArchDir(), "system")}
+}
+
 func (a *App) missingBIOS(s *System) []string {
 	if isStandalone(s) { // not a file in RetroArch's system folder: what the emulator itself needs
 		if n := a.standaloneNeeds(s); n != nil {
@@ -83,13 +91,13 @@ func (a *App) missingBIOS(s *System) []string {
 		return []string{}
 	}
 	miss := []string{}
+	dirs := a.biosDirs(s)
 	for _, group := range s.BIOS {
 		alts := strings.Split(group, "|")
 		ok := false
 		for _, f := range alts {
-			if exists(filepath.Join(a.retroArchDir(), "system", filepath.FromSlash(f))) {
-				ok = true
-				break
+			for _, d := range dirs {
+				ok = ok || exists(filepath.Join(d, filepath.FromSlash(f)))
 			}
 		}
 		if !ok {
@@ -122,7 +130,7 @@ func (a *App) health() map[string]any {
 		if errors.As(err, &copying) {
 			bios = []string{} // the BIOS folder arrives with the copy
 		}
-		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "needs": a.setupNeeds(s), "note": s.Note, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
+		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "needs": a.setupNeeds(s), "note": s.Note, "machine": s.Machine, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
 		if err != nil {
 			row["problem"] = err.Error()
 			if s.Emu == "retroarch" && exists(a.raExe()) {
@@ -266,7 +274,7 @@ func (a *App) listStates(g *Game) []map[string]any {
 	out := []map[string]any{}
 	s := systemByID[g.Sys]
 	if s.Emu == "mame" {
-		if st, err := os.Stat(filepath.Join(a.cfg.MameDir, "sta", stem(g.Path), "auto.sta")); err == nil {
+		if st, err := os.Stat(a.mameAutoState(g)); err == nil {
 			out = append(out, map[string]any{"slot": "auto", "time": st.ModTime().Unix()})
 		}
 		return out
@@ -547,6 +555,10 @@ func (a *App) launch(id, mode string) error {
 		}
 	case "mame":
 		exe, cwd = a.mameExe(), a.cfg.MameDir
+		if sys.Machine != "" {
+			args = a.machineArgs(g, sys, resume)
+			break
+		}
 		rom := stem(g.Path)
 		args = []string{rom, "-rompath", filepath.Dir(g.Path), "-skip_gameinfo"}
 		if d := a.mameBezelDir(g); d != "" {

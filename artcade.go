@@ -58,13 +58,13 @@ func (a *App) artcadeOn() bool {
 // isArcadeGame: art for it goes by the MAME set name.
 func isArcadeGame(g *Game) bool {
 	s := systemByID[g.Sys]
-	return s != nil && (s.Arcade || s.Emu == "mame")
+	return s != nil && (s.Arcade || s.romSet())
 }
 
 // needsBezel: a game MAME runs that has no artwork file anywhere Jollycade looks.
 func (a *App) needsBezel(g *Game) bool {
 	s := systemByID[g.Sys]
-	return s != nil && s.Emu == "mame" && a.mameBezelDir(g) == ""
+	return s.romSet() && a.mameBezelDir(g) == ""
 }
 
 // bezelFinder answers needsBezel for a whole library, for artWants: it looks in the same
@@ -93,7 +93,7 @@ func (a *App) bezelFinder() func(*Game) bool {
 		return names[file]
 	}
 	return func(g *Game) bool {
-		if s := systemByID[g.Sys]; s == nil || s.Emu != "mame" {
+		if s := systemByID[g.Sys]; !s.romSet() {
 			return false
 		}
 		sys, _ := artPlace(g)

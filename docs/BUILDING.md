@@ -65,6 +65,7 @@ go test -run xxx -bench . -benchmem
 | `artpick.go` | Choose Art: one game's art, listed from every source and chosen by the owner |
 | `guides.go` | Guidebooks: a game's manual looked up on the Internet Archive, read, and saved |
 | `emu.go` | launching, the pause menu, save slots |
+| `mamecomp.go` | computers MAME runs (Apple II, IIGS): one machine for every disk, its controls, start keys and resume points |
 | `standalone.go` | PCSX2, RPCS3 and Eden: emulators that run as their own programs, how each is downloaded, started and what it needs from the owner |
 | `eden.go` | Eden's controllers: the SDL GUID of each connected pad, made as SDL makes it, and the bindings written into Eden's settings before a game |
 | `perf.go`, `perf_windows.go` | Game Detail: the PC's processor and graphics read from the registry, the level auto picks from them, the owner's own choice |

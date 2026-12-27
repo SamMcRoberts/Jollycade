@@ -13,7 +13,16 @@ type System struct {
 	Rank   int      `json:"-"`      // preference inside a family (higher wins)
 	Depth  int      `json:"-"`      // how many folder levels to scan
 	Note   string   `json:"note,omitempty"`
+
+	// a computer MAME runs (mamecomp.go): the machine, what comes before the disk on its command
+	// line, and its keyboard. BIOS then names files in MAME's roms folder
+	Machine string                `json:"-"`
+	Media   []string              `json:"-"`
+	Keys    map[string]machineKey `json:"-"`
 }
+
+// romSet: MAME runs the file itself, an arcade set, so artwork and bezels go by its name.
+func (s *System) romSet() bool { return s != nil && s.Emu == "mame" && s.Machine == "" }
 
 var zipExt = []string{"zip", "7z"}
 
@@ -78,6 +87,8 @@ var systems = []System{
 	{ID: "intellivision", Name: "Intellivision", Emu: "retroarch", Cores: []string{"freeintv"}, Ext: z("int", "bin"), BIOS: []string{"exec.bin", "grom.bin"}},
 	{ID: "odyssey", Name: "Odyssey 2", Emu: "retroarch", Cores: []string{"o2em"}, Ext: z("bin"), BIOS: []string{"o2rom.bin"}},
 	{ID: "vectrex", Name: "Vectrex", Emu: "retroarch", Cores: []string{"vecx"}, Ext: z("vec", "bin")},
+	{ID: "apple2", Name: "Apple II", Emu: "mame", Machine: "apple2ee", Media: []string{"-gameio", "joy", "-flop1"}, Keys: apple2Keys, Ext: z("dsk", "do", "po", "nib", "woz"), BIOS: []string{"apple2ee.zip|apple2e.zip"}},
+	{ID: "apple2gs", Name: "Apple IIGS", Emu: "mame", Machine: "apple2gs", Media: []string{"-ramsize", "4M", "-gameio", "joy", "-flop3"}, Ext: z("2mg", "po", "woz"), BIOS: []string{"apple2gs.zip"}},
 	{ID: "openbor", Name: "OpenBOR", Emu: "openbor", Ext: []string{"pak"}, Note: "needs OpenBOR.exe in C:\\Jollycade\\emulators\\openbor"},
 	{ID: "steam", Name: "Steam", Emu: "pc", Family: "pc", Rank: 3},
 	{ID: "xboxapp", Name: "Xbox", Emu: "pc", Family: "pc", Rank: 2},

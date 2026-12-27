@@ -596,6 +596,23 @@ GUIDEBOOKS
   archive.org. Nothing is looked up until you choose Guidebook, one game at a time. With a
   lock set, finding one asks for the code. Store games (Steam, Xbox, GOG) have no Guidebook.
 
+APPLE II AND IIGS
+  Disks go in ROM folders called apple2 (dsk, do, po, nib, woz or zip) and apple2gs (2mg, po, woz
+  or zip). MAME runs them, and needs the computer's own ROMs in its roms folder: apple2ee.zip with
+  a2diskiing.zip, d2fdc.zip and votrsc01a.zip, or apple2gs.zip. They are copyrighted, so Jollycade
+  does not download them. If Polycade's MAME folder has them they are used from there.
+  The stick and buttons A and B are the Apple's joystick. On the Apple II, X types Space, Y and
+  Start type Return, the bumpers 1 and 2, and Back Esc; a keyboard works too. Each game keeps its
+  own resume point. Games that are typed, like adventures, need the keyboard.
+  Many games ask a few questions before they start. A file called computers.json next to
+  Jollycade.exe can answer them, and change the keys, for one game:
+    {"apple2": {"Some Game": {"start": ["14 Space", "20 button 1"],
+                              "keys": {"left": "left", "right": "right", "a": "Space"}}}}
+  "start" is what to press and when, in seconds after the Apple is switched on: a key, Ctrl- and
+  a key, button 1 or 2, or stick left, right, up, down or center. The disk loads at full speed
+  with the sound off until the last one. "keys" says what up, down, left, right, a, b, x, y, lb,
+  rb, back and start type; "" is nothing.
+
 CABINET AND KEYBOARD LIGHTS
   Settings > General > Cabinet Lights works the LED strip on the back of the cabinet, the one the
   Lotus Lantern or Magic Lantern phone app controls. The strip's controller has no wire to the
@@ -745,6 +762,7 @@ KNOWN LIMITS
 FILES
   config.json          ROM folder, art folder, emulator paths, download addresses
   steamgriddb-key.txt  your SteamGridDB API key, for Find Missing Art (only if you add it)
+  computers.json       start keys and controls for Apple II games (only if you add it)
   data\state.json      favorites, play counts, preferences
   data\guides          guidebooks you saved, and the lists of what the manual collections hold
   data\arcade.log      short log

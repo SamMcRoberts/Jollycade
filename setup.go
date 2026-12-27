@@ -37,6 +37,7 @@ var folderAliases = map[string]string{
 	"5200": "atari5200", "a7800": "atari7800", "7800": "atari7800", "atari8bit": "atari800", "atarixl": "atari800", "lynx": "atarilynx", "st": "atarist",
 	"commodoreamiga": "amiga", "cd32": "amigacd32", "commodore64": "c64", "cpc": "amstradcpc", "gx4000": "amstradgx4000", "spectrum": "zxspectrum", "zx": "zxspectrum",
 	"msx1": "msx", "colecovision": "coleco", "intv": "intellivision", "odyssey2": "odyssey", "o2em": "odyssey", "videopac": "odyssey", "bor": "openbor",
+	"apple2e": "apple2", "appleiie": "apple2", "apple2plus": "apple2", "iigs": "apple2gs", "2gs": "apple2gs",
 }
 
 func (a *App) resolveFolder(full string) *System {

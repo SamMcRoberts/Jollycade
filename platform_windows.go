@@ -391,6 +391,7 @@ func resumeProcess(pid int)  { ntProc(pid, pNtResumeProcess) }
 
 // padWatcher reports "menu" when the guide button is pressed, or Back+Start are held together.
 func padWatcher(cb func(string)) {
+	go yokeWatcher()
 	var getState uintptr
 	for _, name := range []string{"xinput1_4.dll", "xinput1_3.dll"} {
 		h, err := windows.LoadLibrary(name)
@@ -510,6 +511,9 @@ func padWatcher(cb func(string)) {
 			} else {
 				feed(i, st.Buttons, st.LT, st.RT, st.LX, st.LY)
 			}
+		}
+		for _, act := range yokeNow() { // the yoke is a joystick, not an XInput controller
+			down[act] = true
 		}
 		now := time.Now()
 		for act := range down {

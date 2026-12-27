@@ -65,6 +65,7 @@ go test -run xxx -bench . -benchmem
 | `artpick.go` | Choose Art: one game's art, listed from every source and chosen by the owner |
 | `guides.go` | Guidebooks: a game's manual looked up on the Internet Archive, read, and saved |
 | `emu.go` | launching, the pause menu, save slots |
+| `standalone.go` | PCSX2, RPCS3 and NxEmu: emulators that run as their own programs, how each is downloaded, started and what it needs from the owner |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |
 | `cabinet.go` | screensaver gallery, marquee display state, control test, resets, Windows shortcuts |

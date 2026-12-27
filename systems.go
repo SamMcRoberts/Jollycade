@@ -4,7 +4,7 @@ package main
 type System struct {
 	ID     string   `json:"id"`     // folder name under a ROM root
 	Name   string   `json:"name"`   // display name
-	Emu    string   `json:"emu"`    // retroarch | mame | openbor | pc (a game store, not a ROM folder)
+	Emu    string   `json:"emu"`    // retroarch | mame | openbor | pcsx2 | rpcs3 | nxemu (see standalone.go) | pc (a game store, not a ROM folder)
 	Cores  []string `json:"cores"`  // libretro core names, in order of preference
 	Ext    []string `json:"ext"`    // launchable file extensions
 	BIOS   []string `json:"bios"`   // files the core needs in RetroArch's system dir (any one of each "a|b" group)
@@ -35,6 +35,7 @@ var systems = []System{
 	{ID: "gbc", Name: "Game Boy Color", Emu: "retroarch", Cores: []string{"gambatte", "mgba", "sameboy"}, Ext: z("gbc", "gb")},
 	{ID: "gba", Name: "Game Boy Advance", Emu: "retroarch", Cores: []string{"mgba", "vba_next", "vbam"}, Ext: z("gba")},
 	{ID: "nds", Name: "Nintendo DS", Emu: "retroarch", Cores: []string{"desmume2015", "desmume", "melonds"}, Ext: z("nds")},
+	{ID: "switch", Name: "Nintendo Switch", Emu: "nxemu", Ext: []string{"dxci", "dnsp", "nro", "nso"}, Depth: 2, Note: "runs in NxEmu, which plays decrypted dumps only"},
 	{ID: "virtualboy", Name: "Virtual Boy", Emu: "retroarch", Cores: []string{"mednafen_vb"}, Ext: z("vb", "vboy")},
 	{ID: "gameandwatch", Name: "Game & Watch", Emu: "retroarch", Cores: []string{"gw"}, Ext: z("mgw")},
 	{ID: "genesis", Name: "Sega Genesis", Emu: "retroarch", Cores: []string{"genesis_plus_gx", "picodrive"}, Ext: z("md", "gen", "bin", "smd"), Family: "genesis", Rank: 3},
@@ -48,6 +49,8 @@ var systems = []System{
 	{ID: "segacd", Name: "Sega CD", Emu: "retroarch", Cores: []string{"genesis_plus_gx", "picodrive"}, Ext: []string{"chd", "cue", "iso"}, BIOS: []string{"bios_CD_U.bin|bios_CD_E.bin|bios_CD_J.bin"}, Depth: 2},
 	{ID: "dreamcast", Name: "Sega Dreamcast", Emu: "retroarch", Cores: []string{"flycast"}, Ext: []string{"chd", "gdi", "cdi", "cue"}, Depth: 2, Note: "dc/dc_boot.bin is optional"},
 	{ID: "psx", Name: "PlayStation", Emu: "retroarch", Cores: []string{"pcsx_rearmed", "swanstation", "mednafen_psx_hw", "mednafen_psx"}, Ext: []string{"chd", "pbp", "cue", "m3u"}, Depth: 2, Note: "a scph*.bin BIOS in the system folder improves compatibility"},
+	{ID: "ps2", Name: "PlayStation 2", Emu: "pcsx2", Ext: []string{"iso", "chd", "cso", "zso", "gz"}, Depth: 2, Note: "runs in PCSX2 and needs a PS2 BIOS from your own console"},
+	{ID: "ps3", Name: "PlayStation 3", Emu: "rpcs3", Ext: []string{"iso"}, Depth: 2, Note: "runs in RPCS3 and needs Sony's PS3 system software file"},
 	{ID: "psp", Name: "PlayStation Portable", Emu: "retroarch", Cores: []string{"ppsspp"}, Ext: []string{"cso", "iso", "pbp"}},
 	{ID: "pspminis", Name: "PSP Minis", Emu: "retroarch", Cores: []string{"ppsspp"}, Ext: []string{"cso", "iso", "pbp"}},
 	{ID: "pcengine", Name: "PC Engine", Emu: "retroarch", Cores: []string{"mednafen_pce_fast", "mednafen_pce"}, Ext: z("pce"), Family: "pce", Rank: 1},

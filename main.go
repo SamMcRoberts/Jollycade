@@ -36,6 +36,7 @@ type Config struct {
 	RetroArchDir     string            `json:"retroarchDir"`
 	MameDir          string            `json:"mameDir"`
 	OpenBORExe       string            `json:"openborExe"`
+	EmulatorExes     map[string]string `json:"emulatorExes,omitempty"` // standalone emulators (pcsx2, rpcs3, nxemu): where each one's program was installed
 	ImportFrom       string            `json:"importEmulatorsFrom"`
 	PolycadeAPI      string            `json:"polycadeApi,omitempty"`
 	UpdateURL        string            `json:"updateUrl,omitempty"`        // where release/latest.json and the zips are read from, when not Jollycade's own repository
@@ -1126,7 +1127,9 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 		res["problem"], res["copying"] = emuErr.Error(), true
 	} else if emuErr != nil {
 		res["problem"] = emuErr.Error()
-	} else if miss := a.missingBIOS(s); len(miss) > 0 {
+	} else if miss := a.missingBIOS(s); len(miss) > 0 && isStandalone(s) {
+		res["problem"] = standalones[s.Emu].name + " needs " + miss[0]
+	} else if len(miss) > 0 {
 		res["problem"] = "Missing BIOS: " + strings.Join(miss, ", ")
 	}
 	writeJSON(w, res)

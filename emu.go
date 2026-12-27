@@ -66,10 +66,22 @@ func (a *App) emuFor(s *System) (string, error) {
 		}
 		return "OpenBOR", nil
 	}
+	if e := standalones[s.Emu]; e != nil {
+		if !exists(a.standaloneExe(e)) {
+			return "", errors.New(e.name + " is not installed. Settings, Emulators, Update Emulators downloads it")
+		}
+		return e.name, nil
+	}
 	return "", errors.New("no emulator configured")
 }
 
 func (a *App) missingBIOS(s *System) []string {
+	if isStandalone(s) { // not a file in RetroArch's system folder: what the emulator itself needs
+		if n := a.standaloneNeeds(s); n != nil {
+			return n
+		}
+		return []string{}
+	}
 	miss := []string{}
 	for _, group := range s.BIOS {
 		alts := strings.Split(group, "|")
@@ -549,6 +561,22 @@ func (a *App) launch(id, mode string) error {
 		exe = a.openBORExe()
 		cwd = filepath.Dir(exe)
 		args = []string{g.Path}
+	default:
+		e := standalones[sys.Emu]
+		if e == nil {
+			return errors.New("no emulator configured")
+		}
+		exe = a.standaloneExe(e)
+		cwd = filepath.Dir(exe)
+		if n := a.standaloneNeeds(sys); len(n) > 0 {
+			return errors.New(e.name + " needs " + n[0])
+		}
+		if e.prepare != nil {
+			if err := e.prepare(a.standaloneDir(e), cwd); err != nil {
+				return err
+			}
+		}
+		args = e.args(cwd, g)
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = cwd

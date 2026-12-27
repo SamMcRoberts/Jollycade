@@ -764,7 +764,7 @@ async function openMenu(sess, states) {
   if (extra.controls) add('Controls', '', () => openControls(sess.id));
   if (extra.manual) add('Guidebook', '', () => openManual(sess.id, sess.title, extra.manual));
   const pc = sess.emu === 'pc';
-  add('Exit Game', pc ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
+  add('Exit Game', pc || ['pcsx2', 'rpcs3', 'nxemu'].includes(sess.emu) ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
   menuInputReadyAt = performance.now() + 350;
   menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });

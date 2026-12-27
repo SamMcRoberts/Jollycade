@@ -213,6 +213,34 @@ func TestUILibraryAndSettings(t *testing.T) {
 	b.untilDialog("Choose Your Art Folder")
 	b.press("Cancel")
 	b.until("the picker to close", `!S.stack.length`)
+
+	// Settings with more than two choices open a list (3.0.0), in place of stepping through them.
+	rowSays := func(label, value string) string {
+		return `[...document.querySelectorAll('#settings .btn')].some(x => x.querySelector('.lbl') && x.querySelector('.lbl').textContent === ` + jsString(label) + ` && x.textContent.includes(` + jsString(value) + `))`
+	}
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Screensavers').click()`)
+	b.press("Starts After")
+	b.untilDialog("Screensaver Starts After")
+	b.press("10 minutes")
+	b.until("the screensaver to start after 10 minutes", "!S.stack.length && "+rowSays("Starts After", "10 min"))
+	b.press("Starts After")
+	b.untilDialog("Screensaver Starts After")
+	b.press("Cancel")
+	b.until("Cancel to leave it at 10 minutes", "!S.stack.length && "+rowSays("Starts After", "10 min"))
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Emulators').click()`)
+	b.press("Switch Game Detail")
+	b.untilDialog("Switch Game Detail")
+	b.until("each level to say what it does", `[...document.querySelectorAll('.dialog .btn small')].some(x => x.textContent.includes('Half resolution'))`)
+	b.press("Fastest")
+	b.until("Switch games set to fastest", "!S.stack.length && "+rowSays("Switch Game Detail", "fastest"))
+	if detailLevel() != 1 {
+		t.Fatalf("choosing Fastest left the level at %d", detailLevel())
+	}
+	b.press("Switch Game Detail")
+	b.untilDialog("Switch Game Detail")
+	b.press("Auto")
+	b.until("Switch games back on auto", "!S.stack.length && "+rowSays("Switch Game Detail", "auto ("))
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
 	if a.artFolder() != "" {
 		t.Fatal("cancelling the picker set an art folder")
 	}

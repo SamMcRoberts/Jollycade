@@ -985,6 +985,12 @@ function ask(title, sub, options, opts = {}) {
     if (opts.keep) { const i = options.findIndex(x => x[1] === opts.keep); if (i >= 0) select(o, ovItems(o)[i]); }
   });
 }
+// choose: a setting with more than two values is picked from a list, each with a line saying what it does.
+// options are [label, value, explanation]. Resolves to the value picked, or undefined when backed out of.
+async function choose(title, sub, options, current) {
+  const v = await ask(title, sub, [...options, ['Cancel', undefined]], { keep: current });
+  return v === null ? undefined : v;
+}
 function pickFolder(start, art) { // art: the art folder, else the ROM folder
   return new Promise(resolve => {
     const dlg = el('div', 'dialog'); dlg.style.width = 'min(54rem,88vw)';
@@ -1151,9 +1157,18 @@ async function renderSection() {
     const r = await api('savers').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
     const mq = b.marqueeDisplay ? await api('marquees').catch(() => ({ list: [], error: 'Jollycade is not answering.' })) : null; if (tok !== secTok) return;
     btns.classList.add('set-bar');
-    add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
+    add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => {
+      const m = await choose('Screensaver Starts After', 'How long the menu sits untouched before the screensaver comes on.',
+        [[1, '1 minute'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [0, 'Never', 'The menu stays on screen.']].map(x => [x[1], x[0], x[2]]), r.minutes);
+      if (m === undefined) return;
+      await api('pref', { saver: m }); await loadBoot(); armIdle(); again();
+    });
     add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
-    if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => { const order = ['normal', 'slow', 'fast']; await api('pref', { attractSpeed: order[(order.indexOf(b.state.attractSpeed || 'normal') + 1) % 3] }); again(); });
+    if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => {
+      const v = await choose('Attract Speed', 'How long attract mode stays on each game.', [['Slow', 'slow', 'Longer on each game.'], ['Normal', 'normal'], ['Fast', 'fast', 'Moves on sooner.']], b.state.attractSpeed || 'normal');
+      if (v === undefined) return;
+      await api('pref', { attractSpeed: v }); again();
+    });
     add('Preview Now', '', () => startSaver(true));
     if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
     const missing = r.list.filter(x => !x.have).length + (mq ? mq.list.filter(x => !x.have).length : 0);
@@ -1277,15 +1292,23 @@ async function renderSection() {
     const haveCrt = ex.crtLight || ex.crtHeavy;
     add('CRT Look', haveCrt ? ex.crt || 'off' : 'needs shaders', async () => {
       if (!haveCrt) return toast('Update Emulators downloads the CRT shaders. Then choose this again.');
-      const order = ['off', 'light', 'heavy']; await api('pref', { crt: order[(order.indexOf(ex.crt || 'off') + 1) % 3] }); again();
+      const v = await choose('CRT Look', 'Makes console and arcade games look as they did on a tube TV. From the next game.',
+        [['Off', 'off', 'The plain, sharp picture.'], ['Light', 'light', 'Soft scanlines. Easy on a small PC.'], ['Heavy', 'heavy', 'Curved glass, glow and a shadow mask. Asks more of the graphics chip.']], ex.crt || 'off');
+      if (v === undefined) return;
+      await api('pref', { crt: v }); again();
     });
     // How hard Switch games are run: picked from this PC's processor and graphics, or by the owner.
     add('Switch Game Detail', ex.detail, async () => {
-      const order = ['auto', 'fastest', 'fast', 'balanced', 'sharp'];
-      const next = order[(order.indexOf(ex.detail.split(' ')[0]) + 1) % order.length];
-      await api('pref', { detail: next });
-      toast(next === 'auto' ? 'Chosen from this PC: ' + (ex.hardware.gpu || 'graphics unknown') + '.' : 'From the next Switch game. Lower is smoother, higher is sharper.');
-      again();
+      const hw = ex.hardware, was = ex.detail.split(' ')[0];
+      const v = await choose('Switch Game Detail', 'How hard Switch games are run. Lower is smoother, higher is sharper. From the next Switch game.' + (hw.gpu ? ' This PC: ' + hw.gpu + '.' : ''), [
+        ['Auto', 'auto', 'Jollycade picks from this PC\'s processor and graphics' + (was === 'auto' ? ': ' + ex.detail.replace(/^auto \((.*)\)$/, '$1') + ' here.' : '.')],
+        ['Fastest', 'fastest', 'Half resolution, scaled up. For when Fast still lags.'],
+        ['Fast', 'fast', 'Three quarters resolution, scaled up. For graphics built into the processor.'],
+        ['Balanced', 'balanced', 'The Switch\'s own resolution. For a PC with a graphics card.'],
+        ['Sharp', 'sharp', 'Twice the Switch\'s resolution. For a strong graphics card.'],
+      ], was);
+      if (v === undefined) return;
+      await api('pref', { detail: v }); again();
     });
     btns = group('RetroAchievements');
     add('Achievements', ex.cheevos ? 'on' : 'off', async () => { await api('pref', { cheevos: ex.cheevos ? 0 : 1 }); again(); });

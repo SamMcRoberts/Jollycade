@@ -1,8 +1,42 @@
-JOLLYCADE 2.9.2
+JOLLYCADE 3.0.0
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.0.0
+------------
+PlayStation 2, PlayStation 3 and Nintendo Switch games.
+  New systems   Put games in ROM folders named ps2, ps3 and switch.
+                They run in PCSX2, RPCS3 and Eden. Update Emulators
+                downloads each one from its own project, and only
+                when you have games for it.
+  What you add  Each needs something from your own console: a PS2
+                BIOS, Sony's PS3 system software file, the keys from
+                your Switch. A game's page names the file and the
+                folder to put it in.
+  Pause menu    Exit opens the pause menu in these games too. PS2
+                games have Save State, Load State and Resume. PS3
+                and Switch games do not: their emulators have no way
+                to be told to save.
+  Controllers   Xbox pads and the control panel are set up in all
+                three emulators at each start. A gamepad plugged in
+                is player 1 and the panel moves to player 2.
+  Switch Pro    A Nintendo Switch Pro Controller on Bluetooth works
+                the menus, the pause menu and Switch games. When it
+                loses its link, as it does after sleeping, Jollycade
+                says so: hold its sync button and it is paired again.
+                Settings > Controller > Pair a Switch Pro Controller
+                pairs a new one.
+  Game Detail   Jollycade reads the PC's processor and graphics and
+                sets Switch games to suit. Settings > Emulators >
+                Switch Game Detail turns it up or down.
+  Settings      Settings with more than two choices open a list that
+                says what each choice does, in place of stepping
+                through them one press at a time.
+  First try     Run on one cabinet, with one game for each system.
+                PS3 and Switch games ask a lot of a small PC. If one
+                will not start, data\last-run.log says why.
 
 NEW IN 2.9.2
 ------------
@@ -622,6 +656,32 @@ MENU SOUNDS AND SCREENSAVER
   "screensaver" folder next to Jollycade.exe, else Polycade's attract-mode media if it is on the PC,
   else previews of games from your library. Any button wakes it. Both are switched in Settings.
 
+PLAYSTATION 2, PLAYSTATION 3 AND SWITCH
+  These run in emulators of their own, not RetroArch: PCSX2, RPCS3 and Eden. Put games in
+  ROM folders named ps2, ps3 and switch, then choose Settings > Emulators > Update Emulators.
+  Each emulator is downloaded from its own project's release page into the emulators folder,
+  only when the library has games for it, and keeps its settings and saves there. Updating
+  one unpacks over the folder and leaves settings, saves, BIOS and keys in place.
+  Jollycade never downloads a game, a PS2 BIOS, Switch keys or Switch firmware. What an
+  emulator still needs is named on the game's page, with the folder:
+    PS2     a BIOS from your own console, in emulators\pcsx2\bios
+    PS3     PS3UPDAT.PUP, the system software file from playstation.com, in emulators\rpcs3
+    Switch  prod.keys from your own Switch, in emulators\eden\user\keys
+  PS2 games: .iso .bin .chd .cso and others (a .bin with its .cue needs no converting).
+  PS3 games: .iso, or a .pkg, which is installed the first time it is started.
+  Switch games: .nsp and .xci.
+  The first start of a PS3 game spends some minutes compiling. Later starts do not.
+  Controllers are written into each emulator before every game, for the pads connected at
+  that moment, so connect a gamepad before starting. A change made inside an emulator to
+  its controller settings, or to the settings Game Detail covers, lasts until the next game.
+  Switch Game Detail (Settings > Emulators): Auto picks a level from the PC's processor and
+  graphics. Fastest and Fast lower the resolution and scale it up, for graphics built into
+  the processor. Balanced and Sharp are for a PC with a graphics card.
+  A Nintendo Switch Pro Controller is read by Jollycade itself over Bluetooth. After it
+  sleeps or is switched off it comes back listed by Windows but not working, on any PC.
+  Jollycade notices, shows a message, removes it from Windows and pairs it again when you
+  hold the small sync button on its top edge. The message shows on the menu, not over a game.
+
 SYSTEMS THAT NEED MORE
   Settings lists every system as Ready or Setup, with the exact core or BIOS file it needs.
   Update Emulators fetches missing cores. BIOS files are copyrighted and are never downloaded:
@@ -649,6 +709,9 @@ KNOWN LIMITS
   - Not every system has been play-tested. If a game will not start, data\last-run.log has
     the emulator's own output.
   - OpenBOR support is experimental.
+  - PS2, PS3 and Switch support is new in 3.0.0 and has run on one cabinet, with one game
+    each. Two players in those games, and any gamepad that is neither an Xbox pad nor a
+    Switch Pro Controller, are untried.
 
 FILES
   config.json          ROM folder, art folder, emulator paths, download addresses

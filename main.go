@@ -292,6 +292,7 @@ func main() {
 		app.saveState()
 	}
 	go app.updateWatcher()
+	padNotice = func(msg string, ok bool) { app.emit("state", map[string]any{"ok": ok, "msg": msg}) }
 	go padWatcher(app.onPad)
 	go trackballWatcher(app.trackballOn, app.onPad)
 	migrateOldName()
@@ -812,6 +813,17 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	h("/guide", a.hGuideLook)
 	h("/api/lights", a.hLights)
 	h("/api/hardware", a.hHardware)
+	h("/api/padpair", func(w http.ResponseWriter, r *http.Request) { // pair a Switch Pro Controller whose sync button is held
+		writeJSON(w, map[string]any{"ok": true})
+		go func() {
+			if err := pairSwitchPad(40 * time.Second); err != nil {
+				logf("pad pairing: %v", err)
+				padNotice(err.Error(), false)
+				return
+			}
+			padNotice("Switch Pro Controller connected.", true)
+		}()
+	})
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {

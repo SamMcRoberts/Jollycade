@@ -4,8 +4,11 @@ package main
 // says about its own, and the reader for a Switch Pro Controller (switchpad.go).
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -212,19 +215,47 @@ func readSwitchPad(p hidPad) {
 			logf("pad: Switch Pro Controller disconnected")
 		}
 	}()
+	// The first word from the pad, or a write it takes, shows the link is alive. By
+	// Bluetooth an idle pad can stay quiet, so the player light is written as a probe: a
+	// live link takes it at once, a dead one sits on it.
+	var live atomic.Bool
+	var once sync.Once
+	isLive := func(how2 string) {
+		once.Do(func() {
+			alive = true
+			live.Store(true)
+			logf("pad: Switch Pro Controller connected by %s (version %04x, Eden knows it as %s), %s", how, p.Version, switchProGUID(p), how2)
+		})
+	}
+	if p.Bluetooth {
+		go func() {
+			wrote := make(chan error, 1)
+			go func() {
+				if !canWrite {
+					wrote <- errors.New("not writable")
+					return
+				}
+				wrote <- switchSetLight(p16, byte(1)<<uint(slot%4), outLen)
+			}()
+			select {
+			case err := <-wrote:
+				if err == nil {
+					isLive("it took its player light")
+				} // refused at once: says nothing about the link either way
+			case <-time.After(4 * time.Second): // the write is stuck: only a dead link does that
+				if !live.Load() {
+					repairSwitchPad()
+				}
+			}
+		}()
+	}
 	buf := make([]byte, in)
 	for {
 		var n uint32
 		if err := windows.ReadFile(h, buf, &n, nil); err != nil {
 			return
 		}
-		if !alive {
-			alive = true
-			logf("pad: Switch Pro Controller connected by %s (version %04x, Eden knows it as %s), first report %x", how, p.Version, switchProGUID(p), buf[:min(int(n), 13)])
-			if canWrite && p.Bluetooth && slot < 4 {
-				go switchSetLight(p16, byte(1)<<uint(slot), outLen)
-			}
-		}
+		isLive(fmt.Sprintf("first report %x", buf[:min(int(n), 13)]))
 		if now, ok := switchReport(buf[:n]); ok {
 			hidPadMu.Lock()
 			*st = now
@@ -237,14 +268,12 @@ func readSwitchPad(p hidPad) {
 // host sets them. It writes through a handle of its own, because Windows runs one
 // request at a time on a handle and a write the pad is slow to take would hold up the
 // reads.
-func switchSetLight(path *uint16, lights byte, size int) {
+func switchSetLight(path *uint16, lights byte, size int) error {
 	h, err := windows.CreateFile(path, windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
 	if err != nil {
-		return
+		return err
 	}
 	defer windows.CloseHandle(h)
 	var n uint32
-	if err := windows.WriteFile(h, switchLights(0, lights, size), &n, nil); err != nil {
-		logf("pad: could not set the Switch Pro Controller's player light: %v", err)
-	}
+	return windows.WriteFile(h, switchLights(0, lights, size), &n, nil)
 }

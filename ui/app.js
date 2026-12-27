@@ -1321,6 +1321,7 @@ async function renderSection() {
     const h = await api('health'); if (tok !== secTok) return;
     add('Test the Controls', h.pads ? h.pads + ' connected' : 'none connected', padTest);
     add('Connect a Controller', 'Bluetooth', open('bluetooth'));
+    add('Pair a Switch Pro Controller', 'hold its sync button', async () => { await api('padpair'); toast('Looking for it. Hold the small sync button on its top edge until its lights sweep.'); });
     add('Game Controllers', 'Windows', open('controllers'));
     btns = group('Layout');
     add('Edit Button Layout', 'RetroArch menu', async () => { const r = await api('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });

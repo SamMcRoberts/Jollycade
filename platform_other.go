@@ -3,8 +3,10 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
+	"time"
 )
 
 func defaultImportFrom() string                   { return "" }
@@ -72,3 +74,10 @@ func xinputInfo(int) (xinputPad, bool) { return xinputPad{}, false }
 
 // The PC's hardware is read on Windows only (perf_windows.go).
 func readHardware() hardware { return hardware{CPU: "unknown", Threads: 4} }
+
+// Pairing a controller is done on Windows only (hidpair_windows.go).
+var padNotice = func(msg string, ok bool) {}
+
+func pairSwitchPad(wait time.Duration) error {
+	return errors.New("This build of Jollycade cannot pair a controller.")
+}

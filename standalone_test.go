@@ -383,3 +383,16 @@ func TestPCSX2States(t *testing.T) {
 	}
 	a.exitGame()
 }
+
+// One controller per player in RPCS3: a plugged-in gamepad comes before the panels.
+func TestRPCS3Pads(t *testing.T) {
+	y := rpcs3Pads([]int{0, 1, 2})
+	for _, want := range []string{"Player 1 Input:\n  Handler: XInput\n  Device: \"XInput Pad #3\"\n", "Player 2 Input:\n  Handler: XInput\n  Device: \"XInput Pad #1\"\n", "Player 3 Input:\n  Handler: XInput\n  Device: \"XInput Pad #2\"\n", "    Cross: A\n", "    Left Stick Up: LS Y+\n"} {
+		if !strings.Contains(y, want) {
+			t.Errorf("lacks %q:\n%s", want, y)
+		}
+	}
+	if y := rpcs3Pads(nil); !strings.Contains(y, "XInput Pad #1") || strings.Contains(y, "Player 2") {
+		t.Errorf("with nothing connected:\n%s", y)
+	}
+}

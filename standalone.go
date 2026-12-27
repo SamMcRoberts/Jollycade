@@ -363,6 +363,11 @@ func rpcs3Prepare(home, dir string, g *Game) error {
 	if g == nil {
 		return nil
 	}
+	pads := filepath.Join(dir, "config", "input_configs", "global", "Default.yml")
+	os.MkdirAll(filepath.Dir(pads), 0o755)
+	if err := writeFileAtomic(pads, []byte(rpcs3Pads(padSlots()))); err != nil {
+		return err
+	}
 	if strings.EqualFold(filepath.Ext(g.Path), ".pkg") {
 		id := pkgTitleID(g.Path)
 		if id == "" {
@@ -386,6 +391,60 @@ func rpcs3Prepare(home, dir string, g *Game) error {
 		}
 	}
 	return nil
+}
+
+// padSlots lists Windows' controller numbers (0 to 3) that are connected now.
+func padSlots() (on []int) {
+	padMu.Lock()
+	defer padMu.Unlock()
+	for i := range padSnap {
+		if padSnap[i].On {
+			on = append(on, i)
+		}
+	}
+	return
+}
+
+// padOrder puts connected controllers in player order for an emulator that takes one
+// controller per player: controllers 3 and 4 first, then 1 and 2. On a two-panel cabinet
+// the panels are 1 and 2 and a gamepad plugged in is 3, so a gamepad is player 1 and
+// panel 1 moves to player 2; with no gamepad the panels are players 1 and 2.
+func padOrder(on []int) (order []int) {
+	for _, want := range []int{2, 3, 0, 1} {
+		for _, i := range on {
+			if i == want {
+				order = append(order, i)
+			}
+		}
+	}
+	return
+}
+
+// rpcs3Pads is RPCS3's controller file for the controllers connected now, in the standard
+// layout. With none it is written for controller 1, so one plugged in later still plays.
+// Names are RPCS3's own (Emu/Io/pad_config.h, Input/xinput_pad_handler.cpp).
+func rpcs3Pads(on []int) string {
+	order := padOrder(on)
+	if len(order) == 0 {
+		order = []int{0}
+	}
+	binds := [][2]string{
+		{"Left Stick Left", "LS X-"}, {"Left Stick Down", "LS Y-"}, {"Left Stick Right", "LS X+"}, {"Left Stick Up", "LS Y+"},
+		{"Right Stick Left", "RS X-"}, {"Right Stick Down", "RS Y-"}, {"Right Stick Right", "RS X+"}, {"Right Stick Up", "RS Y+"},
+		{"Start", "Start"}, {"Select", "Back"}, {"PS Button", "Guide"},
+		{"Square", "X"}, {"Cross", "A"}, {"Circle", "B"}, {"Triangle", "Y"},
+		{"Left", "Left"}, {"Down", "Down"}, {"Right", "Right"}, {"Up", "Up"},
+		{"R1", "RB"}, {"R2", "RT"}, {"R3", "RS"}, {"L1", "LB"}, {"L2", "LT"}, {"L3", "LS"},
+	}
+	var b strings.Builder
+	for player, pad := range order {
+		fmt.Fprintf(&b, "Player %d Input:\n  Handler: XInput\n  Device: \"XInput Pad #%d\"\n  Config:\n", player+1, pad+1)
+		for _, kv := range binds {
+			fmt.Fprintf(&b, "    %s: %s\n", kv[0], kv[1])
+		}
+		b.WriteString("  Buddy Device: \"Null\"\n")
+	}
+	return b.String()
 }
 
 // rpcs3Headless runs RPCS3 with no window for an install. With its window RPCS3 asks and

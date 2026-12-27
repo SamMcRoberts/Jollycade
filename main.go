@@ -36,6 +36,7 @@ type Config struct {
 	RetroArchDir     string            `json:"retroarchDir"`
 	MameDir          string            `json:"mameDir"`
 	OpenBORExe       string            `json:"openborExe"`
+	EmulatorTags     map[string]string `json:"emulatorTags,omitempty"` // which release of each standalone emulator is installed
 	EmulatorExes     map[string]string `json:"emulatorExes,omitempty"` // standalone emulators (pcsx2, rpcs3, eden): where each one's program was installed
 	ImportFrom       string            `json:"importEmulatorsFrom"`
 	PolycadeAPI      string            `json:"polycadeApi,omitempty"`

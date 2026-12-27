@@ -241,4 +241,16 @@ func TestInstallEden(t *testing.T) {
 	if asked == "" || a.standaloneExe(e) != want || !exists(want) {
 		t.Fatalf("Eden: asked %q, program at %q, want %q", asked, a.standaloneExe(e), want)
 	}
+	// Update Emulators again: the release installed is still the newest, nothing is fetched
+	asked = ""
+	a.installStandalones()
+	if asked != "" || a.cfg.EmulatorTags["eden"] != "v0.2.1" {
+		t.Fatalf("Eden v0.2.1 was fetched again (%q), installed release noted as %q", asked, a.cfg.EmulatorTags["eden"])
+	}
+	// installed by an older Jollycade, which release unknown: it is replaced once
+	delete(a.cfg.EmulatorTags, "eden")
+	a.installStandalones()
+	if asked == "" {
+		t.Fatal("an Eden of unknown release was left as it was")
+	}
 }

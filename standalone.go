@@ -27,8 +27,9 @@ type standalone struct {
 	id   string // the System.Emu value, and the folder under emulators\
 	name string
 	exe  string // the program's file name
-	// install downloads and unpacks the emulator into dir. It returns the release it took.
-	install func(a *App, dir string) (string, error)
+	// install downloads and unpacks the emulator's newest release into dir and returns its
+	// name. When that is the release already there (have), it downloads nothing.
+	install func(a *App, dir, have string) (string, error)
 	// args are the arguments that start one game, full screen, and end with it.
 	args func(dir string, g *Game) []string
 	// needs names what the owner still has to supply, in words for the screen. Empty: ready.
@@ -109,11 +110,25 @@ func (a *App) installStandalones() (problems []string) {
 		dir := a.standaloneDir(e)
 		// wanted: there are games for it, or the owner has already made its folder (for a
 		// BIOS, keys or system software) ahead of the games
-		if exists(a.standaloneExe(e)) || !(a.hasGamesFor(id) || exists(dir)) {
+		there := exists(a.standaloneExe(e))
+		if !there && !(a.hasGamesFor(id) || exists(dir)) {
 			continue
 		}
-		a.status("Downloading " + e.name + "…")
-		tag, err := e.install(a, dir)
+		have := ""
+		if there {
+			a.cfgMu.RLock()
+			have = a.cfg.EmulatorTags[id]
+			a.cfgMu.RUnlock()
+		}
+		a.status("Checking " + e.name + "…")
+		tag, err := e.install(a, dir, have)
+		if err == nil && there && tag == have {
+			continue // up to date
+		}
+		if err != nil && there { // the one installed still works
+			logf("update: %s: could not look for a newer release: %v", e.name, err)
+			continue
+		}
 		if err == nil {
 			exe := ""
 			for _, name := range append([]string{e.exe}, e.alts...) {
@@ -123,6 +138,12 @@ func (a *App) installStandalones() (problems []string) {
 			}
 			if exe != "" {
 				a.setStandaloneExe(e, exe)
+				a.cfgMu.Lock()
+				if a.cfg.EmulatorTags == nil {
+					a.cfg.EmulatorTags = map[string]string{}
+				}
+				a.cfg.EmulatorTags[id] = tag
+				a.cfgMu.Unlock()
 				logf("update: %s %s installed at %s", e.name, tag, exe)
 				if e.layout != nil {
 					e.layout(dir, filepath.Dir(exe))
@@ -144,16 +165,8 @@ func (a *App) installStandalones() (problems []string) {
 	return
 }
 
-// ghAsset downloads the newest release asset of a GitHub repository whose name pick
-// accepts, and unpacks it into dir.
-func (a *App) ghAsset(repo, dir string, pick func(name string) bool) (string, error) {
-	rels, err := ghReleases(repo)
-	if err != nil {
-		return "", err
-	}
-	return a.relAsset(rels, repo, dir, pick)
-}
-
+// relAsset downloads the newest asset among rels whose name pick accepts, and unpacks it
+// into dir.
 func (a *App) relAsset(rels []ghRelease, repo, dir string, pick func(name string) bool) (string, error) {
 	var lastErr error
 	for _, r := range rels {
@@ -181,12 +194,15 @@ func (a *App) relAsset(rels []ghRelease, repo, dir string, pick func(name string
 
 // ---------- PCSX2 ----------
 
-func installPCSX2(a *App, dir string) (string, error) {
+func installPCSX2(a *App, dir, have string) (string, error) {
 	// pcsx2-v2.8.2-windows-x64-Qt.7z, beside an installer and a symbols archive
 	// the list of releases is all nightly builds: the one marked latest is the stable one
 	r, err := ghLatest("PCSX2/pcsx2")
 	if err != nil {
 		return "", err
+	}
+	if r.Tag == have {
+		return have, nil
 	}
 	return a.relAsset([]ghRelease{r}, "PCSX2/pcsx2", dir, pcsx2Asset)
 }
@@ -273,9 +289,17 @@ func pcsx2Pads() string {
 
 // ---------- RPCS3 ----------
 
-func installRPCS3(a *App, dir string) (string, error) {
-	// rpcs3-v0.0.44-20783-127867be_win64_msvc.7z, beside its .sha256
-	return a.ghAsset("RPCS3/rpcs3-binaries-win", dir, rpcs3Asset)
+func installRPCS3(a *App, dir, have string) (string, error) {
+	// rpcs3-v0.0.44-20783-127867be_win64_msvc.7z, beside its .sha256. The release list
+	// does not come newest first (a cabinet was given a 2021 build from it): latest does.
+	r, err := ghLatest("RPCS3/rpcs3-binaries-win")
+	if err != nil {
+		return "", err
+	}
+	if r.Tag == have {
+		return have, nil
+	}
+	return a.relAsset([]ghRelease{r}, "RPCS3/rpcs3-binaries-win", dir, rpcs3Asset)
 }
 
 func rpcs3Asset(n string) bool {
@@ -366,10 +390,20 @@ var rpcs3Poll = time.Second
 // the files themselves come from stable.eden-emu.dev.
 const edenReleases = "https://git.eden-emu.dev/api/v1/repos/eden-emu/eden/releases?limit=10"
 
-func installEden(a *App, dir string) (string, error) {
+func installEden(a *App, dir, have string) (string, error) {
 	rels, err := releasesAt(edenReleases, "eden-emu/eden")
 	if err != nil {
 		return "", err
+	}
+	for _, r := range rels { // newest first: the first with a build for ordinary PCs
+		for _, as := range r.Assets {
+			if edenAsset(strings.ToLower(as.Name)) {
+				if r.Tag == have {
+					return have, nil
+				}
+				return a.relAsset([]ghRelease{r}, "git.eden-emu.dev", dir, edenAsset)
+			}
+		}
 	}
 	return a.relAsset(rels, "git.eden-emu.dev", dir, edenAsset)
 }

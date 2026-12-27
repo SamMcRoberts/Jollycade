@@ -767,3 +767,64 @@ func TestUIWheelScroll(t *testing.T) {
 	b.until("the stick's move to settle", `wheelTo === null`)
 	b.clean()
 }
+
+// Shift and a letter on a keyboard jumps to that letter in a list of games, and does
+// nothing anywhere else: not in Search, where it types, and not over a running game.
+func TestUIShiftLetter(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	roms := filepath.Join(filepath.Dir(a.dir), "roms")
+	for _, n := range []string{"1942", "Alpha", "Avenger", "Mario", "Metroid", "Rampage", "Fable", "Falcon"} {
+		p := filepath.Join(roms, "nes", n+".nes")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("rom"), 0o644)
+	}
+	a.cfg.RomRoots = []string{roms}
+	games, unk := a.scanRoots([]string{roms}, nil)
+	a.setGames(games, unk)
+	a.st.Setup = true
+	b.open(url)
+	b.until("the list", `S.rows.length === 8 && S.rowH > 0`)
+	press := func(k, more string) {
+		b.eval(fmt.Sprintf(`window.dispatchEvent(new KeyboardEvent('keydown', {key: '%s', bubbles: true, cancelable: true%s}))`, k, more))
+	}
+	on := func(what, want string) {
+		t.Helper()
+		if got := b.eval(`S.rows[S.sel][1] + ' ' + S.zone + ' ' + S.stack.length`); got != want {
+			t.Fatalf("%s: on %q, want %q", what, got, want)
+		}
+	}
+	const shift = `, shiftKey: true`
+	press("M", shift)
+	on("Shift+M", "Mario grid 0")
+	press("A", shift)
+	on("Shift+A only moves, it does not open the game", "Alpha grid 0")
+	press("f", shift) // Caps Lock on
+	on("Shift+F with Caps Lock", "Fable grid 0")
+	press("P", shift)
+	on("a letter with no games goes to the next that has one", "Rampage grid 0")
+	press("Z", shift)
+	on("nothing from the letter on", "Rampage grid 0")
+	press("M", "")
+	press("M", shift+`, ctrlKey: true`)
+	on("M alone, and Ctrl+Shift+M", "Rampage grid 0")
+	b.eval(`S.zone = 'side'; applyFocus()`)
+	press("A", shift)
+	on("from the side menu", "Alpha grid 0")
+	if asked("api/fav") {
+		t.Fatal("Shift+F changed a favorite")
+	}
+
+	press("/", "")
+	press("M", shift)
+	if got := b.eval(`document.querySelector('.query').textContent`); got != "m" {
+		t.Fatalf("Shift+M in Search typed %q", got)
+	}
+	on("Search", "Alpha grid 1")
+	b.eval(`popOverlay(S.stack[S.stack.length - 1])`)
+
+	b.eval(`S.session = {title: 'Alpha'}; showPlaying('Alpha', '', true)`)
+	press("M", shift)
+	on("over a running game", "Alpha grid 1")
+	b.clean()
+}

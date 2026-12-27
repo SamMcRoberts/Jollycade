@@ -300,6 +300,11 @@ function jumpLetter(dir) {
   const t = S.letters[Math.max(0, Math.min(S.letters.length - 1, k + dir))];
   if (t) { S.sel = t.i; ensureVisible(true); applyFocus(); }
 }
+function gotoLetter(L) { // Shift and a letter on a keyboard: its first game, or the next letter's when it has none
+  if (S.kind !== 'games' || S.view === 'settings') return;
+  const have = S.rows.map(r => initialOf(r[1])), to = have.filter(c => c >= L).sort()[0]; // '#' sorts before A
+  if (to) { S.sel = have.indexOf(to); S.zone = 'grid'; ensureVisible(true); applyFocus(); }
+}
 function page(dir) {
   if (S.zone !== 'grid') return;
   const rows = Math.max(1, Math.floor(scroller.clientHeight / S.rowH));
@@ -1523,6 +1528,7 @@ window.addEventListener('keydown', e => {
   armIdle();
   const top = S.stack[S.stack.length - 1];
   if (top && top.onKey && top.onKey(e)) { e.preventDefault(); return; }
+  if (!top && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && /^[a-z]$/i.test(e.key)) { e.preventDefault(); document.body.classList.remove('mouse'); return gotoLetter(e.key.toUpperCase()); }
   let a = KEYS[e.key];
   if (!a && !top) { if (e.key === 'f') a = 'fav'; else if (e.key === '/') a = 'search'; else if (e.key === 'Backspace') a = 'back'; }
   if (!a) return;

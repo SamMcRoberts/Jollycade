@@ -884,6 +884,13 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 	})
 	h("/api/open", func(w http.ResponseWriter, r *http.Request) {
 		what := r.URL.Query().Get("what")
+		if what == "need" { // the folder a system's missing BIOS, system software or keys go in
+			n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+			err := a.openNeed(r.URL.Query().Get("sys"), n)
+			logf("open the folder for %s: %v", r.URL.Query().Get("sys"), err)
+			reply(w, "", err)
+			return
+		}
 		err := a.openPlace(what)
 		logf("open %s: %v", what, err)
 		reply(w, "", err)

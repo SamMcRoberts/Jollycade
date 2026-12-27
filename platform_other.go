@@ -3,8 +3,10 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
+	"time"
 )
 
 func defaultImportFrom() string                   { return "" }
@@ -65,3 +67,17 @@ func refreshShellIcons() {}
 func trackballWatcher(on func() bool, cb func(string)) {}
 
 func firewallAlert(before map[uintptr]string) uintptr { return 0 }
+
+// Controllers outside XInput are found and read on Windows only (hidpad_windows.go).
+func hidPads() []hidPad                { return nil }
+func xinputInfo(int) (xinputPad, bool) { return xinputPad{}, false }
+
+// The PC's hardware is read on Windows only (perf_windows.go).
+func readHardware() hardware { return hardware{CPU: "unknown", Threads: 4} }
+
+// Pairing a controller is done on Windows only (hidpair_windows.go).
+var padNotice = func(msg string, ok bool) {}
+
+func pairSwitchPad(wait time.Duration) error {
+	return errors.New("This build of Jollycade cannot pair a controller.")
+}

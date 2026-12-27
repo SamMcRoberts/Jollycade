@@ -29,13 +29,15 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "2.9.2"
+const version = "3.0.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
 	RetroArchDir     string            `json:"retroarchDir"`
 	MameDir          string            `json:"mameDir"`
 	OpenBORExe       string            `json:"openborExe"`
+	EmulatorTags     map[string]string `json:"emulatorTags,omitempty"` // which release of each standalone emulator is installed
+	EmulatorExes     map[string]string `json:"emulatorExes,omitempty"` // standalone emulators (pcsx2, rpcs3, eden): where each one's program was installed
 	ImportFrom       string            `json:"importEmulatorsFrom"`
 	PolycadeAPI      string            `json:"polycadeApi,omitempty"`
 	UpdateURL        string            `json:"updateUrl,omitempty"`        // where release/latest.json and the zips are read from, when not Jollycade's own repository
@@ -86,6 +88,7 @@ type State struct {
 	CheevosHard  bool            `json:"achievementsHardcore,omitempty"`
 	CRT          string          `json:"crtLook,omitempty"`      // "", "light" or "heavy"
 	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
+	Detail       string          `json:"gameDetail,omitempty"`   // "" for auto, or fastest, fast, balanced, sharp (perf.go)
 	TileFill     bool            `json:"tileFill,omitempty"`     // game tiles: the picture fills the tile, trimmed to fit
 	// 2.2.0
 	NoUpdateCheck bool   `json:"updateCheckOff,omitempty"` // the weekly look for a newer Jollycade
@@ -289,6 +292,7 @@ func main() {
 		app.saveState()
 	}
 	go app.updateWatcher()
+	padNotice = func(msg string, ok bool) { app.emit("state", map[string]any{"ok": ok, "msg": msg}) }
 	go padWatcher(app.onPad)
 	go trackballWatcher(app.trackballOn, app.onPad)
 	migrateOldName()
@@ -423,6 +427,10 @@ func (a *App) loadState() {
 			}
 		}
 	}
+	if !setDetail(a.st.Detail) {
+		detailPref.Store(0)
+	}
+	go hardwareNow() // read once and logged, ahead of the first game that asks
 	if a.st.Fav == nil {
 		a.st.Fav = map[string]bool{}
 	}
@@ -758,6 +766,9 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		if v := r.URL.Query().Get("crt"); v == "off" || v == "light" || v == "heavy" {
 			a.st.CRT = strings.TrimPrefix(v, "off")
 		}
+		if v := r.URL.Query().Get("detail"); setDetail(v) {
+			a.st.Detail = strings.TrimPrefix(v, "auto")
+		}
 		if v := r.URL.Query().Get("attractSpeed"); v == "normal" || v == "slow" || v == "fast" {
 			a.st.AttractSpeed = strings.TrimPrefix(v, "normal")
 		}
@@ -802,6 +813,17 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	h("/guide", a.hGuideLook)
 	h("/api/lights", a.hLights)
 	h("/api/hardware", a.hHardware)
+	h("/api/padpair", func(w http.ResponseWriter, r *http.Request) { // pair a Switch Pro Controller whose sync button is held
+		writeJSON(w, map[string]any{"ok": true})
+		go func() {
+			if err := pairSwitchPad(40 * time.Second); err != nil {
+				logf("pad pairing: %v", err)
+				padNotice(err.Error(), false)
+				return
+			}
+			padNotice("Switch Pro Controller connected.", true)
+		}()
+	})
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if !a.startExclusive("update", a.updateEverything) {
@@ -1119,14 +1141,18 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	_, manual := a.manualFor(g)
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
-		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
+		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch" || canStatesAlone(s),
 		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "canGuide": a.guideFile(g) != "", "guideSaved": fileIfExists(a.guideFile(g)) != "", "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
 	var copying errCopying
 	if errors.As(emuErr, &copying) {
 		res["problem"], res["copying"] = emuErr.Error(), true
 	} else if emuErr != nil {
 		res["problem"] = emuErr.Error()
-	} else if miss := a.missingBIOS(s); len(miss) > 0 {
+	} else if miss := a.missingBIOS(s); len(miss) > 0 && isStandalone(s) {
+		res["needs"], res["needsSys"], res["needsName"] = a.setupNeeds(s), s.ID, s.Name
+		res["problem"] = standalones[s.Emu].name + " needs " + miss[0]
+	} else if len(miss) > 0 {
+		res["needs"], res["needsSys"], res["needsName"] = a.setupNeeds(s), s.ID, s.Name
 		res["problem"] = "Missing BIOS: " + strings.Join(miss, ", ")
 	}
 	writeJSON(w, res)

@@ -65,6 +65,10 @@ go test -run xxx -bench . -benchmem
 | `artpick.go` | Choose Art: one game's art, listed from every source and chosen by the owner |
 | `guides.go` | Guidebooks: a game's manual looked up on the Internet Archive, read, and saved |
 | `emu.go` | launching, the pause menu, save slots |
+| `standalone.go` | PCSX2, RPCS3 and Eden: emulators that run as their own programs, how each is downloaded, started and what it needs from the owner |
+| `eden.go` | Eden's controllers: the SDL GUID of each connected pad, made as SDL makes it, and the bindings written into Eden's settings before a game |
+| `perf.go`, `perf_windows.go` | Game Detail: the PC's processor and graphics read from the registry, the level auto picks from them, the owner's own choice |
+| `switchpad.go`, `hidpad_windows.go` | a Switch Pro Controller read by Jollycade itself (it is not an XInput pad), for the menus and the Home button; what XInput says about its own pads |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |
 | `cabinet.go` | screensaver gallery, marquee display state, control test, resets, Windows shortcuts |

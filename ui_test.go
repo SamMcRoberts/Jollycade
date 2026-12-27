@@ -213,6 +213,42 @@ func TestUILibraryAndSettings(t *testing.T) {
 	b.untilDialog("Choose Your Art Folder")
 	b.press("Cancel")
 	b.until("the picker to close", `!S.stack.length`)
+
+	// Settings with more than two choices open a list (3.0.0), in place of stepping through them.
+	rowSays := func(label, value string) string {
+		return `[...document.querySelectorAll('#settings .btn')].some(x => x.querySelector('.lbl') && x.querySelector('.lbl').textContent === ` + jsString(label) + ` && x.textContent.includes(` + jsString(value) + `))`
+	}
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Screensavers').click()`)
+	b.press("Starts After")
+	b.untilDialog("Screensaver Starts After")
+	b.press("10 minutes")
+	b.until("the screensaver to start after 10 minutes", "!S.stack.length && "+rowSays("Starts After", "10 min"))
+	b.press("Starts After")
+	b.untilDialog("Screensaver Starts After")
+	b.press("Cancel")
+	b.until("Cancel to leave it at 10 minutes", "!S.stack.length && "+rowSays("Starts After", "10 min"))
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Emulators').click()`)
+	b.press("Switch Game Detail")
+	b.untilDialog("Switch Game Detail")
+	b.until("each level to say what it does", `[...document.querySelectorAll('.dialog .btn small')].some(x => x.textContent.includes('Half resolution'))`)
+	b.press("Fastest")
+	b.until("Switch games set to fastest", "!S.stack.length && "+rowSays("Switch Game Detail", "fastest"))
+	if detailLevel() != 1 {
+		t.Fatalf("choosing Fastest left the level at %d", detailLevel())
+	}
+	b.press("Switch Game Detail")
+	b.untilDialog("Switch Game Detail")
+	b.press("Auto")
+	b.until("Switch games back on auto", "!S.stack.length && "+rowSays("Switch Game Detail", "auto ("))
+	// What a system needs from its owner (3.0.0): the file, what it is, where it goes, a button for the folder.
+	b.eval(`window.needsDone = null; showNeeds('Sega CD', 'segacd', [{ file: 'bios_CD_U.bin', alts: 'or bios_CD_E.bin', what: 'The Sega CD BIOS.', dir: 'C:\\Arcade\\system' }], async () => []).then(v => { window.needsDone = v === true }); 0`)
+	b.untilDialog("Sega CD Needs a File From You")
+	b.until("the file, its other name and its folder", `(t => t.includes('bios_CD_U.bin (or bios_CD_E.bin)') && t.includes('Put it in C:\\Arcade\\system'))(document.querySelector('.dialog .sub').textContent)`)
+	b.press("Open the Folder")
+	b.untilDialog("Sega CD Needs a File From You")
+	b.press("Check Again")
+	b.until("the dialog to close once the file is there", `!S.stack.length && window.needsDone === true`)
+	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
 	if a.artFolder() != "" {
 		t.Fatal("cancelling the picker set an art folder")
 	}
@@ -746,8 +782,20 @@ func TestUIWheelScroll(t *testing.T) {
 		// within a pixel: a browser keeps the list on whole screen pixels, which are not whole page pixels at every zoom
 		return fmt.Sprintf(`wheelTo === null && Math.abs(scroller.scrollTop - Math.round(%d * S.rowH)) < 1`, rows)
 	}
+	// A layout that lands just after the page opens (fonts, the first pictures) puts the list
+	// back on the selected tile and drops a glide under way: seen on CI as the list still at
+	// the top with nothing pending. That is start-up, not the wheel, so the notch is given again.
 	wheel(100)
-	b.until("one notch to land one row down", settled(1))
+	again := time.Now().Add(1500 * time.Millisecond)
+	for end := time.Now().Add(8 * time.Second); b.eval(settled(1)) != true; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(again) && b.eval(`wheelTo === null && scroller.scrollTop === 0`) == true {
+			wheel(100)
+			again = time.Now().Add(1500 * time.Millisecond)
+		}
+		if time.Now().After(end) {
+			t.Fatalf("one notch did not land one row down: %v", b.eval(`JSON.stringify({top: scroller.scrollTop, rowH: S.rowH, wheelTo, wheelSum, max: scroller.scrollHeight - scroller.clientHeight, dpr: devicePixelRatio, tops: tops.slice(-6), n: tops.length})`))
+		}
+	}
 	time.Sleep(400 * time.Millisecond) // the old settle came 160 ms after the last movement
 	if got := b.eval(settled(1)); got != true {
 		t.Fatalf("the list did not stay on the row: at %v of row height %v", b.eval(`scroller.scrollTop`), b.eval(`S.rowH`))

@@ -91,6 +91,9 @@ Windows-only code: window focus, real emulators, real Steam. Check these on a ca
 
 | Bug | Fixed in | How to check |
 |---|---|---|
+| A PS3 game in exclusive full screen held the screen: the Windows key and Exit did nothing | 3.0.0 | `TestRPCS3Borderless` for the setting. On a cabinet: start a PS3 game, press Exit, the pause menu comes up |
+| A Switch Pro Controller listed by Windows with a dead Bluetooth link: nothing in the menu or in Eden, and Eden stalling ten seconds at every start | 3.0.0 | Let the pad sleep, press a button on it: within half a minute Jollycade's menu says it has lost its link. Hold the sync button: "Switch Pro Controller connected", and `data\arcade.log` has the "pad pairing:" lines |
+| Eden with no controller at all (its command-line program only knows the keyboard) | 3.0.0 | `TestEdenControls`, `TestEdenPads`, `TestSDLGUIDs`. On a cabinet: start a Switch game, `data\arcade.log` lists "eden: player N is" for each pad, and the pad steers the game |
 | With Steam in front and refusing to be minimized, Jollycade ran one processor core flat out for up to four seconds after every Exit press | 2.5.5 | With Steam running and in front, press Exit: in Task Manager Jollycade stays near 0% CPU |
 | A RetroArch update copied some ten thousand unpacked files one by one and left the unpacked copy behind | 2.5.5 | Settings > Emulators > update RetroArch: `emulators\retroarch-<version>` holds retroarch.exe and its folders, and `data\dl\ra-<version>` is gone or empty. `TestMoveTree` covers the move itself; Windows refusing the rename (it then copies as before) is what only a cabinet shows |
 | A game that opens slowly left running behind Jollycade | 2.5.4, #34 | Restart the cabinet and start a console game first, then an arcade game: each one is in front by itself. If Jollycade had to step in, `data\arcade.log` says "opened behind Jollycade; brought to the front" |

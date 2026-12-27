@@ -420,7 +420,7 @@ async function openDetail(id) {
   if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee${rv(id)}`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
   else title.append(el('h2', '', g.title));
   left.append(title, el('p', 'd-tags', [d.sysName, g.tags].filter(Boolean).join(' · ')));
-  if (d.problem) left.append(el('p', 'problem', d.problem + (d.copying ? '.' : '. See Settings for what this system needs.')));
+  if (d.problem) left.append(el('p', 'problem', d.problem + (d.copying ? '.' : d.needs && d.needs.length ? '. Choose What It Needs.' : '. See Settings for what this system needs.')));
   const btns = el('div', 'btns');
   const add = (label, small, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); return b; };
   const auto = d.states.find(s => s.slot === 'auto'); const slots = d.states.filter(s => s.slot !== 'auto');
@@ -434,6 +434,7 @@ async function openDetail(id) {
   const guide = async () => { if (await openGuide(id, g.title, d.guideSaved)) { popOverlay(o); openDetail(id); } };
   if (d.manual) add('Read Guidebook', '', () => openManual(id, g.title, d.manual, d.canGuide ? guide : null));
   else if (d.canGuide) add('Guidebook', 'find one online', guide);
+  if (d.needs && d.needs.length) add('What It Needs', d.needs[0].file, async () => { if (await showNeeds(d.needsName, d.needsSys, d.needs, async () => (await api('game', { id })).needs || [])) { popOverlay(o); openDetail(id); } });
   add('More', '', () => openMore(id, d, () => { popOverlay(o); openDetail(id); }, () => { popOverlay(o); loadView(true); }));
   add('Go Back', '', () => popOverlay(o));
   if (d.problem) btns.firstChild.disabled = true;
@@ -759,17 +760,17 @@ async function openMenu(sess, states) {
   const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); };
   const cmd = (c, slot) => api('session', { cmd: c, slot: slot || 0 }).then(r => { if (!r.ok) toast(r.error, true); });
   add('Return to Game', '', () => cmd('resume'));
-  if (sess.emu === 'retroarch') {
+  if (sess.states) {
     const all = ['1', '2', '3', '4'].map(n => states.find(s => s.slot === n) || { slot: n, time: 0 });
     add('Save State', '', () => openSlots(sess.id, sess.title, all, s => cmd('save', s), 'Save to'));
     const have = all.filter(s => s.time);
     add('Load State', have.length ? have.length + ' saved' : 'nothing saved yet', () => have.length ? openSlots(sess.id, sess.title, have, s => cmd('load', s)) : toast('Nothing saved yet. Use Save State first.'));
-    add('Restart Game', '', () => cmd('reset'));
+    if (sess.emu === 'retroarch') add('Restart Game', '', () => cmd('reset'));
   }
   if (extra.controls) add('Controls', '', () => openControls(sess.id));
   if (extra.manual) add('Guidebook', '', () => openManual(sess.id, sess.title, extra.manual));
   const pc = sess.emu === 'pc';
-  add('Exit Game', pc ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
+  add('Exit Game', pc || ['rpcs3', 'eden'].includes(sess.emu) ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
   menuInputReadyAt = performance.now() + 350;
   menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });
@@ -990,6 +991,33 @@ function ask(title, sub, options, opts = {}) {
     if (opts.keep) { const i = options.findIndex(x => x[1] === opts.keep); if (i >= 0) select(o, ovItems(o)[i]); }
   });
 }
+// choose: a setting with more than two values is picked from a list, each with a line saying what it does.
+// options are [label, value, explanation]. Resolves to the value picked, or undefined when backed out of.
+async function choose(title, sub, options, current) {
+  const v = await ask(title, sub, [...options, ['Cancel', undefined]], { keep: current });
+  return v === null ? undefined : v;
+}
+// What a system still needs from its owner (a BIOS, system software, keys): which file, what it is, where it
+// goes, and a button that opens that folder. recheck gives the system's needs afresh, [] once it has them all.
+async function showNeeds(name, sysId, needs, recheck) {
+  for (let keep = 'open0'; needs.length;) {
+    const opts = [];
+    needs.forEach((n, i) => opts.push(['Open the Folder' + (needs.length > 1 ? ' for ' + n.file : ''), 'open' + i, n.dir]));
+    opts.push(['Check Again', 'check', 'Once the file is in the folder.'], ['Done', null]);
+    const text = needs.map(n => n.file + (n.alts ? ' (' + n.alts + ')' : '') + '. ' + n.what + ' Put it in ' + n.dir + '.').join('\n\n');
+    const what = await ask(name + ' Needs a File From You', text, opts, { keep });
+    if (!what) return;
+    keep = what;
+    if (what === 'check') {
+      needs = await recheck();
+      if (!needs.length) { toast(name + ' has what it needs.'); return true; }
+      toast('Not there yet: ' + needs[0].file + ' was not found in ' + needs[0].dir + '.', true);
+    } else {
+      const r = await api('open', { what: 'need', sys: sysId, n: +what.slice(4) });
+      if (!r.ok) toast(r.error, true); else toast('The folder is open in Windows. Copy the file in, come back and choose Check Again.');
+    }
+  }
+}
 function pickFolder(start, art) { // art: the art folder, else the ROM folder
   return new Promise(resolve => {
     const dlg = el('div', 'dialog'); dlg.style.width = 'min(54rem,88vw)';
@@ -1156,9 +1184,18 @@ async function renderSection() {
     const r = await api('savers').catch(() => ({ list: [], error: 'Jollycade is not answering.' })); if (tok !== secTok) return;
     const mq = b.marqueeDisplay ? await api('marquees').catch(() => ({ list: [], error: 'Jollycade is not answering.' })) : null; if (tok !== secTok) return;
     btns.classList.add('set-bar');
-    add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => { const steps = [0, 1, 3, 5, 10, 15, 30]; await api('pref', { saver: steps[(steps.indexOf(r.minutes) + 1) % steps.length] }); await loadBoot(); armIdle(); again(); });
+    add('Starts After', r.minutes ? r.minutes + ' min' : 'never', async () => {
+      const m = await choose('Screensaver Starts After', 'How long the menu sits untouched before the screensaver comes on.',
+        [[1, '1 minute'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [0, 'Never', 'The menu stays on screen.']].map(x => [x[1], x[0], x[2]]), r.minutes);
+      if (m === undefined) return;
+      await api('pref', { saver: m }); await loadBoot(); armIdle(); again();
+    });
     add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
-    if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => { const order = ['normal', 'slow', 'fast']; await api('pref', { attractSpeed: order[(order.indexOf(b.state.attractSpeed || 'normal') + 1) % 3] }); again(); });
+    if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => {
+      const v = await choose('Attract Speed', 'How long attract mode stays on each game.', [['Slow', 'slow', 'Longer on each game.'], ['Normal', 'normal'], ['Fast', 'fast', 'Moves on sooner.']], b.state.attractSpeed || 'normal');
+      if (v === undefined) return;
+      await api('pref', { attractSpeed: v }); again();
+    });
     add('Preview Now', '', () => startSaver(true));
     if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
     const missing = r.list.filter(x => !x.have).length + (mq ? mq.list.filter(x => !x.have).length : 0);
@@ -1282,7 +1319,23 @@ async function renderSection() {
     const haveCrt = ex.crtLight || ex.crtHeavy;
     add('CRT Look', haveCrt ? ex.crt || 'off' : 'needs shaders', async () => {
       if (!haveCrt) return toast('Update Emulators downloads the CRT shaders. Then choose this again.');
-      const order = ['off', 'light', 'heavy']; await api('pref', { crt: order[(order.indexOf(ex.crt || 'off') + 1) % 3] }); again();
+      const v = await choose('CRT Look', 'Makes console and arcade games look as they did on a tube TV. From the next game.',
+        [['Off', 'off', 'The plain, sharp picture.'], ['Light', 'light', 'Soft scanlines. Easy on a small PC.'], ['Heavy', 'heavy', 'Curved glass, glow and a shadow mask. Asks more of the graphics chip.']], ex.crt || 'off');
+      if (v === undefined) return;
+      await api('pref', { crt: v }); again();
+    });
+    // How hard Switch games are run: picked from this PC's processor and graphics, or by the owner.
+    add('Switch Game Detail', ex.detail, async () => {
+      const hw = ex.hardware, was = ex.detail.split(' ')[0];
+      const v = await choose('Switch Game Detail', 'How hard Switch games are run. Lower is smoother, higher is sharper. From the next Switch game.' + (hw.gpu ? ' This PC: ' + hw.gpu + '.' : ''), [
+        ['Auto', 'auto', 'Jollycade picks from this PC\'s processor and graphics' + (was === 'auto' ? ': ' + ex.detail.replace(/^auto \((.*)\)$/, '$1') + ' here.' : '.')],
+        ['Fastest', 'fastest', 'Half resolution, scaled up. For when Fast still lags.'],
+        ['Fast', 'fast', 'Three quarters resolution, scaled up. For graphics built into the processor.'],
+        ['Balanced', 'balanced', 'The Switch\'s own resolution. For a PC with a graphics card.'],
+        ['Sharp', 'sharp', 'Twice the Switch\'s resolution. For a strong graphics card.'],
+      ], was);
+      if (v === undefined) return;
+      await api('pref', { detail: v }); again();
     });
     btns = group('RetroAchievements');
     add('Achievements', ex.cheevos ? 'on' : 'off', async () => { await api('pref', { cheevos: ex.cheevos ? 0 : 1 }); again(); });
@@ -1310,6 +1363,15 @@ async function renderSection() {
       r.append(el('span', 'k', sy.ok ? 'Ready' : sy.copying ? 'Copying' : 'Setup'), el('span', 'n', sy.name), el('span', 'w', why)); list.append(r);
     }
     right.append(list);
+    const wanting = h.systems.filter(sy => sy.needs && sy.needs.length);
+    if (wanting.length) {
+      btns = group('Needs a File From You');
+      for (const sy of wanting) add(sy.name, sy.needs.map(n => n.file).join(', '), async () => {
+        await showNeeds(sy.name, sy.id, sy.needs, async () => ((await api('health')).systems.find(x => x.id === sy.id) || { needs: [] }).needs);
+        again();
+      });
+      note(right, 'Choose a system above for what its file is, where it goes, and a button that opens the folder.');
+    }
     if (h.systems.some(sy => sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
     note(right, 'RetroArch is in ' + h.retroarchDir + '.');
   }
@@ -1318,6 +1380,7 @@ async function renderSection() {
     const h = await api('health'); if (tok !== secTok) return;
     add('Test the Controls', h.pads ? h.pads + ' connected' : 'none connected', padTest);
     add('Connect a Controller', 'Bluetooth', open('bluetooth'));
+    add('Pair a Switch Pro Controller', 'hold its sync button', async () => { await api('padpair'); toast('Looking for it. Hold the small sync button on its top edge until its lights sweep.'); });
     add('Game Controllers', 'Windows', open('controllers'));
     btns = group('Layout');
     add('Edit Button Layout', 'RetroArch menu', async () => { const r = await api('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });

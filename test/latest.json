@@ -1,7 +1,7 @@
 {
-  "version": "2.99.2",
-  "zip": "Jollycade-2.99.2.zip",
-  "sha256": "f38efdb3119fa6b426467610c85e35f525ffd53ceb2523e545a588966e89c016",
-  "size": 4982196,
-  "notes": ["Test build of 3.0 from branch v3: PS2 runs. Now fetching RPCS3 and Eden."]
+  "version": "2.99.3",
+  "zip": "Jollycade-2.99.3.zip",
+  "sha256": "eea1c258095866ba472e0b6adecb50a97d6bba6fd2cd9388e793787249709e65",
+  "size": 4982993,
+  "notes": ["Test build of 3.0 from branch v3: PS2 runs. Newest RPCS3, stable PCSX2."]
 }

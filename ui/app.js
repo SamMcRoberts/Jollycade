@@ -754,17 +754,17 @@ async function openMenu(sess, states) {
   const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); };
   const cmd = (c, slot) => api('session', { cmd: c, slot: slot || 0 }).then(r => { if (!r.ok) toast(r.error, true); });
   add('Return to Game', '', () => cmd('resume'));
-  if (sess.emu === 'retroarch') {
+  if (sess.states) {
     const all = ['1', '2', '3', '4'].map(n => states.find(s => s.slot === n) || { slot: n, time: 0 });
     add('Save State', '', () => openSlots(sess.id, sess.title, all, s => cmd('save', s), 'Save to'));
     const have = all.filter(s => s.time);
     add('Load State', have.length ? have.length + ' saved' : 'nothing saved yet', () => have.length ? openSlots(sess.id, sess.title, have, s => cmd('load', s)) : toast('Nothing saved yet. Use Save State first.'));
-    add('Restart Game', '', () => cmd('reset'));
+    if (sess.emu === 'retroarch') add('Restart Game', '', () => cmd('reset'));
   }
   if (extra.controls) add('Controls', '', () => openControls(sess.id));
   if (extra.manual) add('Guidebook', '', () => openManual(sess.id, sess.title, extra.manual));
   const pc = sess.emu === 'pc';
-  add('Exit Game', pc || ['pcsx2', 'rpcs3', 'eden'].includes(sess.emu) ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
+  add('Exit Game', pc || ['rpcs3', 'eden'].includes(sess.emu) ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
   menuInputReadyAt = performance.now() + 350;
   menuOv = pushOverlay(wrap, { name: 'menu', onBack: () => cmd('resume') });

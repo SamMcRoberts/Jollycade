@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -164,13 +169,19 @@ func TestStandaloneLaunch(t *testing.T) {
 		t.Errorf("PCSX2 started with %q in %q", got, dir)
 	}
 	ini := filepath.Join(pcsx2, "inis", "PCSX2.ini")
-	if b := string(mustRead(t, ini)); !strings.Contains(b, "SetupWizardIncomplete = false") || !strings.Contains(b, "Cross = SDL-0/FaceSouth\nCross = SDL-1/FaceSouth") || !strings.Contains(b, "LUp = SDL-0/-LeftY") || !exists(filepath.Join(pcsx2, "portable.txt")) {
+	if b := string(mustRead(t, ini)); !strings.Contains(b, "SetupWizardIncomplete = false") || !strings.Contains(b, "LUp = SDL-0/-LeftY") || !exists(filepath.Join(pcsx2, "portable.txt")) {
 		t.Errorf("PCSX2's folder was not prepared: %q", b)
 	}
-	os.WriteFile(ini, []byte("[UI]\nMine = 1\n"), 0o644)
+	os.WriteFile(ini, []byte("[UI]\nMine = 1\nStartFullscreen = false\n\n[Pad1]\nCross = Keyboard/X\n\n[Other]\nKept = yes\n"), 0o644)
 	run("Okami")
-	if b := string(mustRead(t, ini)); b != "[UI]\nMine = 1\n" {
-		t.Errorf("PCSX2's own settings were written over: %q", b)
+	b := string(mustRead(t, ini))
+	for _, want := range []string{"Mine = 1\n", "StartFullscreen = true\n", "[Other]\nKept = yes\n", "EnablePINE = true\n", "[Pad1]\nType = DualShock2\n", "Cross = SDL-0/FaceSouth\nCross = SDL-2/FaceSouth\n", "[Pad2]\nType = DualShock2\n", "Cross = SDL-1/FaceSouth\nCross = SDL-3/FaceSouth\n"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("PCSX2's settings lack %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(b, "Keyboard/X") || strings.Count(b, "[Pad1]") != 1 {
+		t.Errorf("the old bindings are still there:\n%s", b)
 	}
 	journey, celeste := gameNamed(t, a, "Journey"), gameNamed(t, a, "Celeste")
 	if args, dir := run("Journey"); strings.Join(args, " ") != "--no-gui --fullscreen "+journey.Path || dir != rpcs3 {
@@ -253,4 +264,122 @@ func TestInstallEden(t *testing.T) {
 	if asked == "" {
 		t.Fatal("an Eden of unknown release was left as it was")
 	}
+}
+
+// A PS3 package names its own game: the folder RPCS3 installs it into, and so the file
+// Jollycade starts afterwards.
+func TestPkgTitleID(t *testing.T) {
+	dir := t.TempDir()
+	h := make([]byte, 0x80)
+	copy(h, "\x7fPKG")
+	copy(h[0x30:], "UP0001-NPUB30000_00-0000000000000000")
+	p := filepath.Join(dir, "Homebrew.pkg")
+	os.WriteFile(p, h, 0o644)
+	if id := pkgTitleID(p); id != "NPUB30000" {
+		t.Errorf("title ID %q", id)
+	}
+	os.WriteFile(filepath.Join(dir, "x.pkg"), []byte("not a package at all, only a file with the name of one, long enough to read the header from......."), 0o644)
+	if id := pkgTitleID(filepath.Join(dir, "x.pkg")); id != "" {
+		t.Errorf("a file that is not a package gave %q", id)
+	}
+	g := &Game{Path: p}
+	if args := rpcs3Args("R", g); args[2] != filepath.Join("R", "dev_hdd0", "game", "NPUB30000", "USRDIR", "EBOOT.BIN") {
+		t.Errorf("a package starts %q", args)
+	}
+}
+
+// Save State, Load State, and Resume for a PS2 game: PCSX2 is told over its command port
+// to write and read its scratch slot, and the slots are Jollycade's own copies.
+func TestPCSX2States(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in emulator is a shell script")
+	}
+	a := standaloneApp(t)
+	e := standalones["pcsx2"]
+	standIn(t, a.standaloneExe(e))
+	dir := a.standaloneDir(e)
+	os.MkdirAll(filepath.Join(dir, "bios"), 0o755)
+	os.WriteFile(filepath.Join(dir, "bios", "scph39001.bin"), make([]byte, 4<<20), 0o644)
+	scratch := filepath.Join(dir, "sstates", "SLUS-20000 (0DDFE767).09.p2s")
+	saves, loaded := 0, []byte(nil)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	old := pineAddr
+	pineAddr = ln.Addr().String()
+	defer func() { pineAddr = old }()
+	var mu sync.Mutex
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			msg := make([]byte, 6)
+			io.ReadFull(c, msg)
+			mu.Lock()
+			switch {
+			case msg[4] == 9 && msg[5] == 9: // answered first, written after, as PCSX2 does
+				saves++
+				n := saves
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					os.MkdirAll(filepath.Dir(scratch), 0o755)
+					os.WriteFile(scratch, zipWith(t, map[string][]byte{"Screenshot.png": []byte("png"), "eeMemory.bin": []byte(fmt.Sprint("state ", n))}), 0o644)
+				}()
+			case msg[4] == 0xA && msg[5] == 9:
+				loaded, _ = os.ReadFile(scratch)
+			}
+			mu.Unlock()
+			c.Write([]byte{5, 0, 0, 0, 0})
+			c.Close()
+		}
+	}()
+	g := gameNamed(t, a, "Ico")
+	if err := a.launch(g.ID, "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	s := a.session()
+	if s.info()["states"] != true {
+		t.Fatal("the pause menu is not offered save states for a PS2 game")
+	}
+	if err := a.saveAlone(e, s, "2"); err != nil {
+		t.Fatal(err)
+	}
+	slot := a.statePath(g, "2")
+	kept := mustRead(t, slot)
+	if string(mustRead(t, slot+".png")) != "png" {
+		t.Error("the slot has no picture")
+	}
+	if err := a.saveAlone(e, s, "3"); err != nil { // PCSX2's scratch moves on
+		t.Fatal(err)
+	}
+	if err := a.loadAlone(e, s, "2"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if !bytes.Equal(loaded, kept) {
+		t.Error("PCSX2 was not handed slot 2 to load")
+	}
+	mu.Unlock()
+	if st := a.listStates(g); len(st) != 2 {
+		t.Errorf("states listed: %v", st)
+	}
+	a.exitGame()
+	for end := time.Now().Add(5 * time.Second); a.session() != nil && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	}
+	if !exists(a.statePath(g, "auto")) {
+		t.Fatal("Exit Game left nothing for Resume")
+	}
+	if err := a.launch(g.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(a.session().cmd.Args[1:], " ")
+	want := "-statefile " + filepath.Join(dir, "sstates", "jollycade-resume.p2s") + " -- " + g.Path
+	if !strings.HasSuffix(args, want) {
+		t.Errorf("Resume started PCSX2 with %q", args)
+	}
+	a.exitGame()
 }

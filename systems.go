@@ -50,7 +50,7 @@ var systems = []System{
 	{ID: "dreamcast", Name: "Sega Dreamcast", Emu: "retroarch", Cores: []string{"flycast"}, Ext: []string{"chd", "gdi", "cdi", "cue"}, Depth: 2, Note: "dc/dc_boot.bin is optional"},
 	{ID: "psx", Name: "PlayStation", Emu: "retroarch", Cores: []string{"pcsx_rearmed", "swanstation", "mednafen_psx_hw", "mednafen_psx"}, Ext: []string{"chd", "pbp", "cue", "m3u"}, Depth: 2, Note: "a scph*.bin BIOS in the system folder improves compatibility"},
 	{ID: "ps2", Name: "PlayStation 2", Emu: "pcsx2", Ext: []string{"iso", "bin", "img", "mdf", "chd", "cso", "zso", "gz"}, Depth: 2, Note: "runs in PCSX2 and needs a PS2 BIOS from your own console"},
-	{ID: "ps3", Name: "PlayStation 3", Emu: "rpcs3", Ext: []string{"iso"}, Depth: 2, Note: "runs in RPCS3 and needs Sony's PS3 system software file"},
+	{ID: "ps3", Name: "PlayStation 3", Emu: "rpcs3", Ext: []string{"iso", "pkg"}, Depth: 2, Note: "runs in RPCS3 and needs Sony's PS3 system software file"},
 	{ID: "psp", Name: "PlayStation Portable", Emu: "retroarch", Cores: []string{"ppsspp"}, Ext: []string{"cso", "iso", "pbp"}},
 	{ID: "pspminis", Name: "PSP Minis", Emu: "retroarch", Cores: []string{"ppsspp"}, Ext: []string{"cso", "iso", "pbp"}},
 	{ID: "pcengine", Name: "PC Engine", Emu: "retroarch", Cores: []string{"mednafen_pce_fast", "mednafen_pce"}, Ext: z("pce"), Family: "pce", Rank: 1},

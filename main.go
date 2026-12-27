@@ -1121,7 +1121,7 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	_, manual := a.manualFor(g)
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
-		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
+		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch" || canStatesAlone(s),
 		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "canGuide": a.guideFile(g) != "", "guideSaved": fileIfExists(a.guideFile(g)) != "", "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
 	var copying errCopying
 	if errors.As(emuErr, &copying) {

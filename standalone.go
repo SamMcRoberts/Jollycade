@@ -15,6 +15,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,15 +38,24 @@ type standalone struct {
 	// where its program is, which is the same folder unless the download wrapped it in one.
 	needs func(home, dir string) []string
 	// prepare runs before each start: settings the emulator must have to start unattended.
-	prepare func(home, dir string) error
+	// g is the game about to start, nil when setting up after an install.
+	prepare func(home, dir string, g *Game) error
 	// alts are other names the program has gone by, tried in order when exe is not in the download.
 	alts []string
+	// Save states, for emulators that can be told to save and load from outside. save has
+	// the emulator write a state and returns that file (its scratch); load has it read that
+	// same file back; thumb takes a picture out of a state; withState adds what starts a
+	// game from a state file to the arguments.
+	save      func(a *App, s *Session) (string, error)
+	load      func(a *App, s *Session) error
+	thumb     func(state, png string) error
+	withState func(dir, state string, args []string) ([]string, error)
 	// layout makes the folders the owner is told to put things in, once the program is there.
 	layout func(home, dir string)
 }
 
 var standalones = map[string]*standalone{
-	"pcsx2": {id: "pcsx2", name: "PCSX2", exe: "pcsx2-qt.exe", install: installPCSX2, args: pcsx2Args, needs: pcsx2Needs, prepare: pcsx2Prepare, layout: pcsx2Layout},
+	"pcsx2": {id: "pcsx2", name: "PCSX2", exe: "pcsx2-qt.exe", install: installPCSX2, args: pcsx2Args, needs: pcsx2Needs, prepare: pcsx2Prepare, layout: pcsx2Layout, save: pcsx2Save, load: pcsx2Load, thumb: pcsx2Thumb, withState: pcsx2WithState},
 	"rpcs3": {id: "rpcs3", name: "RPCS3", exe: "rpcs3.exe", install: installRPCS3, args: rpcs3Args, needs: rpcs3Needs, prepare: rpcs3Prepare},
 	"eden":  {id: "eden", name: "Eden", exe: "eden-cli.exe", alts: []string{"yuzu-cmd.exe", "eden.exe"}, install: installEden, args: edenArgs, needs: edenNeeds, layout: edenLayout},
 }
@@ -150,7 +160,7 @@ func (a *App) installStandalones() (problems []string) {
 				}
 				if e.prepare != nil && (e.needs == nil || len(e.needs(dir, filepath.Dir(exe))) == 0) { // now, not in front of the first game
 					a.status("Setting up " + e.name + "…")
-					if err := e.prepare(dir, filepath.Dir(exe)); err != nil {
+					if err := e.prepare(dir, filepath.Dir(exe), nil); err != nil {
 						logf("update: %s set up: %v", e.name, err)
 						problems = append(problems, e.name+": "+err.Error())
 					}
@@ -243,8 +253,9 @@ func pcsx2Needs(home, dir string) []string {
 
 // pcsx2Prepare makes the folder portable (settings beside the program) and, when PCSX2
 // has never run there, writes the few settings that keep its first-run wizard and its
-// own questions off the cabinet's screen. A settings file that exists is left alone.
-func pcsx2Prepare(home, dir string) error {
+// own questions off the cabinet's screen (see pcsx2Settings). The rest of a settings file
+// that exists is kept.
+func pcsx2Prepare(home, dir string, g *Game) error {
 	bios := filepath.Join(home, "bios")
 	os.MkdirAll(bios, 0o755)
 	for _, marker := range []string{"portable.txt", "portable.ini"} { // the name changed between versions
@@ -255,36 +266,11 @@ func pcsx2Prepare(home, dir string) error {
 		}
 	}
 	ini := filepath.Join(dir, "inis", "PCSX2.ini")
-	if exists(ini) {
-		return nil
+	old, _ := os.ReadFile(ini)
+	if now := pcsx2Settings(string(old), bios); now != string(old) {
+		return writeFileAtomic(ini, []byte(now))
 	}
-	return writeFileAtomic(ini, []byte("[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = false\nConfirmShutdown = false\nStartFullscreen = true\nHideMouseCursor = true\n\n[AutoUpdater]\nCheckAtStartup = false\n\n[Folders]\nBios = "+bios+"\n\n"+pcsx2Pads()))
-}
-
-// pcsx2Pads is the controller part of PCSX2's settings: a DualShock 2 in port 1, played
-// from any of the first four controllers Windows has (the cabinet's panels and whatever
-// gamepad is plugged in), in the standard layout: the bottom face button is Cross. A
-// settings file written with no bindings at all leaves PCSX2 deaf. Names are PCSX2
-// 2.8's (Input/SDLInputSource.cpp, SIO/Pad/PadDualshock2.cpp).
-func pcsx2Pads() string {
-	binds := [][2]string{
-		{"Up", "DPadUp"}, {"Right", "DPadRight"}, {"Down", "DPadDown"}, {"Left", "DPadLeft"},
-		{"Triangle", "FaceNorth"}, {"Circle", "FaceEast"}, {"Cross", "FaceSouth"}, {"Square", "FaceWest"},
-		{"Select", "Back"}, {"Start", "Start"},
-		{"L1", "LeftShoulder"}, {"L2", "+LeftTrigger"}, {"R1", "RightShoulder"}, {"R2", "+RightTrigger"},
-		{"L3", "LeftStick"}, {"R3", "RightStick"},
-		{"LUp", "-LeftY"}, {"LRight", "+LeftX"}, {"LDown", "+LeftY"}, {"LLeft", "-LeftX"},
-		{"RUp", "-RightY"}, {"RRight", "+RightX"}, {"RDown", "+RightY"}, {"RLeft", "-RightX"},
-		{"LargeMotor", "LargeMotor"}, {"SmallMotor", "SmallMotor"},
-	}
-	var b strings.Builder
-	b.WriteString("[InputSources]\nSDL = true\nXInput = false\n\n[Pad1]\nType = DualShock2\n")
-	for _, kv := range binds {
-		for pad := 0; pad < 4; pad++ { // a key given more than once is a list: any of them
-			fmt.Fprintf(&b, "%s = SDL-%d/%s\n", kv[0], pad, kv[1])
-		}
-	}
-	return b.String()
+	return nil
 }
 
 // ---------- RPCS3 ----------
@@ -307,7 +293,40 @@ func rpcs3Asset(n string) bool {
 }
 
 func rpcs3Args(dir string, g *Game) []string {
-	return []string{"--no-gui", "--fullscreen", g.Path}
+	path := g.Path
+	if id := pkgTitleID(g.Path); id != "" { // a package is installed into RPCS3 first (rpcs3Prepare) and started from there
+		path = rpcs3Installed(dir, id)
+	}
+	return []string{"--no-gui", "--fullscreen", path}
+}
+
+// pkgTitleID reads the game's ID out of a PS3 package (.pkg): the header holds a content
+// ID such as UP0001-NPUB30000_00-0000000000000000 at byte 48, and the nine characters
+// after the first dash name the folder RPCS3 installs it into. "" when p is not a package.
+func pkgTitleID(p string) string {
+	if !strings.EqualFold(filepath.Ext(p), ".pkg") {
+		return ""
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := make([]byte, 0x30+36)
+	if _, err := io.ReadFull(f, h); err != nil || string(h[:4]) != "\x7fPKG" {
+		return ""
+	}
+	id := string(h[0x30+7 : 0x30+16])
+	for _, c := range id {
+		if !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return ""
+		}
+	}
+	return id
+}
+
+func rpcs3Installed(dir, id string) string {
+	return filepath.Join(dir, "dev_hdd0", "game", id, "USRDIR", "EBOOT.BIN")
 }
 
 // rpcs3Firmware: Sony's PS3 system software has been installed into RPCS3.
@@ -328,55 +347,82 @@ func rpcs3Needs(home, dir string) []string {
 // rpcs3Prepare installs the PS3 system software the first time, from the PS3UPDAT.PUP
 // the owner put in RPCS3's folder. RPCS3 does the installing itself and shows its own
 // progress window; Jollycade waits for it.
-func rpcs3Prepare(home, dir string) error {
-	if rpcs3Firmware(dir) {
+func rpcs3Prepare(home, dir string, g *Game) error {
+	if !rpcs3Firmware(dir) {
+		pup := rpcs3PUP(home)
+		if pup == "" {
+			return errors.New("the PS3 system software is not installed: put PS3UPDAT.PUP in " + home)
+		}
+		logf("rpcs3: installing the PS3 system software from %s", pup)
+		ext := filepath.Join(dir, "dev_flash", "sys", "external")
+		err := rpcs3Headless(dir, []string{"--installfw", pup}, func() int { ents, _ := os.ReadDir(ext); return len(ents) })
+		if !rpcs3Firmware(dir) {
+			return fmt.Errorf("RPCS3 did not install the PS3 system software (%v)", err)
+		}
+	}
+	if g == nil {
 		return nil
 	}
-	pup := rpcs3PUP(home)
-	if pup == "" {
-		return errors.New("the PS3 system software is not installed: put PS3UPDAT.PUP in " + home)
+	if strings.EqualFold(filepath.Ext(g.Path), ".pkg") {
+		id := pkgTitleID(g.Path)
+		if id == "" {
+			return errors.New("this is not a PS3 package RPCS3 can install")
+		}
+		if exists(rpcs3Installed(dir, id)) {
+			return nil
+		}
+		logf("rpcs3: installing %s (%s) from its package", g.Title, id)
+		game := filepath.Join(dir, "dev_hdd0", "game", id)
+		err := rpcs3Headless(dir, []string{"--installpkg", g.Path}, func() int {
+			n := 0
+			filepath.WalkDir(game, func(string, os.DirEntry, error) error { n++; return nil })
+			if !exists(rpcs3Installed(dir, id)) {
+				return 0
+			}
+			return n
+		})
+		if !exists(rpcs3Installed(dir, id)) {
+			return fmt.Errorf("RPCS3 did not install the package: it may be an update or add-on, not a game (%v)", err)
+		}
 	}
-	// --headless: with its window RPCS3 asks and reports in dialogs, and without --headless
-	// it refuses to install when told --no-gui (rpcs3.cpp).
-	cmd := exec.Command(filepath.Join(dir, "rpcs3.exe"), "--headless", "--installfw", pup)
+	return nil
+}
+
+// rpcs3Headless runs RPCS3 with no window for an install. With its window RPCS3 asks and
+// reports in dialogs, and under --no-gui it refuses to install (rpcs3.cpp). It may not
+// close by itself when it has finished: once files reports the same count, above zero,
+// for ten looks in a row, it is closed.
+func rpcs3Headless(dir string, args []string, files func() int) error {
+	cmd := exec.Command(filepath.Join(dir, "rpcs3.exe"), append([]string{"--headless"}, args...)...)
 	cmd.Dir = dir
 	procAttr(cmd)
-	logf("rpcs3: installing the PS3 system software from %s", pup)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	// It may not close by itself when it has finished: once the files are there and have
-	// stopped arriving, it is closed.
 	last, quiet := -1, 0
 	tick := time.NewTicker(rpcs3Poll)
 	defer tick.Stop()
-	for end := time.Now().Add(10 * time.Minute); ; {
+	for end := time.Now().Add(15 * time.Minute); ; {
 		select {
 		case err := <-done:
-			if !rpcs3Firmware(dir) {
-				return fmt.Errorf("RPCS3 closed without installing the PS3 system software (%v)", err)
-			}
-			return nil
+			return err
 		case <-tick.C:
-			ents, _ := os.ReadDir(filepath.Join(dir, "dev_flash", "sys", "external"))
-			if len(ents) > 0 && len(ents) == last {
+			n := files()
+			if n > 0 && n == last {
 				quiet++
 			} else {
 				quiet = 0
 			}
-			last = len(ents)
-			if quiet >= 10 {
+			last = n
+			if quiet >= 10 || time.Now().After(end) {
 				cmd.Process.Kill()
 				<-done
-				logf("rpcs3: system software in place (%d modules), RPCS3 closed", last)
+				if quiet < 10 {
+					return errors.New("RPCS3 did not finish")
+				}
 				return nil
-			}
-			if time.Now().After(end) {
-				cmd.Process.Kill()
-				<-done
-				return errors.New("RPCS3 did not finish installing the PS3 system software")
 			}
 		}
 	}

@@ -1,8 +1,17 @@
-JOLLYCADE 2.9.1
+JOLLYCADE 2.9.2
 ===============
 A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 2.9.2
+------------
+Guidebooks, tidied after a second look on a cabinet.
+  LB and RB     Previous Page and Next Page now show the panel button
+                that does the same: LB and RB. The bumpers turn pages
+                too.
+  Mouse wheel   The list stopped a pixel or two short of the row it
+                was gliding to. It lands on the row.
 
 NEW IN 2.9.1
 ------------

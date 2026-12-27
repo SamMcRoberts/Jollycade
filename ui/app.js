@@ -526,12 +526,15 @@ function openReader(src, title, kind, extra = []) {
   const turn = d => { if (!pages) return; const to = d > 0 ? after(page) : before(page); if (to < 1 || to > pages || to === page) return; page = to; show(); };
   const btns = el('div', 'btns man-btns');
   const mk = (label, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); b.onclick = fn; btns.append(b); return b; };
-  if (kind === 'pdf') { mk('Previous Page', () => turn(-1)); mk('Next Page', () => turn(1)); }
+  if (kind === 'pdf') { // each says which panel button turns that way too
+    mk('Previous Page', () => turn(-1)).append(el('span', 'pkey o', 'LB'));
+    mk('Next Page', () => turn(1)).append(el('span', 'pkey p', 'RB'));
+  }
   for (const [label, fn] of extra) mk(label, () => fn(o));
   mk('Close', () => popOverlay(o));
   dlg.append(head, stage, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Guidebook');
   o = pushOverlay(wrap, { name: 'manual', cols: btns.children.length, onBack: () => popOverlay(o) });
-  o.onPage = turn; o.onClose = () => { views.clear(); if (task) task.destroy(); };
+  if (kind === 'pdf') { o.onPage = turn; hints(); } o.onClose = () => { views.clear(); if (task) task.destroy(); };
   if (kind !== 'pdf') { stage.classList.add('scroll'); const im = new Image(); im.alt = 'Guidebook for ' + title; im.src = src; stage.replaceChildren(im); return o; }
   select(o, ovItems(o)[1]); label();
   (async () => {
@@ -1469,6 +1472,7 @@ function hints() {
   const top = S.stack[S.stack.length - 1]; let h = [];
   if (top && top.lock) h = [];
   else if (top && top.name === 'search') h = [['A', 'Type'], ['B', 'Delete'], ['Start', 'Search']];
+  else if (top && top.onPage) h = [['A', 'Select'], ['B', 'Back'], ['LB RB', 'Turn page'], ['LT RT', 'Turn page']];
   else if (top) h = [['A', 'Select'], ['B', 'Back']];
   else if (S.view === 'settings') h = [['A', 'Select'], ['B', 'Back']];
   else if (S.kind === 'systems') h = [['A', 'Open'], ['B', 'Back'], ['X', 'Search']];

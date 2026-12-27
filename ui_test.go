@@ -674,6 +674,14 @@ func TestUIGuidebook(t *testing.T) {
 		t.Fatal("the two pages are not fitted side by side")
 	}
 	shot("guidebook-3.png")
+	// the page buttons say which panel buttons turn pages too
+	if got := b.eval(`[...document.querySelectorAll('#overlays .man-btns .btn')].map(x => x.querySelector('.lbl').textContent + '=' + (x.querySelector('.pkey') ? x.querySelector('.pkey').textContent : '')).join(' ')`); got != "Previous Page=LB Next Page=RB Find Another= Close=" {
+		t.Fatalf("the reader's buttons: %v", got)
+	}
+	b.key("]") // RB
+	b.until("RB to turn to the last page", `document.querySelector('#overlays .man-page').textContent === 'Page 4 of 4'`)
+	b.key("[") // LB
+	b.until("LB to turn back", `document.querySelector('#overlays .man-page').textContent === 'Pages 2 and 3 of 4'`)
 	b.key("PageDown") // the bumpers turn pages too
 	b.until("the last page", `document.querySelector('#overlays .man-page').textContent === 'Page 4 of 4'`)
 	b.press("Next Page") // nothing after the last

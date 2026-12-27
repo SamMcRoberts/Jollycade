@@ -340,8 +340,9 @@ function jumpLetter(dir) {
 }
 function gotoLetter(L) { // Shift and a letter on a keyboard: its first game, or the next letter's when it has none
   if (S.kind !== 'games' || S.view === 'settings') return;
-  const have = S.rows.map(r => initialOf(r[1])), to = have.filter(c => c >= L).sort()[0]; // '#' sorts before A
-  if (to) { S.sel = have.indexOf(to); S.zone = 'grid'; ensureVisible(true); applyFocus(); }
+  let to = '', at = -1; // one pass and nothing kept: a list can be 60,000 games. '#' sorts before A
+  for (let i = 0; i < S.rows.length; i++) { const c = initialOf(S.rows[i][1]); if (c >= L && (at < 0 || c < to)) { to = c; at = i; if (c === L) break; } }
+  if (at >= 0) { S.sel = at; S.zone = 'grid'; ensureVisible(true); applyFocus(); }
 }
 function page(dir) {
   if (S.zone !== 'grid') return;

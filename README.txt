@@ -1,9 +1,27 @@
-JOLLYCADE 3.1.0
+JOLLYCADE 3.2.0
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.2.0
+------------
+Three changes sent in by superpea.
+  Apple II      Two new systems, Apple II and Apple IIGS, run by
+                MAME. Disks go in ROM folders named apple2 and
+                apple2gs. The stick and A and B are the Apple's
+                joystick, the other buttons type the few keys games
+                ask for. MAME needs the computers' own ROMs: What It
+                Needs names them. See APPLE II AND IIGS below.
+  Moving Tiles  Settings > Games > Moving Tiles. Game tiles can play
+                moving art from your Art Folder, or a game's preview
+                clip: on the tile you stop on, or on every tile on
+                screen. Off unless you turn it on.
+  Shift letter  On a keyboard, Shift and a letter jumps to the first
+                game under that letter.
+  First start   The first start after this update reads the ROM
+                folders afresh, which takes a little longer once.
 
 NEW IN 3.1.0
 ------------

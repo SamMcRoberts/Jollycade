@@ -18,7 +18,7 @@ func standaloneApp(t *testing.T) *App {
 	t.Helper()
 	a, _ := uiApp(t)
 	roms := filepath.Join(filepath.Dir(a.dir), "roms")
-	for _, f := range []string{"ps2/Ico (USA).iso", "ps2/Okami (USA).chd", "ps3/Journey (USA).iso", "switch/Celeste.dnsp", "switch/Locked (USA).nsp"} {
+	for _, f := range []string{"ps2/Ico (USA).iso", "ps2/Okami (USA).chd", "ps3/Journey (USA).iso", "switch/Celeste (USA).nsp", "switch/notes.txt"} {
 		p := filepath.Join(roms, filepath.FromSlash(f))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte("rom"), 0o644)
@@ -39,7 +39,7 @@ func standIn(t *testing.T, p string) {
 }
 
 // The three systems are found in a ROM folder by their folder names, with the files each
-// emulator can open. A Switch game NxEmu cannot open (an encrypted .nsp) is not listed.
+// emulator can open. Other files in those folders are not games.
 func TestStandaloneSystemsScan(t *testing.T) {
 	a := standaloneApp(t)
 	got := map[string]string{}
@@ -68,7 +68,7 @@ func TestStandaloneNeeds(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &d)
 		return d.Problem
 	}
-	for title, name := range map[string]string{"Ico": "PCSX2", "Journey": "RPCS3", "Celeste": "NxEmu"} {
+	for title, name := range map[string]string{"Ico": "PCSX2", "Journey": "RPCS3", "Celeste": "Eden"} {
 		if p := problem(title); !strings.HasPrefix(p, name+" is not installed") || !strings.Contains(p, "Update Emulators") {
 			t.Errorf("%s with no emulator: %q", title, p)
 		}
@@ -86,8 +86,12 @@ func TestStandaloneNeeds(t *testing.T) {
 	if p := problem("Journey"); p != "RPCS3 needs the PS3 system software file PS3UPDAT.PUP, from playstation.com, in "+rpcs3 {
 		t.Errorf("PS3 with no system software: %q", p)
 	}
-	if p := problem("Celeste"); p != "" {
-		t.Errorf("Switch with NxEmu installed: %q", p)
+	eden := filepath.Dir(a.standaloneExe(standalones["eden"]))
+	if p := problem("Celeste"); p != "Eden needs the file prod.keys from your own Switch, in "+filepath.Join(eden, "user", "keys") {
+		t.Errorf("Switch with no keys: %q", p)
+	}
+	if !exists(filepath.Join(eden, "user", "keys")) || !exists(filepath.Join(a.standaloneDir(standalones["pcsx2"]), "bios")) {
+		t.Error("the folders the owner is sent to were not made")
 	}
 	if err := a.launch(gameNamed(t, a, "Ico").ID, "fresh"); err == nil || !strings.Contains(err.Error(), "PS2 BIOS") {
 		t.Fatalf("a PS2 game started with no BIOS: %v", err)
@@ -130,6 +134,9 @@ func TestStandaloneLaunch(t *testing.T) {
 	pcsx2, rpcs3 := a.standaloneDir(standalones["pcsx2"]), a.standaloneDir(standalones["rpcs3"])
 	os.MkdirAll(filepath.Join(pcsx2, "bios"), 0o755)
 	os.WriteFile(filepath.Join(pcsx2, "bios", "scph39001.bin"), make([]byte, 4<<20), 0o644)
+	keys := filepath.Join(a.standaloneDir(standalones["eden"]), "user", "keys")
+	os.MkdirAll(keys, 0o755)
+	os.WriteFile(filepath.Join(keys, "prod.keys"), []byte("k"), 0o644)
 	os.MkdirAll(filepath.Join(rpcs3, "dev_flash", "sys", "external"), 0o755)
 	os.WriteFile(filepath.Join(rpcs3, "dev_flash", "sys", "external", "libfs.sprx"), []byte("x"), 0o644)
 	run := func(title string) (args []string, dir string) {
@@ -169,8 +176,8 @@ func TestStandaloneLaunch(t *testing.T) {
 	if args, dir := run("Journey"); strings.Join(args, " ") != "--no-gui --fullscreen "+journey.Path || dir != rpcs3 {
 		t.Errorf("RPCS3 started with %q in %q", args, dir)
 	}
-	if args, _ := run("Celeste"); strings.Join(args, " ") != "--fullscreen --exit-on-stop --exit-on-error --no-confirm-stop "+celeste.Path {
-		t.Errorf("NxEmu started with %q", args)
+	if args, _ := run("Celeste"); strings.Join(args, " ") != "-f -g "+celeste.Path {
+		t.Errorf("Eden started with %q", args)
 	}
 }
 
@@ -198,30 +205,30 @@ func TestStandaloneAssets(t *testing.T) {
 	}
 }
 
-// NxEmu is not on GitHub's release pages: its own download page is read for the newest
-// release's Windows build, never a development build, and the zip is unpacked.
-func TestInstallNxEmu(t *testing.T) {
+// Eden is not on GitHub's release pages: its own server's list is read for the newest
+// release's build for ordinary PCs, never a release candidate, and the zip is unpacked.
+func TestInstallEden(t *testing.T) {
 	a := standaloneApp(t)
-	zipped := zipWith(t, map[string][]byte{"NXEmu-0.8.0/nxemu.exe": fakeExe("filler"), "NXEmu-0.8.0/modules/x.dll": []byte("x")}) // big enough to pass the download size check
+	zipped := zipWith(t, map[string][]byte{"eden-cli.exe": fakeExe("filler"), "eden.exe": []byte("x")}) // big enough to pass the download size check
 	asked := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/downloads.html":
-			w.Write([]byte(`<a href="/download/nxemu-dev-0-9-0-1355-b1d6d04a-zip">dev</a>
-<a href="/download/nxemu-0-8-0-1152-0ea97fb8-appimage">Linux x64</a>
-<a href="/download/nxemu-0-8-0-1152-0ea97fb8-zip">Windows x64</a>
-<a href="/download/nxemu-0-7-0-589-d64b219-zip">Windows x64</a>`))
-		case "/download/nxemu-0-8-0-1152-0ea97fb8-zip":
+		case "/api/v1/repos/eden-emu/eden/releases":
+			json.NewEncoder(w).Encode([]ghRelease{
+				release("v0.3.0-rc1", "Eden-Windows-v0.3.0-rc1-amd64-msvc-standard.zip"),
+				release("v0.2.1", "Eden-Windows-v0.2.1-amd64-clang-pgo.zip", "Eden-Windows-v0.2.1-arm64-clang-standard.zip", "Eden-Windows-v0.2.1-amd64-msvc-standard.zip"),
+				release("v0.2.0", "Eden-Windows-v0.2.0-amd64-msvc-standard.zip"),
+			})
+		default:
+			if filepath.Base(r.URL.Path) != "Eden-Windows-v0.2.1-amd64-msvc-standard.zip" {
+				http.NotFound(w, r)
+				return
+			}
 			asked = r.URL.Path
 			w.Write(zipped)
-		default:
-			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
-	old := nxemuDownloads
-	nxemuDownloads = srv.URL + "/downloads.html"
-	defer func() { nxemuDownloads = old }()
 	u, _ := url.Parse(srv.URL) // GitHub's release lists are asked here too, and are not found
 	oldT := http.DefaultClient.Transport
 	http.DefaultClient.Transport = toServer{u}
@@ -229,9 +236,9 @@ func TestInstallNxEmu(t *testing.T) {
 	if p := a.installStandalones(); len(p) != 2 { // PCSX2 and RPCS3 have no stand-in GitHub here
 		t.Fatalf("problems: %v", p)
 	}
-	e := standalones["nxemu"]
-	want := filepath.Join(a.standaloneDir(e), "NXEmu-0.8.0", "nxemu.exe")
+	e := standalones["eden"]
+	want := filepath.Join(a.standaloneDir(e), "eden-cli.exe")
 	if asked == "" || a.standaloneExe(e) != want || !exists(want) {
-		t.Fatalf("NxEmu: asked %q, program at %q, want %q", asked, a.standaloneExe(e), want)
+		t.Fatalf("Eden: asked %q, program at %q, want %q", asked, a.standaloneExe(e), want)
 	}
 }

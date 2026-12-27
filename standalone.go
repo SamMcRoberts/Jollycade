@@ -1,6 +1,6 @@
 package main
 
-// Standalone emulators: PCSX2 (PlayStation 2), RPCS3 (PlayStation 3) and NxEmu (Nintendo
+// Standalone emulators: PCSX2 (PlayStation 2), RPCS3 (PlayStation 3) and Eden (Nintendo
 // Switch). RetroArch has no core for these that matches the emulator itself, so each runs
 // as its own program, the way OpenBOR does: Jollycade starts it on one game, full screen,
 // with its own window hidden, and Exit Game closes it.
@@ -13,15 +13,11 @@ package main
 // Settings, with the folder to put it in.
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -41,12 +37,16 @@ type standalone struct {
 	needs func(home, dir string) []string
 	// prepare runs before each start: settings the emulator must have to start unattended.
 	prepare func(home, dir string) error
+	// alts are other names the program has gone by, tried in order when exe is not in the download.
+	alts []string
+	// layout makes the folders the owner is told to put things in, once the program is there.
+	layout func(home, dir string)
 }
 
 var standalones = map[string]*standalone{
-	"pcsx2": {id: "pcsx2", name: "PCSX2", exe: "pcsx2-qt.exe", install: installPCSX2, args: pcsx2Args, needs: pcsx2Needs, prepare: pcsx2Prepare},
+	"pcsx2": {id: "pcsx2", name: "PCSX2", exe: "pcsx2-qt.exe", install: installPCSX2, args: pcsx2Args, needs: pcsx2Needs, prepare: pcsx2Prepare, layout: pcsx2Layout},
 	"rpcs3": {id: "rpcs3", name: "RPCS3", exe: "rpcs3.exe", install: installRPCS3, args: rpcs3Args, needs: rpcs3Needs, prepare: rpcs3Prepare},
-	"nxemu": {id: "nxemu", name: "NxEmu", exe: "nxemu.exe", install: installNxEmu, args: nxemuArgs},
+	"eden":  {id: "eden", name: "Eden", exe: "eden-cli.exe", alts: []string{"yuzu-cmd.exe", "eden.exe"}, install: installEden, args: edenArgs, needs: edenNeeds, layout: edenLayout},
 }
 
 func isStandalone(s *System) bool { return s != nil && standalones[s.Emu] != nil }
@@ -82,7 +82,11 @@ func (a *App) standaloneNeeds(s *System) []string {
 	if e == nil || e.needs == nil || !exists(a.standaloneExe(e)) {
 		return nil
 	}
-	return e.needs(a.standaloneDir(e), filepath.Dir(a.standaloneExe(e)))
+	home, exe := a.standaloneDir(e), a.standaloneExe(e)
+	if e.layout != nil && exists(exe) {
+		e.layout(home, filepath.Dir(exe))
+	}
+	return e.needs(home, filepath.Dir(exe))
 }
 
 // hasGames: the library has at least one game for an emulator of this kind.
@@ -100,7 +104,7 @@ func (a *App) hasGamesFor(emu string) bool {
 // installStandalones downloads each standalone emulator the library has games for and
 // that is not installed yet. Problems come back in the owner's words, one per emulator.
 func (a *App) installStandalones() (problems []string) {
-	for _, id := range []string{"pcsx2", "rpcs3", "nxemu"} {
+	for _, id := range []string{"pcsx2", "rpcs3", "eden"} {
 		e := standalones[id]
 		if exists(a.standaloneExe(e)) || !a.hasGamesFor(id) {
 			continue
@@ -109,7 +113,13 @@ func (a *App) installStandalones() (problems []string) {
 		a.status("Downloading " + e.name + "…")
 		tag, err := e.install(a, dir)
 		if err == nil {
-			if exe := findFile(dir, e.exe, ""); exe != "" {
+			exe := ""
+			for _, name := range append([]string{e.exe}, e.alts...) {
+				if exe = findFile(dir, name, ""); exe != "" {
+					break
+				}
+			}
+			if exe != "" {
 				a.setStandaloneExe(e, exe)
 				logf("update: %s %s installed at %s", e.name, tag, exe)
 				continue
@@ -129,6 +139,10 @@ func (a *App) ghAsset(repo, dir string, pick func(name string) bool) (string, er
 	if err != nil {
 		return "", err
 	}
+	return a.relAsset(rels, repo, dir, pick)
+}
+
+func (a *App) relAsset(rels []ghRelease, repo, dir string, pick func(name string) bool) (string, error) {
 	var lastErr error
 	for _, r := range rels {
 		for _, as := range r.Assets {
@@ -184,6 +198,8 @@ func pcsx2BIOS(home string) bool {
 	}
 	return false
 }
+
+func pcsx2Layout(home, dir string) { os.MkdirAll(filepath.Join(home, "bios"), 0o755) }
 
 func pcsx2Needs(home, dir string) []string {
 	if pcsx2BIOS(home) {
@@ -277,53 +293,41 @@ func rpcs3Prepare(home, dir string) error {
 	return nil
 }
 
-// ---------- NxEmu ----------
+// ---------- Eden ----------
 
-var (
-	nxemuDownloads = "https://www.nxemu.com/downloads.html"
-	// the release's Windows build: /download/nxemu-0-8-0-1152-0ea97fb8-zip. Development
-	// builds are nxemu-dev-…, which the digit after "nxemu-" leaves out.
-	reNxEmuZip = regexp.MustCompile(`href="((?:https://www\.nxemu\.com)?/download/nxemu-[0-9][0-9a-z-]*-zip)"`)
-)
+// Eden publishes on its own Forgejo server (its GitHub release page was taken down), and
+// the files themselves come from stable.eden-emu.dev.
+const edenReleases = "https://git.eden-emu.dev/api/v1/repos/eden-emu/eden/releases?limit=10"
 
-func installNxEmu(a *App, dir string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", nxemuDownloads, nil)
+func installEden(a *App, dir string) (string, error) {
+	rels, err := releasesAt(edenReleases, "eden-emu/eden")
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "Jollycade/"+version)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("nxemu.com answered HTTP %d", resp.StatusCode)
-	}
-	page, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return "", err
-	}
-	m := reNxEmuZip.FindSubmatch(page)
-	if m == nil {
-		return "", errors.New("no Windows release found on nxemu.com's download page")
-	}
-	u := string(m[1])
-	if strings.HasPrefix(u, "/") {
-		base := nxemuDownloads[:strings.Index(nxemuDownloads[8:], "/")+8]
-		u = base + u
-	}
-	tag := strings.TrimSuffix(u[strings.LastIndex(u, "/")+1:], "-zip")
-	arc := a.p("data", "dl", "nxemu.zip")
-	if err := downloadFile(u, arc, nil); err != nil {
-		return "", err
-	}
-	return tag, a.extract(arc, dir)
+	return a.relAsset(rels, "git.eden-emu.dev", dir, edenAsset)
 }
 
-func nxemuArgs(dir string, g *Game) []string {
-	// end with the game, say why on stderr when it will not load, ask nothing on the way out
-	return []string{"--fullscreen", "--exit-on-stop", "--exit-on-error", "--no-confirm-stop", g.Path}
+// edenAsset: Eden-Windows-v0.2.1-amd64-msvc-standard.zip, the build for any Intel or AMD
+// PC. Release candidates sit in the same list and are passed over.
+func edenAsset(n string) bool {
+	return strings.HasPrefix(n, "eden-windows-") && strings.HasSuffix(n, "-amd64-msvc-standard.zip") && !strings.Contains(n, "-rc")
+}
+
+// edenArgs: the same two options start a game full screen in Eden's command-line program
+// (which closes with the game) and in its desktop program, the fallback.
+func edenArgs(dir string, g *Game) []string {
+	return []string{"-f", "-g", g.Path}
+}
+
+// Eden keeps everything in a "user" folder beside its program when one is there, and
+// otherwise in the Windows account's own folders, so the folder is made for it.
+func edenKeys(dir string) string { return filepath.Join(dir, "user", "keys") }
+
+func edenLayout(home, dir string) { os.MkdirAll(edenKeys(dir), 0o755) }
+
+func edenNeeds(home, dir string) []string {
+	if info, err := os.Stat(filepath.Join(edenKeys(dir), "prod.keys")); err == nil && info.Size() > 0 {
+		return nil
+	}
+	return []string{"the file prod.keys from your own Switch, in " + edenKeys(dir)}
 }

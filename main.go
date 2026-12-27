@@ -36,7 +36,7 @@ type Config struct {
 	RetroArchDir     string            `json:"retroarchDir"`
 	MameDir          string            `json:"mameDir"`
 	OpenBORExe       string            `json:"openborExe"`
-	EmulatorExes     map[string]string `json:"emulatorExes,omitempty"` // standalone emulators (pcsx2, rpcs3, nxemu): where each one's program was installed
+	EmulatorExes     map[string]string `json:"emulatorExes,omitempty"` // standalone emulators (pcsx2, rpcs3, eden): where each one's program was installed
 	ImportFrom       string            `json:"importEmulatorsFrom"`
 	PolycadeAPI      string            `json:"polycadeApi,omitempty"`
 	UpdateURL        string            `json:"updateUrl,omitempty"`        // where release/latest.json and the zips are read from, when not Jollycade's own repository

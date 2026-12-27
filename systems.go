@@ -4,7 +4,7 @@ package main
 type System struct {
 	ID     string   `json:"id"`     // folder name under a ROM root
 	Name   string   `json:"name"`   // display name
-	Emu    string   `json:"emu"`    // retroarch | mame | openbor | pcsx2 | rpcs3 | nxemu (see standalone.go) | pc (a game store, not a ROM folder)
+	Emu    string   `json:"emu"`    // retroarch | mame | openbor | pcsx2 | rpcs3 | eden (see standalone.go) | pc (a game store, not a ROM folder)
 	Cores  []string `json:"cores"`  // libretro core names, in order of preference
 	Ext    []string `json:"ext"`    // launchable file extensions
 	BIOS   []string `json:"bios"`   // files the core needs in RetroArch's system dir (any one of each "a|b" group)
@@ -35,7 +35,7 @@ var systems = []System{
 	{ID: "gbc", Name: "Game Boy Color", Emu: "retroarch", Cores: []string{"gambatte", "mgba", "sameboy"}, Ext: z("gbc", "gb")},
 	{ID: "gba", Name: "Game Boy Advance", Emu: "retroarch", Cores: []string{"mgba", "vba_next", "vbam"}, Ext: z("gba")},
 	{ID: "nds", Name: "Nintendo DS", Emu: "retroarch", Cores: []string{"desmume2015", "desmume", "melonds"}, Ext: z("nds")},
-	{ID: "switch", Name: "Nintendo Switch", Emu: "nxemu", Ext: []string{"dxci", "dnsp", "nro", "nso"}, Depth: 2, Note: "runs in NxEmu, which plays decrypted dumps only"},
+	{ID: "switch", Name: "Nintendo Switch", Emu: "eden", Ext: []string{"nsp", "xci", "nro"}, Depth: 2, Note: "runs in Eden, with the keys from your own Switch"},
 	{ID: "virtualboy", Name: "Virtual Boy", Emu: "retroarch", Cores: []string{"mednafen_vb"}, Ext: z("vb", "vboy")},
 	{ID: "gameandwatch", Name: "Game & Watch", Emu: "retroarch", Cores: []string{"gw"}, Ext: z("mgw")},
 	{ID: "genesis", Name: "Sega Genesis", Emu: "retroarch", Cores: []string{"genesis_plus_gx", "picodrive"}, Ext: z("md", "gen", "bin", "smd"), Family: "genesis", Rank: 3},

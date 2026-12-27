@@ -400,18 +400,29 @@ type ghRelease struct {
 }
 
 func ghReleases(repo string) ([]ghRelease, error) {
+	return releasesAt("https://api.github.com/repos/"+repo+"/releases?per_page=10", repo)
+}
+
+// releasesAt reads a release list in GitHub's shape, which Forgejo servers answer in too.
+func releasesAt(api, repo string) ([]ghRelease, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // a small list; without a limit a silent server holds the install forever
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+repo+"/releases?per_page=10", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", api, nil)
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("User-Agent", "Jollycade/"+version)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("releases for %s: HTTP %d", repo, resp.StatusCode)
+	}
 	var rels []ghRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rels); err != nil {
-		return nil, fmt.Errorf("github releases for %s: %v", repo, err)
+		return nil, fmt.Errorf("releases for %s: %v", repo, err)
 	}
 	return rels, nil
 }

@@ -660,6 +660,8 @@ func (a *App) showChoice(g *Game) *Game {
 	if p := artFile(a.chosenRoot(), g, "marquees", stillExts...); p != "" {
 		ng.AutoMarquee, ng.Marquee, ng.Picked = autoMarquee, p, ng.Picked|pickedMarquee
 	}
+	art := a.artFolder()
+	applyTileMotion(&ng, func(g *Game, kind string, exts ...string) string { return artFile(art, g, kind, exts...) })
 	a.mu.Lock()
 	games := make([]*Game, len(a.games)) // a new list: the one being shown is never changed in place
 	copy(games, a.games)

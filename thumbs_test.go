@@ -61,7 +61,7 @@ func TestThumbs(t *testing.T) {
 	got := make([]string, 6)
 	for i := range got { // several tiles asking at once share one copy
 		wg.Add(1)
-		go func() { defer wg.Done(); got[i] = a.thumb(wide, 480) }()
+		go func() { defer wg.Done(); got[i] = a.thumb(wide, 480, false) }()
 	}
 	wg.Wait()
 	for _, p := range got {
@@ -81,7 +81,7 @@ func TestThumbs(t *testing.T) {
 
 	clear := filepath.Join(in, "clear.png")
 	writePNG(t, clear, 2000, 1000, halves(0))
-	p := a.thumb(clear, 480)
+	p := a.thumb(clear, 480, false)
 	if filepath.Ext(p) != ".png" {
 		t.Fatalf("a see-through picture stays a png: %s", p)
 	}
@@ -94,14 +94,14 @@ func TestThumbs(t *testing.T) {
 	bad := filepath.Join(in, "bad.png")
 	os.WriteFile(bad, []byte("not a picture"), 0o644)
 	for _, p := range []string{small, bad, filepath.Join(in, "missing.png")} {
-		if a.thumb(p, 480) != p {
+		if a.thumb(p, 480, false) != p {
 			t.Fatalf("%s should be served as it is", p)
 		}
 	}
 
 	writePNG(t, wide, 1800, 900, halves(255))
 	os.Chtimes(wide, time.Now(), time.Now().Add(time.Hour))
-	if a.thumb(wide, 480) == got[0] {
+	if a.thumb(wide, 480, false) == got[0] {
 		t.Fatal("new artwork gets a new copy")
 	}
 }

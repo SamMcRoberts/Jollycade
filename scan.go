@@ -35,6 +35,7 @@ type Game struct {
 	Image   string  `json:"-"`
 	Marquee string  `json:"-"`
 	Video   string  `json:"-"`
+	Motion  string  `json:"-"` // moving tile art (tilemotion.go); may be the same file as Image
 	// Choose Art: which of the two above is the owner's own choice (pickedImage,
 	// pickedMarquee), and what the scan had picked before the choice went over it
 	Picked      uint8  `json:"-"`
@@ -487,6 +488,7 @@ func scanSystemListed(dir string, sys *System, art, found, chosen string) ([]*Ga
 		if p := picked.file(g, "marquees", stillExts...); p != "" {
 			g.AutoMarquee, g.Marquee, g.Picked = g.Marquee, p, g.Picked|pickedMarquee
 		}
+		applyTileMotion(g, own.file)
 		if g.Hidden {
 			g.Score -= 200
 		}

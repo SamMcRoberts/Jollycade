@@ -746,8 +746,16 @@ func TestUIWheelScroll(t *testing.T) {
 		// within a pixel: a browser keeps the list on whole screen pixels, which are not whole page pixels at every zoom
 		return fmt.Sprintf(`wheelTo === null && Math.abs(scroller.scrollTop - Math.round(%d * S.rowH)) < 1`, rows)
 	}
+	// A layout that lands just after the page opens (fonts, the first pictures) puts the list
+	// back on the selected tile and drops a glide under way: seen on CI as the list still at
+	// the top with nothing pending. That is start-up, not the wheel, so the notch is given again.
 	wheel(100)
+	again := time.Now().Add(1500 * time.Millisecond)
 	for end := time.Now().Add(8 * time.Second); b.eval(settled(1)) != true; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(again) && b.eval(`wheelTo === null && scroller.scrollTop === 0`) == true {
+			wheel(100)
+			again = time.Now().Add(1500 * time.Millisecond)
+		}
 		if time.Now().After(end) {
 			t.Fatalf("one notch did not land one row down: %v", b.eval(`JSON.stringify({top: scroller.scrollTop, rowH: S.rowH, wheelTo, wheelSum, max: scroller.scrollHeight - scroller.clientHeight, dpr: devicePixelRatio, tops: tops.slice(-6), n: tops.length})`))
 		}

@@ -1,7 +1,7 @@
 {
-  "version": "2.99.10",
-  "zip": "Jollycade-2.99.10.zip",
-  "sha256": "98cd21ae7b8b7a692342d72e7bf8d036ba3baf362214358a8069b8c229cdbd61",
-  "size": 5018755,
-  "notes": ["Test build of 3.0 from branch v3: Switch games run smoother (shaders built in the background, lower resolution scaled up)."]
+  "version": "2.99.11",
+  "zip": "Jollycade-2.99.11.zip",
+  "sha256": "384503b3289e90d64603b7b673284947b2317fc649cf6b86bbf2097d681f300d",
+  "size": 5022517,
+  "notes": ["Test build of 3.0 from branch v3: Switch games are set up for this PC's hardware. Settings, Emulators, Switch Game Detail turns it up or down."]
 }

@@ -70,9 +70,10 @@ type State struct {
 	SaverMode  string `json:"saverMode,omitempty"`
 	SaverID    int    `json:"saverId,omitempty"`
 	SaverTitle string `json:"saverTitle,omitempty"`
-	Attract    bool   `json:"attractMode,omitempty"` // when on, attract mode plays in place of the chosen screensaver
-	NoMarq     bool   `json:"marqueeOff,omitempty"`  // the separate marquee display, when the cabinet has one
-	MarqID     int    `json:"marqueeSet,omitempty"`  // Polycade decal set shown on the marquee display while no game is up
+	Attract    bool   `json:"attractMode,omitempty"`   // when on, attract mode plays in place of the chosen screensaver
+	NoMarq     bool   `json:"marqueeOff,omitempty"`    // the separate marquee display, when the cabinet has one
+	MarqBorder bool   `json:"marqueeBorder,omitempty"` // a game's marquee gets a black border; without it the picture runs to the edges
+	MarqID     int    `json:"marqueeSet,omitempty"`    // Polycade decal set shown on the marquee display while no game is up
 	MarqTitle  string `json:"marqueeSetTitle,omitempty"`
 	Fetched    bool   `json:"setsDownloaded,omitempty"` // every Polycade screensaver and marquee set has been downloaded once
 	IconVer    string `json:"iconSeen,omitempty"`       // version whose icon Windows was last told about
@@ -746,6 +747,10 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 			a.st.NoMarq = v != "1"
 			defer func() { a.showMarquee(a.marqNow()) }() // runs after stMu is let go: marq is under seMu, which launch holds while it takes stMu
 		}
+		if v := r.URL.Query().Get("marqueeFill"); v != "" {
+			a.st.MarqBorder = v != "1"
+			defer func() { a.showMarquee(a.marqNow()) }() // after stMu is let go, as above
+		}
 		if v := r.URL.Query().Get("trackball"); v != "" {
 			a.st.Trackball = v == "1"
 		}
@@ -899,7 +904,7 @@ func (a *App) boot() map[string]any {
 	}
 	a.stMu.Lock()
 	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutesLocked(), "sysSort": a.st.SysSort,
-		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill}
+		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill, "marqueeFill": !a.st.MarqBorder}
 	marqOn := !a.st.NoMarq
 	var all [][2]string
 	for _, s := range systems {

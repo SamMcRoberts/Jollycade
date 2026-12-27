@@ -661,9 +661,9 @@ func fileStamp(paths ...string) string {
 
 func (a *App) marqueeState(id string) map[string]any {
 	a.stMu.Lock()
-	off, set := a.st.NoMarq, a.st.MarqID
+	off, set, fill := a.st.NoMarq, a.st.MarqID, !a.st.MarqBorder
 	a.stMu.Unlock()
-	m := map[string]any{"id": "", "title": "", "art": false, "motion": "", "off": off, "set": []any{}}
+	m := map[string]any{"id": "", "title": "", "art": false, "motion": "", "off": off, "fill": fill, "set": []any{}}
 	if set != 0 { // the decal set shown while no game is up
 		items := []any{}
 		for i, f := range mediaIn(a.marqDir(set)) {

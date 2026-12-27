@@ -1156,6 +1156,7 @@ async function renderSection() {
     if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => { const order = ['normal', 'slow', 'fast']; await api('pref', { attractSpeed: order[(order.indexOf(b.state.attractSpeed || 'normal') + 1) % 3] }); again(); });
     add('Preview Now', '', () => startSaver(true));
     if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
+    if (b.marqueeDisplay) add('Game Marquees', b.state.marqueeFill ? 'fill the screen' : 'with a border', async () => { await api('pref', { marqueeFill: b.state.marqueeFill ? 0 : 1 }); again(); });
     const missing = r.list.filter(x => !x.have).length + (mq ? mq.list.filter(x => !x.have).length : 0);
     if (r.busy || missing) add('Download All', r.busy ? 'working' : missing + ' to go', async () => { if (!r.busy) { await api('prefetch'); toast('Downloading every screensaver…'); } });
     const stat = el('p', 'note', r.busy ? r.busyMsg : ''); stat.id = 'preStat'; stat.hidden = !r.busy; stat.setAttribute('aria-live', 'polite'); left.append(stat);

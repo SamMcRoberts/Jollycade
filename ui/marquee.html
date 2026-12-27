@@ -11,6 +11,7 @@ html,body{height:100%;margin:0;background:#000;overflow:hidden;cursor:none}
 body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);font-family:Quicksand,system-ui,sans-serif}
 .sign{min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:4vh 3vw;animation:flip .55s cubic-bezier(.2,.8,.2,1) both}
 .sign img,.sign video{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
+.sign.edge{padding:0}
 .sign.full{padding:0;animation:fade .8s ease-out both}
 .sign.full img,.sign.full video{object-fit:cover}
 @keyframes fade{from{opacity:0}}
@@ -26,7 +27,7 @@ let shown = null;
 function sign(text) { const n = document.createElement('span'); n.className = 'name'; n.textContent = text; n.style.setProperty('--len', Math.max(8, text.length)); return n; }
 function show(m) {
   const set = !m.id && m.set && m.set.length ? m.set : null;
-  const key = m.off ? 'off' : set ? 'set' + m.setId + ':' + set.length : m.id + '|' + m.title + '|' + m.v; if (key === shown) return; shown = key; clearTimeout(setT);
+  const key = m.off ? 'off' : set ? 'set' + m.setId + ':' + set.length : m.id + '|' + m.title + '|' + m.v + '|' + m.fill; if (key === shown) return; shown = key; clearTimeout(setT);
   const box = document.createElement('div'); box.className = 'sign';
   if (m.off) { document.body.replaceChildren(); return; }
   if (set) return decals(set, 0, key);
@@ -36,6 +37,7 @@ function show(m) {
 }
 // one game: its video or animated picture, else its still picture, else its name
 function art(box, m, k) {
+  box.classList.toggle('edge', !!k && m.fill); // the lit name always keeps its margin
   if (!k) return box.replaceChildren(sign(m.title));
   let i;
   if (k === 'motion' && m.motion === 'video') { i = document.createElement('video'); i.muted = true; i.autoplay = true; i.playsInline = true; i.loop = true; }

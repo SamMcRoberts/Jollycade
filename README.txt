@@ -390,6 +390,10 @@ shows the marquee art of the game that is up: the one attract mode is on,
 the one whose page is open, the one being played. A game with no marquee art
 gets its name as a lit sign. Settings > Screensavers > Marquee Display turns
 it off and on; the button is only there when a second display is found.
+Game Marquees, next to it, chooses how a game's marquee is shown: "fill the
+screen" (the default) runs it to the edges, "with a border" leaves a black
+margin around it. Either way the whole picture is shown, so one that is not
+the shape of the display still has black at two sides.
 Moving marquees: a game can also have a video (.mp4, .webm) or an animated
 picture (.gif, .webp). Put it next to the game's marquee picture under the
 same name, or in a folder named "marquee" next to the ROM, named after the

@@ -747,7 +747,11 @@ func TestUIWheelScroll(t *testing.T) {
 		return fmt.Sprintf(`wheelTo === null && Math.abs(scroller.scrollTop - Math.round(%d * S.rowH)) < 1`, rows)
 	}
 	wheel(100)
-	b.until("one notch to land one row down", settled(1))
+	for end := time.Now().Add(8 * time.Second); b.eval(settled(1)) != true; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("one notch did not land one row down: %v", b.eval(`JSON.stringify({top: scroller.scrollTop, rowH: S.rowH, wheelTo, wheelSum, max: scroller.scrollHeight - scroller.clientHeight, dpr: devicePixelRatio, tops: tops.slice(-6), n: tops.length})`))
+		}
+	}
 	time.Sleep(400 * time.Millisecond) // the old settle came 160 ms after the last movement
 	if got := b.eval(settled(1)); got != true {
 		t.Fatalf("the list did not stay on the row: at %v of row height %v", b.eval(`scroller.scrollTop`), b.eval(`S.rowH`))

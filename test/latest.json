@@ -1,7 +1,0 @@
-{
-  "version": "2.99.12",
-  "zip": "Jollycade-2.99.12.zip",
-  "sha256": "70d42fd73bf83df874c7adc1333aed3df471147a6f85638cc6413fb016fd8777",
-  "size": 5031738,
-  "notes": ["Test build of 3.0 from branch v3: a Switch Pro Controller that has lost its link is paired again when you hold its sync button."]
-}

@@ -59,7 +59,7 @@ type standalone struct {
 var standalones = map[string]*standalone{
 	"pcsx2": {id: "pcsx2", name: "PCSX2", exe: "pcsx2-qt.exe", install: installPCSX2, args: pcsx2Args, needs: pcsx2Needs, prepare: pcsx2Prepare, layout: pcsx2Layout, save: pcsx2Save, load: pcsx2Load, thumb: pcsx2Thumb, withState: pcsx2WithState},
 	"rpcs3": {id: "rpcs3", name: "RPCS3", exe: "rpcs3.exe", install: installRPCS3, args: rpcs3Args, needs: rpcs3Needs, prepare: rpcs3Prepare},
-	"eden":  {id: "eden", name: "Eden", exe: "eden-cli.exe", alts: []string{"yuzu-cmd.exe", "eden.exe"}, install: installEden, args: edenArgs, needs: edenNeeds, layout: edenLayout},
+	"eden":  {id: "eden", name: "Eden", exe: "eden-cli.exe", alts: []string{"yuzu-cmd.exe", "eden.exe"}, install: installEden, args: edenArgs, needs: edenNeeds, prepare: edenPrepare, layout: edenLayout},
 }
 
 func isStandalone(s *System) bool { return s != nil && standalones[s.Emu] != nil }

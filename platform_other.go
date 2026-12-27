@@ -65,3 +65,7 @@ func refreshShellIcons() {}
 func trackballWatcher(on func() bool, cb func(string)) {}
 
 func firewallAlert(before map[uintptr]string) uintptr { return 0 }
+
+// Controllers outside XInput are found and read on Windows only (hidpad_windows.go).
+func hidPads() []hidPad                { return nil }
+func xinputInfo(int) (xinputPad, bool) { return xinputPad{}, false }

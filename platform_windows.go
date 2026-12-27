@@ -408,7 +408,6 @@ func padWatcher(cb func(string)) {
 	}
 	if getState == 0 {
 		logf("pad: XInput not available")
-		return
 	}
 	type xstate struct {
 		Packet  uint32
@@ -420,15 +419,68 @@ func padWatcher(cb func(string)) {
 	}
 	names := map[uint16]string{0x0001: "Up", 0x0002: "Down", 0x0004: "Left", 0x0008: "Right", 0x0010: "Start", 0x0020: "Back", 0x0040: "L3", 0x0080: "R3", 0x0100: "LB", 0x0200: "RB", 0x0400: "Home", 0x1000: "A", 0x2000: "B", 0x4000: "X", 0x8000: "Y"}
 	var present [4]bool
-	var seen [4]uint16
+	var seen [padMax]uint16
 	held := map[string]*holdState{}
-	var guideWas [4]bool
-	var comboSince [4]time.Time
-	var comboFired [4]bool
+	var guideWas [padMax]bool
+	var comboSince [padMax]time.Time
+	var comboFired [padMax]bool
+	var down map[string]bool
+	// feed takes one pad's state for this tick: 0 to 3 are XInput's, the rest pads read another way.
+	feed := func(i int, buttons uint16, lt, rt uint8, lx, ly int16) {
+		if fresh := buttons &^ seen[i]; fresh != 0 { // log each button the first time it is pressed
+			seen[i] |= fresh
+			for bit, n := range names {
+				if fresh&bit != 0 {
+					logf("pad %d: first press of %s", i, n)
+				}
+			}
+		}
+		for bit, act := range navBits {
+			if buttons&bit != 0 {
+				down[act] = true
+			}
+		}
+		if lx < -18000 {
+			down["left"] = true
+		} else if lx > 18000 {
+			down["right"] = true
+		}
+		if ly > 18000 {
+			down["up"] = true
+		} else if ly < -18000 {
+			down["down"] = true
+		}
+		if lt > 80 {
+			down["pgup"] = true
+		}
+		if rt > 80 {
+			down["pgdn"] = true
+		}
+		guide := buttons&0x0400 != 0
+		if guide && !guideWas[i] {
+			cb("menu")
+		}
+		guideWas[i] = guide
+		if buttons&0x0030 == 0x0030 { // Start + Back
+			if comboSince[i].IsZero() {
+				comboSince[i] = time.Now()
+			} else if !comboFired[i] && time.Since(comboSince[i]) > 800*time.Millisecond {
+				comboFired[i] = true
+				cb("menu")
+			}
+		} else {
+			comboSince[i], comboFired[i] = time.Time{}, false
+		}
+	}
+	gone := func(i int) { guideWas[i], comboFired[i], comboSince[i] = false, false, time.Time{} }
+	go hidPadWatcher()
 	for tick := 0; ; tick++ {
 		time.Sleep(16 * time.Millisecond)
-		down := map[string]bool{}
+		down = map[string]bool{}
 		for i := 0; i < 4; i++ {
+			if getState == 0 {
+				break
+			}
 			if !present[i] && tick%60 != i*15 { // asking about an empty slot is slow: look about once a second
 				continue
 			}
@@ -440,7 +492,7 @@ func padWatcher(cb func(string)) {
 					atomic.AddInt32(&padCount, -1)
 					logf("pad %d: disconnected", i)
 				}
-				guideWas[i], comboFired[i], comboSince[i] = false, false, time.Time{}
+				gone(i)
 				setPad(i, padState{})
 				continue
 			}
@@ -450,49 +502,13 @@ func padWatcher(cb func(string)) {
 				logf("pad %d: XInput controller connected", i)
 			}
 			setPad(i, padState{true, st.Buttons, st.LT, st.RT, st.LX, st.LY})
-			if fresh := st.Buttons &^ seen[i]; fresh != 0 { // log each button the first time it is pressed
-				seen[i] |= fresh
-				for bit, n := range names {
-					if fresh&bit != 0 {
-						logf("pad %d: first press of %s", i, n)
-					}
-				}
-			}
-			for bit, act := range navBits {
-				if st.Buttons&bit != 0 {
-					down[act] = true
-				}
-			}
-			if st.LX < -18000 {
-				down["left"] = true
-			} else if st.LX > 18000 {
-				down["right"] = true
-			}
-			if st.LY > 18000 {
-				down["up"] = true
-			} else if st.LY < -18000 {
-				down["down"] = true
-			}
-			if st.LT > 80 {
-				down["pgup"] = true
-			}
-			if st.RT > 80 {
-				down["pgdn"] = true
-			}
-			guide := st.Buttons&0x0400 != 0
-			if guide && !guideWas[i] {
-				cb("menu")
-			}
-			guideWas[i] = guide
-			if st.Buttons&0x0030 == 0x0030 { // Start + Back
-				if comboSince[i].IsZero() {
-					comboSince[i] = time.Now()
-				} else if !comboFired[i] && time.Since(comboSince[i]) > 800*time.Millisecond {
-					comboFired[i] = true
-					cb("menu")
-				}
+			feed(i, st.Buttons, st.LT, st.RT, st.LX, st.LY)
+		}
+		for j, st := range hidPadStates() {
+			if i := 4 + j; !st.On {
+				gone(i)
 			} else {
-				comboSince[i], comboFired[i] = time.Time{}, false
+				feed(i, st.Buttons, st.LT, st.RT, st.LX, st.LY)
 			}
 		}
 		now := time.Now()

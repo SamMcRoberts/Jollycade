@@ -180,3 +180,29 @@ func TestSwitchReport(t *testing.T) {
 		t.Errorf("player light report: %x", p)
 	}
 }
+
+func TestEdenTune(t *testing.T) {
+	ini := "[Renderer]\r\nresolution_setup\\default=true\r\nresolution_setup=3\r\nscaling_filter\\default=false\r\nscaling_filter=1\r\n" +
+		"gpu_accuracy\\default=true\r\ngpu_accuracy=1\r\nuse_asynchronous_shaders\\default=true\r\nuse_asynchronous_shaders=false\r\n"
+	now := edenTune(ini)
+	for key, want := range map[string]string{
+		"use_asynchronous_shaders": "true", "use_asynchronous_shaders\\default": "false",
+		"gpu_accuracy": "0", "resolution_setup": "2", "resolution_setup\\default": "false",
+		"scaling_filter": "1", // the owner's own choice stays
+	} {
+		if got := iniValue(t, now, key); got != want {
+			t.Errorf("%s = %s, want %s", key, got, want)
+		}
+	}
+	if edenTune(now) != now {
+		t.Error("tuning twice changed the file")
+	}
+	// set back by the owner after Jollycade set it: theirs now
+	back := strings.Replace(now, "use_asynchronous_shaders=true", "use_asynchronous_shaders=false", 1)
+	if edenTune(back) != back {
+		t.Error("a setting the owner changed back was set again")
+	}
+	if edenTune("") != "" || edenTune("[Renderer]\n") != "[Renderer]\n" {
+		t.Error("a file without the settings must be left alone")
+	}
+}

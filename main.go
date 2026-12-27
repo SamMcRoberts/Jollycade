@@ -1149,8 +1149,10 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	} else if emuErr != nil {
 		res["problem"] = emuErr.Error()
 	} else if miss := a.missingBIOS(s); len(miss) > 0 && isStandalone(s) {
+		res["needs"], res["needsSys"], res["needsName"] = a.setupNeeds(s), s.ID, s.Name
 		res["problem"] = standalones[s.Emu].name + " needs " + miss[0]
 	} else if len(miss) > 0 {
+		res["needs"], res["needsSys"], res["needsName"] = a.setupNeeds(s), s.ID, s.Name
 		res["problem"] = "Missing BIOS: " + strings.Join(miss, ", ")
 	}
 	writeJSON(w, res)

@@ -415,7 +415,7 @@ async function openDetail(id) {
   if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee${rv(id)}`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
   else title.append(el('h2', '', g.title));
   left.append(title, el('p', 'd-tags', [d.sysName, g.tags].filter(Boolean).join(' · ')));
-  if (d.problem) left.append(el('p', 'problem', d.problem + (d.copying ? '.' : '. See Settings for what this system needs.')));
+  if (d.problem) left.append(el('p', 'problem', d.problem + (d.copying ? '.' : d.needs && d.needs.length ? '. Choose What It Needs.' : '. See Settings for what this system needs.')));
   const btns = el('div', 'btns');
   const add = (label, small, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); return b; };
   const auto = d.states.find(s => s.slot === 'auto'); const slots = d.states.filter(s => s.slot !== 'auto');
@@ -429,6 +429,7 @@ async function openDetail(id) {
   const guide = async () => { if (await openGuide(id, g.title, d.guideSaved)) { popOverlay(o); openDetail(id); } };
   if (d.manual) add('Read Guidebook', '', () => openManual(id, g.title, d.manual, d.canGuide ? guide : null));
   else if (d.canGuide) add('Guidebook', 'find one online', guide);
+  if (d.needs && d.needs.length) add('What It Needs', d.needs[0].file, async () => { if (await showNeeds(d.needsName, d.needsSys, d.needs, async () => (await api('game', { id })).needs || [])) { popOverlay(o); openDetail(id); } });
   add('More', '', () => openMore(id, d, () => { popOverlay(o); openDetail(id); }, () => { popOverlay(o); loadView(true); }));
   add('Go Back', '', () => popOverlay(o));
   if (d.problem) btns.firstChild.disabled = true;
@@ -991,6 +992,27 @@ async function choose(title, sub, options, current) {
   const v = await ask(title, sub, [...options, ['Cancel', undefined]], { keep: current });
   return v === null ? undefined : v;
 }
+// What a system still needs from its owner (a BIOS, system software, keys): which file, what it is, where it
+// goes, and a button that opens that folder. recheck gives the system's needs afresh, [] once it has them all.
+async function showNeeds(name, sysId, needs, recheck) {
+  for (let keep = 'open0'; needs.length;) {
+    const opts = [];
+    needs.forEach((n, i) => opts.push(['Open the Folder' + (needs.length > 1 ? ' for ' + n.file : ''), 'open' + i, n.dir]));
+    opts.push(['Check Again', 'check', 'Once the file is in the folder.'], ['Done', null]);
+    const text = needs.map(n => n.file + (n.alts ? ' (' + n.alts + ')' : '') + '. ' + n.what + ' Put it in ' + n.dir + '.').join('\n\n');
+    const what = await ask(name + ' Needs a File From You', text, opts, { keep });
+    if (!what) return;
+    keep = what;
+    if (what === 'check') {
+      needs = await recheck();
+      if (!needs.length) { toast(name + ' has what it needs.'); return true; }
+      toast('Not there yet: ' + needs[0].file + ' was not found in ' + needs[0].dir + '.', true);
+    } else {
+      const r = await api('open', { what: 'need', sys: sysId, n: +what.slice(4) });
+      if (!r.ok) toast(r.error, true); else toast('The folder is open in Windows. Copy the file in, come back and choose Check Again.');
+    }
+  }
+}
 function pickFolder(start, art) { // art: the art folder, else the ROM folder
   return new Promise(resolve => {
     const dlg = el('div', 'dialog'); dlg.style.width = 'min(54rem,88vw)';
@@ -1336,6 +1358,15 @@ async function renderSection() {
       r.append(el('span', 'k', sy.ok ? 'Ready' : sy.copying ? 'Copying' : 'Setup'), el('span', 'n', sy.name), el('span', 'w', why)); list.append(r);
     }
     right.append(list);
+    const wanting = h.systems.filter(sy => sy.needs && sy.needs.length);
+    if (wanting.length) {
+      btns = group('Needs a File From You');
+      for (const sy of wanting) add(sy.name, sy.needs.map(n => n.file).join(', '), async () => {
+        await showNeeds(sy.name, sy.id, sy.needs, async () => ((await api('health')).systems.find(x => x.id === sy.id) || { needs: [] }).needs);
+        again();
+      });
+      note(right, 'Choose a system above for what its file is, where it goes, and a button that opens the folder.');
+    }
     if (h.systems.some(sy => sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
     note(right, 'RetroArch is in ' + h.retroarchDir + '.');
   }

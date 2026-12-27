@@ -122,7 +122,7 @@ func (a *App) health() map[string]any {
 		if errors.As(err, &copying) {
 			bios = []string{} // the BIOS folder arrives with the copy
 		}
-		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "note": s.Note, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
+		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "needs": a.setupNeeds(s), "note": s.Note, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
 		if err != nil {
 			row["problem"] = err.Error()
 			if s.Emu == "retroarch" && exists(a.raExe()) {

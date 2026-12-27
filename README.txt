@@ -1,6 +1,7 @@
 JOLLYCADE 3.0.0
 ===============
-A fast, free game menu for arcade cabinets, built for Polycade cabinets running Windows.
+A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
+made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
 
@@ -34,6 +35,12 @@ PlayStation 2, PlayStation 3 and Nintendo Switch games.
   Settings      Settings with more than two choices open a list that
                 says what each choice does, in place of stepping
                 through them one press at a time.
+  What It Needs A system waiting on a BIOS, system software or keys
+                is listed in Settings > Emulators under Needs a File
+                From You: which file, what it is, the folder it goes
+                in, and a button that opens that folder. A game that
+                cannot start for want of one has What It Needs on its
+                page.
   First try     Run on one cabinet, with one game for each system.
                 PS3 and Switch games ask a lot of a small PC. If one
                 will not start, data\last-run.log says why.
@@ -684,8 +691,11 @@ PLAYSTATION 2, PLAYSTATION 3 AND SWITCH
 
 SYSTEMS THAT NEED MORE
   Settings lists every system as Ready or Setup, with the exact core or BIOS file it needs.
-  Update Emulators fetches missing cores. BIOS files are copyrighted and are never downloaded:
-  put your own in the "system" folder of the RetroArch shown at the bottom of Settings.
+  Update Emulators fetches missing cores. BIOS files are copyrighted and are never downloaded.
+  Settings > Emulators lists each system that is waiting on one under Needs a File From You.
+  Choose it for the file's name, the other names that do instead, what the file is, and the
+  folder it goes in. Open the Folder opens that folder in Windows (this part needs the mouse
+  or keyboard). Copy the file in, come back and choose Check Again.
 
 UNINSTALL
   Settings > Uninstall removes the Start menu shortcut and the startup entry and restores
@@ -708,6 +718,9 @@ KNOWN LIMITS
   - Developed on one Polycade cabinet and run on two.
   - Not every system has been play-tested. If a game will not start, data\last-run.log has
     the emulator's own output.
+  - Never yet run on a PC that did not come with Polycade's software. It is written to: it
+    downloads RetroArch, MAME and the rest itself and has its own menu tones and
+    screensavers. Nobody has tried it. data\arcade.log says what it found.
   - OpenBOR support is experimental.
   - PS2, PS3 and Switch support is new in 3.0.0 and has run on one cabinet, with one game
     each. Two players in those games, and any gamepad that is neither an Xbox pad nor a

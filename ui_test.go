@@ -240,6 +240,14 @@ func TestUILibraryAndSettings(t *testing.T) {
 	b.untilDialog("Switch Game Detail")
 	b.press("Auto")
 	b.until("Switch games back on auto", "!S.stack.length && "+rowSays("Switch Game Detail", "auto ("))
+	// What a system needs from its owner (3.0.0): the file, what it is, where it goes, a button for the folder.
+	b.eval(`window.needsDone = null; showNeeds('Sega CD', 'segacd', [{ file: 'bios_CD_U.bin', alts: 'or bios_CD_E.bin', what: 'The Sega CD BIOS.', dir: 'C:\\Arcade\\system' }], async () => []).then(v => { window.needsDone = v === true }); 0`)
+	b.untilDialog("Sega CD Needs a File From You")
+	b.until("the file, its other name and its folder", `(t => t.includes('bios_CD_U.bin (or bios_CD_E.bin)') && t.includes('Put it in C:\\Arcade\\system'))(document.querySelector('.dialog .sub').textContent)`)
+	b.press("Open the Folder")
+	b.untilDialog("Sega CD Needs a File From You")
+	b.press("Check Again")
+	b.until("the dialog to close once the file is there", `!S.stack.length && window.needsDone === true`)
 	b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === 'Games').click()`)
 	if a.artFolder() != "" {
 		t.Fatal("cancelling the picker set an art folder")

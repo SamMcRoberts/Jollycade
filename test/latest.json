@@ -1,0 +1,15 @@
+{
+  "version": "3.0.0",
+  "zip": "Jollycade-3.0.0.zip",
+  "sha256": "4d0745d2ba06c2141f1e294832ecd0622aee6c791babcb1e66f3c5c6cd24375e",
+  "size": 5041438,
+  "notes": [
+    "PlayStation 2, PlayStation 3 and Nintendo Switch games, in PCSX2, RPCS3 and Eden",
+    "Update Emulators downloads each one when you have games for it",
+    "Controllers are set up in all three at every start",
+    "A Switch Pro Controller works the menus, and is paired again when it loses its link",
+    "Switch games are set up for this PC's hardware, with a setting to turn it up or down",
+    "A system waiting on a BIOS says which file, where it goes, and opens the folder",
+    "Settings with several choices open a list that explains each one"
+  ]
+}

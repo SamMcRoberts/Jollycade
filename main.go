@@ -91,6 +91,7 @@ type State struct {
 	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
 	Detail       string          `json:"gameDetail,omitempty"`   // "" for auto, or fastest, fast, balanced, sharp (perf.go)
 	TileFill     bool            `json:"tileFill,omitempty"`     // game tiles: the picture fills the tile, trimmed to fit
+	TileMotion   string          `json:"tileMotion,omitempty"`   // moving tiles: "", "one" (the highlighted game) or "all"
 	// 2.2.0
 	NoUpdateCheck bool   `json:"updateCheckOff,omitempty"` // the weekly look for a newer Jollycade
 	UpdateChecked int64  `json:"updateChecked,omitempty"`  // when it last looked (Unix time)
@@ -745,6 +746,12 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		if v := r.URL.Query().Get("tileFill"); v != "" {
 			a.st.TileFill = v == "1"
 		}
+		switch v := r.URL.Query().Get("tileMotion"); v {
+		case "off":
+			a.st.TileMotion = ""
+		case "one", "all":
+			a.st.TileMotion = v
+		}
 		if v := r.URL.Query().Get("sysSort"); v == "name" || v == "games" {
 			a.st.SysSort = v
 		}
@@ -926,7 +933,7 @@ func (a *App) boot() map[string]any {
 	}
 	a.stMu.Lock()
 	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutesLocked(), "sysSort": a.st.SysSort,
-		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill, "marqueeFill": !a.st.MarqBorder}
+		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill, "tileMotion": a.st.TileMotion, "marqueeFill": !a.st.MarqBorder}
 	marqOn := !a.st.NoMarq
 	var all [][2]string
 	for _, s := range systems {
@@ -1063,7 +1070,7 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 		buf = appendJSONString(buf, g.Tags)
 		buf = append(buf, ',')
 		buf = appendJSONString(buf, g.Sys)
-		buf = append(buf, ',', img, ',', done, ']')
+		buf = append(buf, ',', img, ',', done, ',', tileKind(g), ']')
 	}
 	buf = append(buf, "]}\n"...)
 	w.Header().Set("Content-Type", "application/json")
@@ -1182,6 +1189,8 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 		p = motion
 	case "video":
 		p = g.Video
+	case "tile":
+		p = g.Motion
 	case "state":
 		p = "" // the slot goes into a file name: only the ones Jollycade writes
 		if slot := q.Get("slot"); validSlot(slot) {
@@ -1198,13 +1207,13 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	if tw, _ := strconv.Atoi(q.Get("w")); tw > 0 && q.Get("k") == "" { // a tile: a small copy will do
 		tw = thumbWidth(tw)
 		thumbLive.Add(1) // warmThumbs waits while a tile on screen is being served
-		p = a.thumb(p, tw)
+		p = a.thumb(p, tw, p == g.Motion)
 		thumbLive.Add(-1)
 		a.warmThumbs(tw)
 	}
 	if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
-		if g.Picked != 0 { // the owner's own choice can change at any time: ask each time, and get "not changed" back
+		if g.Picked != 0 || q.Get("k") == "tile" { // the owner's own choice, and moving art, can change at any time: ask each time, and get "not changed" back
 			w.Header().Set("Cache-Control", "no-cache")
 		}
 	}

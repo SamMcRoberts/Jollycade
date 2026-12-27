@@ -32,9 +32,12 @@ var (
 )
 
 // thumbKey names the copy of src at width w. It changes when the original does.
-func thumbKey(src string, st os.FileInfo, w int) string {
+func thumbKey(src string, st os.FileInfo, w int, still bool) string {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%s|%d|%d|%d", src, st.Size(), st.ModTime().UnixNano(), w)
+	if still {
+		h.Write([]byte("|still"))
+	}
 	return fmt.Sprintf("%016x", h.Sum64())
 }
 
@@ -51,13 +54,14 @@ func thumbWidth(px int) int {
 	return 1440
 }
 
-// thumb returns the path of a copy of src sized for a tile w pixels wide, or src itself.
-func (a *App) thumb(src string, w int) string {
+// thumb returns the path of a copy of src sized for a tile w pixels wide, or src itself. still:
+// src is an animated picture, and the copy is its first frame, made however small src is.
+func (a *App) thumb(src string, w int, still bool) string {
 	st, err := os.Stat(src)
 	if err != nil || w <= 0 {
 		return src
 	}
-	key := thumbKey(src, st, w)
+	key := thumbKey(src, st, w, still)
 	base := a.p("data", "thumbs", key)
 	for {
 		for _, x := range []string{".jpg", ".png"} {
@@ -85,7 +89,7 @@ func (a *App) thumb(src string, w int) string {
 		if !exists(base + ".orig") {
 			thumbSlots <- struct{}{}
 			var final bool
-			made, final = makeThumb(src, base, w)
+			made, final = makeThumb(src, base, w, still)
 			<-thumbSlots
 			if made == "" && final && os.MkdirAll(filepath.Dir(base), 0o755) == nil {
 				os.WriteFile(base+".orig", nil, 0o644)
@@ -109,7 +113,7 @@ func (a *App) thumb(src string, w int) string {
 // makeThumb writes the copy and returns its path, "" when the original should be used. final
 // says that answer will not change while the original stays as it is (it is small enough already,
 // or cannot be read as a picture); a copy that could not be written is tried again another time.
-func makeThumb(src, base string, w int) (path string, final bool) {
+func makeThumb(src, base string, w int, still bool) (path string, final bool) {
 	defer func() {
 		if e := recover(); e != nil { // a damaged picture must not take the menu down
 			logf("thumb: %s: %v", src, e)
@@ -127,9 +131,10 @@ func makeThumb(src, base string, w int) (path string, final bool) {
 	}
 	// wide enough for the tile, and tall enough to cover it
 	scale := max(float64(w)/float64(cfg.Width), 0.66*float64(w)/float64(cfg.Height))
-	if scale > 0.75 {
+	if scale > 0.75 && !still {
 		return "", true
 	}
+	scale = min(scale, 1)
 	if _, err := f.Seek(0, 0); err != nil {
 		return "", false
 	}
@@ -266,7 +271,8 @@ func (a *App) warmThumbs(w int) {
 			if err != nil {
 				continue
 			}
-			key := thumbKey(g.Image, st, w)
+			still := g.Image == g.Motion
+			key := thumbKey(g.Image, st, w, still)
 			if have[key+".jpg"] || have[key+".png"] {
 				n++
 				continue
@@ -277,7 +283,7 @@ func (a *App) warmThumbs(w int) {
 			for thumbLive.Load() > 0 { // the tiles on screen come first
 				time.Sleep(20 * time.Millisecond)
 			}
-			if a.thumb(g.Image, w) != g.Image {
+			if a.thumb(g.Image, w, still) != g.Image {
 				n++
 			}
 		}

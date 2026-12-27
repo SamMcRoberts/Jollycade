@@ -89,7 +89,7 @@ func TestGamesListIsValidJSON(t *testing.T) {
 	}
 	a.setGames(games, nil)
 	got := gamesAnswer(t, a, "all=1")
-	var rows [][6]any
+	var rows [][7]any
 	for i, g := range games {
 		img, done := 2, 0 // 2: no picture, but box art is on and nes has covers
 		if g.Image != "" {
@@ -99,7 +99,7 @@ func TestGamesListIsValidJSON(t *testing.T) {
 			done = 1
 		}
 		_ = i
-		rows = append(rows, [6]any{g.ID, g.Title, g.Tags, g.Sys, img, done})
+		rows = append(rows, [7]any{g.ID, g.Title, g.Tags, g.Sys, img, done, 0})
 	}
 	b, _ := json.Marshal(map[string]any{"rows": rows})
 	var want map[string]any
@@ -189,7 +189,7 @@ func TestThumbRemembersOriginals(t *testing.T) {
 	a := &App{dir: t.TempDir()}
 	small := filepath.Join(a.dir, "small.png")
 	writeNoisePNG(t, small, 300, 200)
-	if got := a.thumb(small, 480); got != small {
+	if got := a.thumb(small, 480, false); got != small {
 		t.Fatalf("a small picture got a copy: %s", got)
 	}
 	marks, _ := filepath.Glob(a.p("data", "thumbs", "*.orig"))
@@ -201,13 +201,13 @@ func TestThumbRemembersOriginals(t *testing.T) {
 	noted := filepath.Join(a.dir, "noted.png")
 	writeNoisePNG(t, noted, 1600, 1200)
 	st, _ := os.Stat(noted)
-	os.WriteFile(a.p("data", "thumbs", thumbKey(noted, st, 480)+".orig"), nil, 0o644)
-	if got := a.thumb(noted, 480); got != noted {
+	os.WriteFile(a.p("data", "thumbs", thumbKey(noted, st, 480, false)+".orig"), nil, 0o644)
+	if got := a.thumb(noted, 480, false); got != noted {
 		t.Fatalf("a picture noted as needing no copy got %s", got)
 	}
 	big := filepath.Join(a.dir, "big.png")
 	writeNoisePNG(t, big, 1600, 1200)
-	if got := a.thumb(big, 480); got == big || !exists(got) {
+	if got := a.thumb(big, 480, false); got == big || !exists(got) {
 		t.Fatalf("a large picture got no copy: %s", got)
 	}
 	if marks, _ := filepath.Glob(a.p("data", "thumbs", "*.orig")); len(marks) != 2 {

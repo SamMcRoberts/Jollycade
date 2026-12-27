@@ -150,7 +150,7 @@ function layout(reset) {
 }
 const tilePx = () => Math.ceil(S.tileW * 1.07 * devicePixelRatio); // the width tile pictures are asked for; 1.07: the tile in focus is drawn larger
 // A tile that scrolls away stops waiting for its picture, so the server can stop fetching it.
-function dropTile(t) { const im = t.querySelector('img'); if (im && !im.complete) { im.onerror = im.onload = null; im.removeAttribute('src'); } t.remove(); }
+function dropTile(t) { stopMotion(t); const im = t.querySelector('img'); if (im && !im.complete) { im.onerror = im.onload = null; im.removeAttribute('src'); } t.remove(); }
 // nearView runs fn the first time the element comes within a screen of being seen.
 const nearIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { nearIO.unobserve(e.target); const f = e.target._near; e.target._near = null; if (f) f(); } }, { rootMargin: '100% 0px' }) : null;
 function nearView(node, fn) { if (!nearIO) return fn(); node._near = fn; nearIO.observe(node); }
@@ -192,8 +192,46 @@ function renderTiles() {
   for (const [i, t] of S.tiles) if (i < first || i > last) { dropTile(t); S.tiles.delete(i); }
   for (let i = first; i <= last; i++) if (!S.tiles.has(i)) { const t = makeTile(i); S.tiles.set(i, t); grid.append(t); }
   for (const [i, t] of S.tiles) t.classList.toggle('sel', i === S.sel && S.zone === 'grid');
-  markLetter();
+  markLetter(); moveTiles();
 }
+/* Moving tiles (Settings > Games > Moving Tiles). A tile starts once the list has been still for
+   a moment, so holding the stick costs nothing, and stops as soon as it should no longer move.
+   r[6]: 1 an animated picture, 2 a video made for the tile, 3 the game's preview clip. Preview
+   clips are long and large, so only the highlighted tile plays one. */
+let motionT = 0;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function moveTiles() {
+  clearTimeout(motionT);
+  const mode = S.boot?.state.tileMotion, wanted = new Set();
+  if (mode && S.kind === 'games' && !S.stack.length && !S.session && !saver && !document.hidden && !scroller.hidden && !calm.matches) {
+    const top = scroller.scrollTop, h = scroller.clientHeight;
+    for (const [i, t] of S.tiles) {
+      const kind = S.rows[i]?.[6], sel = i === S.sel && S.zone === 'grid', y = Math.floor(i / S.cols) * S.rowH;
+      if (kind && (sel || mode === 'all' && kind !== 3 && y + S.tileH > top && y < top + h)) wanted.add(t);
+    }
+  }
+  for (const t of S.tiles.values()) if (t._mv && !wanted.has(t)) stopMotion(t);
+  if (wanted.size) motionT = setTimeout(() => { for (const t of wanted) if (!t._mv && t.isConnected) startMotion(t, S.rows[t.dataset.i]); }, 450);
+}
+function startMotion(t, r) {
+  const art = t.querySelector('.art'), clip = r[6] === 3, m = r[6] === 1 ? new Image() : el('video');
+  const src = 'img?id=' + r[0] + (clip ? '&k=video' : '&k=tile'), show = () => { m.classList.add('on'); art.classList.toggle('clip', clip); };
+  m.className = 'mv'; m.onerror = () => { if (m.isConnected) m.remove(); }; t._mv = m;
+  if (r[6] === 1) { m.alt = ''; m.onload = show; m.src = src; }
+  else { m.muted = true; m.loop = true; m.autoplay = true; m.playsInline = true; m.setAttribute('aria-hidden', 'true'); m.onplaying = show; }
+  if (clip) m.src = src;
+  // The page has only a few connections to the server and a playing video can hold on to one, so
+  // the short videos, many of which can be on screen, are fetched whole.
+  else if (r[6] === 2) fetch(src).then(x => x.ok ? x.blob() : Promise.reject()).then(b => { if (t._mv === m) m.src = m._url = URL.createObjectURL(b); }).catch(() => m.remove());
+  art.append(m);
+}
+function stopMotion(t) {
+  const m = t._mv; if (!m) return;
+  t._mv = null; m.onerror = m.onload = m.onplaying = null; m.remove(); t.querySelector('.art').classList.remove('clip');
+  if (m.pause) { m.pause(); m.removeAttribute('src'); m.load(); } else m.removeAttribute('src'); // lets go of the decoder
+  if (m._url) URL.revokeObjectURL(m._url);
+}
+document.addEventListener('visibilitychange', () => moveTiles());
 function ensureVisible(instant) {
   const row = Math.floor(S.sel / S.cols), top = row * S.rowH, h = scroller.clientHeight, pad = S.rowH * 0.25;
   let st = scroller.scrollTop;
@@ -360,14 +398,14 @@ function pushOverlay(node, opts = {}) {
   $('#overlays').append(node); S.stack.push(o);
   document.querySelector('main').inert = true; side.inert = true;
   select(o, opts.focus ? node.querySelector(opts.focus) : ovItems(o)[0]);
-  hints(); return o;
+  moveTiles(); hints(); return o;
 }
 function popOverlay(o) {
   const i = o ? S.stack.indexOf(o) : S.stack.length - 1; if (i < 0) return;
   const gone = S.stack.splice(i, 1)[0]; gone.node.remove(); gone.onClose?.(); if (gone.name === 'detail' && !S.session) setMarquee('');
   if (S.stack.length) { const t = S.stack[S.stack.length - 1]; select(t, t.cur && t.cur.isConnected ? t.cur : ovItems(t)[0]); }
   else { document.querySelector('main').inert = false; side.inert = false; applyFocus(); }
-  hints();
+  moveTiles(); hints();
 }
 const ovItems = o => [...o.node.querySelectorAll('button:not([disabled])')];
 // Selection is tracked here and drawn with a class: the window can lack keyboard focus when
@@ -1109,7 +1147,7 @@ const SECTIONS = [['general', 'General'], ['savers', 'Screensavers'], ['games', 
 let prevT = 0, padT = 0, secTok = 0;
 async function showSettings(keep) {
   S.zone = 'settings'; if (!keep) { S.setSec = 0; S.setCol = 0; S.setSel = 0; } S.kind = 'settings'; S.rows = []; S.lastKey = 'settings';
-  scroller.hidden = true; bar.hidden = true; $('#empty').hidden = true;
+  scroller.hidden = true; bar.hidden = true; $('#empty').hidden = true; moveTiles();
   $('#viewTitle').textContent = 'Settings'; $('#viewCount').textContent = '';
   sideBtns.forEach(b => b.classList.toggle('current', b.dataset.view === 'settings'));
   const box = $('#settings'); box.hidden = false;
@@ -1290,6 +1328,14 @@ async function renderSection() {
     });
     const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
     add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
+    add('Moving Tiles', { one: 'highlighted game', all: 'every game' }[b.state.tileMotion] || 'off', async () => {
+      const v = await choose('Moving Tiles', 'Which tiles play moving art from your Art Folder. A game without any plays its preview clip while it is highlighted.', [
+        ['Off', 'off', 'Every tile is still.'],
+        ['Highlighted Game', 'one', 'Only the one you stop on.'],
+        ['Every Game', 'all', 'All moving art on screen.']], b.state.tileMotion || 'off');
+      if (v === undefined) return;
+      await api('pref', { tileMotion: v }); await loadBoot(); moveTiles(); again(); // the owner may be back on the list already
+    });
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Hidden');
     add('Show or Hide Systems', ex.hiddenSystems ? ex.hiddenSystems + ' hidden' : '', async () => { await hideSystems(); again(); });
@@ -1473,6 +1519,7 @@ async function startSaver() {
   if (!r || !r.items.length || saver || S.session) { armIdle(); return; }
   const node = el('div', 'saver'); node.setAttribute('aria-hidden', 'true'); document.body.append(node);
   saver = { node, items: r.items, i: -1, t: 0, own: r.source !== 'games', attract: r.source === 'attract', at: Date.now() };
+  moveTiles();
   if (saver.attract) buildAttract(saver);
   api('log', { m: `screensaver started (${r.source}, ${r.items.length} ${r.items.length === 1 ? 'item' : 'items'})` }).catch(() => {});
   nextSaver();
@@ -1528,7 +1575,7 @@ function stopSaver(why) {
   if (!saver) return;
   api('log', { m: `screensaver ended after ${Math.round((Date.now() - saver.at) / 1000)}s by ${why || 'a game starting'}` }).catch(() => {});
   if (saver.attract && why !== 'opening a game') setMarquee('');
-  clearTimeout(saver.t); saver.node.remove(); saver = null; armIdle();
+  clearTimeout(saver.t); saver.node.remove(); saver = null; armIdle(); moveTiles();
 }
 
 /* ---------- hints ---------- */

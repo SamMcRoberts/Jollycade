@@ -334,7 +334,9 @@ func (a *App) scanPC() []*Game {
 		nS = len(s)
 		if art := a.artFolder(); art != "" {
 			for _, g := range s {
-				applyArt(g, func(g *Game, kind string, exts ...string) string { return artFile(art, g, kind, exts...) })
+				find := func(g *Game, kind string, exts ...string) string { return artFile(art, g, kind, exts...) }
+				applyArt(g, find)
+				applyTileMotion(g, find)
 			}
 		}
 		out = append(out, s...)

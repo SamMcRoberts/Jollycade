@@ -15,6 +15,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsg
 - The icon comes from `rsrc_windows_amd64.syso`, generated from `icon.ico` with `github.com/akavel/rsrc` (`rsrc -ico icon.ico -arch amd64`). Regenerate it only if you change the icon.
 - `go.mod` replaces `golang.org/x/sys` with its GitHub mirror at v0.28.0. That was for a build machine that could only reach GitHub. Remove the `replace` line if you prefer the normal module path.
 - The UI in `ui/` is embedded with `go:embed`. There is no JavaScript build step and no npm.
+- `ui/pdfjs/` holds Mozilla's pdf.js 3.11.174 as published on npm (`pdfjs-dist`, the two files `build/pdf.min.js` and `build/pdf.worker.min.js`, unchanged, with its Apache 2.0 licence). It draws guidebook pages and is loaded the first time a guidebook is opened. 3.11 is the last line that decodes JPEG 2000 scans, which the Internet Archive's PDFs use, without a separate WebAssembly file.
 
 ## Run without Windows (development)
 

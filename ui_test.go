@@ -639,7 +639,14 @@ func TestUIGuidebook(t *testing.T) {
 	shot("guidebook-1.png")
 	b.press("Beta (USA)")
 	b.untilDialog("Guidebook")
-	b.until("the reader to show the fetched copy", `(f => !!f && f.src.includes('guide?id=') && f.src.includes('&n=0'))(document.querySelector('#overlays .man-stage iframe'))`)
+	// drawn on the page itself, whole and inside the reader: no browser PDF viewer in a frame
+	b.until("the reader to draw the cover", `document.querySelectorAll('#overlays .man-stage canvas').length === 1 && document.querySelector('#overlays .man-page').textContent === 'Page 1 of 4'`)
+	if got := b.eval(`(() => { const s = document.querySelector('#overlays .man-stage').getBoundingClientRect(), c = document.querySelector('#overlays .man-stage canvas').getBoundingClientRect(); return !document.querySelector('#overlays iframe') && c.height > s.height - 2 && c.height <= s.height + 1 && c.width <= s.width && c.top >= s.top - 1 })()`); got != true {
+		t.Fatal("the cover is not fitted to the reader")
+	}
+	if !asked("/guide?id=") {
+		t.Fatal("the reader did not ask for the fetched copy")
+	}
 	if exists(a.guideFile(beta)) {
 		t.Fatal("looking saved it")
 	}
@@ -657,9 +664,24 @@ func TestUIGuidebook(t *testing.T) {
 	// read it, find another, and take the saved one away
 	b.press("Read Guidebook")
 	b.untilDialog("Guidebook")
-	b.until("the reader to show the saved one", `(f => !!f && f.src.includes('manual?id='))(document.querySelector('#overlays .man-stage iframe'))`)
+	b.until("the reader to draw the saved one", `document.querySelectorAll('#overlays .man-stage canvas').length === 1 && document.querySelector('#overlays .man-page').textContent === 'Page 1 of 4'`)
+	// Turning a page puts one finished view in place of another: from the press to the new
+	// pages there is never an empty reader, a frame, or the cover again. Watched every frame.
+	b.eval(`window.seen = []; window.watch = () => { const st = document.querySelector('#overlays .man-stage'); if (!st) return; seen.push(st.querySelectorAll('canvas').length + ':' + document.querySelector('#overlays .man-page').textContent + ':' + !!document.querySelector('#overlays iframe')); requestAnimationFrame(watch) }; watch()`)
 	b.press("Next Page")
-	b.until("page 2", `document.querySelector('#overlays .man-page').textContent === 'Page 2'`)
+	b.until("the open booklet", `document.querySelectorAll('#overlays .man-stage canvas').length === 2 && document.querySelector('#overlays .man-page').textContent === 'Pages 2 and 3 of 4'`)
+	if got := b.eval(`(() => { const s = document.querySelector('#overlays .man-stage').getBoundingClientRect(); return [...document.querySelectorAll('#overlays .man-stage canvas')].every(c => { const r = c.getBoundingClientRect(); return r.height > s.height - 2 && r.left >= s.left - 1 && r.right <= s.right + 1 }) })()`); got != true {
+		t.Fatal("the two pages are not fitted side by side")
+	}
+	shot("guidebook-3.png")
+	b.key("PageDown") // the bumpers turn pages too
+	b.until("the last page", `document.querySelector('#overlays .man-page').textContent === 'Page 4 of 4'`)
+	b.press("Next Page") // nothing after the last
+	b.key("PageUp")
+	b.until("back a view", `document.querySelector('#overlays .man-page').textContent === 'Pages 2 and 3 of 4'`)
+	if got := fmt.Sprint(b.eval(`[...new Set(seen)].join(' | ')`)); strings.Contains(got, "0:") || strings.Contains(got, "true") || strings.Contains(got, "Opening") {
+		t.Fatalf("while pages were turned the reader showed: %s", got)
+	}
 	b.press("Find Another")
 	b.untilDialog("Find a Guidebook")
 	b.press("Remove Saved Guidebook")
@@ -687,5 +709,52 @@ func TestUIGuidebook(t *testing.T) {
 	}
 	b.press("Close")
 	b.until("Beta's page", onPage)
+	b.clean()
+}
+
+// The mouse wheel in a long list (2.9.1): a notch glides the list one whole row and it stays
+// there. Before, the list scrolled freely and was then pulled to the nearest row, which
+// was back where it started whenever a notch was under half a row.
+func TestUIWheelScroll(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	roms := filepath.Join(filepath.Dir(a.dir), "roms")
+	for i := 0; i < 120; i++ {
+		p := filepath.Join(roms, "nes", fmt.Sprintf("Game %03d.nes", i))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("rom"), 0o644)
+	}
+	a.cfg.RomRoots = []string{roms}
+	games, unk := a.scanRoots([]string{roms}, nil)
+	a.setGames(games, unk)
+	a.st.Setup = true
+	b.open(url)
+	b.until("the list", `document.querySelectorAll('#grid .tile').length > 8 && S.rowH > 0`)
+	wheel := func(dy int) {
+		b.eval(fmt.Sprintf(`scroller.dispatchEvent(new WheelEvent('wheel', {deltaY: %d, bubbles: true, cancelable: true}))`, dy))
+	}
+	b.eval(`window.tops = []; (function w() { tops.push(scroller.scrollTop); requestAnimationFrame(w) })()`)
+	settled := func(rows int) string {
+		return fmt.Sprintf(`wheelTo === null && Math.abs(scroller.scrollTop - %d * S.rowH) < 1`, rows)
+	}
+	wheel(100)
+	b.until("one notch to land one row down", settled(1))
+	time.Sleep(400 * time.Millisecond) // the old settle came 160 ms after the last movement
+	if got := b.eval(settled(1)); got != true {
+		t.Fatalf("the list did not stay on the row: at %v of row height %v", b.eval(`scroller.scrollTop`), b.eval(`S.rowH`))
+	}
+	wheel(100)
+	wheel(100)
+	wheel(100)
+	b.until("three more notches to land three rows on", settled(4))
+	if got := b.eval(`tops.every((v, i) => i === 0 || v >= tops[i - 1] - 0.5)`); got != true {
+		t.Fatalf("the list moved backwards on the way down: %v", b.eval(`tops.filter((v, i) => i === 0 || v !== tops[i - 1]).map(Math.round).join(' ')`))
+	}
+	wheel(-100)
+	b.until("a notch back up", settled(3))
+	// the stick still works after the wheel, and takes over from it
+	wheel(100)
+	b.key("ArrowDown")
+	b.until("the stick's move to settle", `wheelTo === null`)
 	b.clean()
 }

@@ -198,20 +198,36 @@ function ensureVisible(instant) {
   const row = Math.floor(S.sel / S.cols), top = row * S.rowH, h = scroller.clientHeight, pad = S.rowH * 0.25;
   let st = scroller.scrollTop;
   if (top - pad < st) st = top - pad; else if (top + S.rowH + pad > st + h) st = top + S.rowH + pad - h;
+  wheelTo = null; // the stick takes over from a wheel glide
   if (instant) st = row === 0 ? 0 : Math.max(0, top - Math.floor((h / S.rowH - 1) / 2) * S.rowH - pad);
   scroller.scrollTop = Math.max(0, st);
 }
-let scrollRAF = 0, wheelAt = 0, snapT = 0;
-// After the mouse wheel stops, settle on a whole row so no tile is left cut in half under the bar.
-scroller.addEventListener('wheel', () => { wheelAt = Date.now(); }, { passive: true });
-scroller.addEventListener('scroll', () => {
-  clearTimeout(snapT);
-  snapT = setTimeout(() => {
-    if (Date.now() - wheelAt > 900 || !S.rowH) return;
-    const top = scroller.scrollTop, max = scroller.scrollHeight - scroller.clientHeight, t = Math.min(max, Math.round(top / S.rowH) * S.rowH);
-    if (top > 0 && top < max - 1 && Math.abs(t - top) > 1) scroller.scrollTo({ top: t, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  }, 160);
-}, { passive: true });
+let scrollRAF = 0;
+// The mouse wheel moves the list a whole row for each notch, and the list glides there. It
+// used to scroll freely and then settle on the nearest row once the wheel had been still for
+// a moment, which pulled the list back whenever a notch was less than half a row.
+let wheelTo = null, wheelSum = 0, wheelRAF = 0;
+function wheelGlide() {
+  wheelRAF = 0; if (wheelTo == null) return;
+  const d = wheelTo - scroller.scrollTop;
+  if (Math.abs(d) < 1) { scroller.scrollTop = wheelTo; wheelTo = null; return; }
+  const before = scroller.scrollTop; scroller.scrollTop = before + d * 0.28 + Math.sign(d) * 0.5; // eases in to the row; the half pixel keeps the last steps from stalling on rounding
+  if (scroller.scrollTop === before) { wheelTo = null; return; } // the end of the list
+  wheelRAF = requestAnimationFrame(wheelGlide);
+}
+scroller.addEventListener('wheel', e => {
+  if (!S.rowH || e.ctrlKey) return;
+  e.preventDefault();
+  if (wheelSum * e.deltaY < 0) wheelSum = 0; // turned round
+  wheelSum += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY; // lines and pages as pixels: a notch is about 100
+  const rows = Math.trunc(wheelSum / 50); if (!rows) return; // a touchpad's small steps add up to a row
+  wheelSum = 0;
+  const max = scroller.scrollHeight - scroller.clientHeight, from = wheelTo != null ? wheelTo : scroller.scrollTop;
+  const at = rows > 0 ? Math.floor(from / S.rowH + 0.01) : Math.ceil(from / S.rowH - 0.01); // from between rows, the first notch finishes the row
+  wheelTo = Math.max(0, Math.min(max, (at + Math.sign(rows) * Math.max(1, Math.round(Math.abs(rows) / 2))) * S.rowH));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { scroller.scrollTop = wheelTo; wheelTo = null; return; }
+  if (!wheelRAF) wheelRAF = requestAnimationFrame(wheelGlide);
+}, { passive: false });
 scroller.addEventListener('scroll', () => { if (!scrollRAF) scrollRAF = requestAnimationFrame(() => { scrollRAF = 0; renderTiles(); }); }, { passive: true });
 window.addEventListener('resize', () => layout(true));
 
@@ -348,7 +364,7 @@ function pushOverlay(node, opts = {}) {
 }
 function popOverlay(o) {
   const i = o ? S.stack.indexOf(o) : S.stack.length - 1; if (i < 0) return;
-  const gone = S.stack.splice(i, 1)[0]; gone.node.remove(); if (gone.name === 'detail' && !S.session) setMarquee('');
+  const gone = S.stack.splice(i, 1)[0]; gone.node.remove(); gone.onClose?.(); if (gone.name === 'detail' && !S.session) setMarquee('');
   if (S.stack.length) { const t = S.stack[S.stack.length - 1]; select(t, t.cur && t.cur.isConnected ? t.cur : ovItems(t)[0]); }
   else { document.querySelector('main').inert = false; side.inert = false; applyFocus(); }
   hints();
@@ -459,24 +475,75 @@ async function openControls(id) {
   const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Controls');
   const o = pushOverlay(wrap, { name: 'controls', onBack: () => popOverlay(o) }); b.onclick = () => popOverlay(o);
 }
-/* the reader: a guidebook on screen, a page at a time. extra: more buttons, [label, fn(overlay)] */
+/* the reader: a guidebook on screen. A PDF is drawn by pdf.js onto the page itself, each view
+   made to fit the screen: one page, or two side by side when the pages are upright and both
+   fit. The views either side of the one showing are drawn ahead, so turning a page swaps one
+   finished picture for another with nothing in between. extra: more buttons, [label, fn(overlay)] */
+let pdfLib = null;
+function loadPdfLib() {
+  return pdfLib || (pdfLib = new Promise((res, rej) => {
+    const sc = el('script'); sc.src = 'pdfjs/pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.js'; res(window.pdfjsLib); };
+    sc.onerror = () => { pdfLib = null; rej(new Error('the PDF reader did not load')); };
+    document.head.append(sc);
+  }));
+}
 function openReader(src, title, kind, extra = []) {
-  let page = 1;
+  let page = 1, pages = 0, two = false, doc = null, task = null, o = null;
+  const views = new Map(); // a view's first page -> the promise of it, drawn
   const dlg = el('div', 'dialog manual'); const head = el('div', 'man-head'); const where = el('span', 'man-page', '');
   head.append(el('h2', '', 'Guidebook'), el('span', 'man-title', title), where);
   const stage = el('div', 'man-stage');
-  const show = () => {
-    if (kind === 'pdf') { const f = el('iframe'); f.title = 'Guidebook for ' + title; f.src = `${src}&p=${page}#page=${page}&toolbar=0&navpanes=0&view=FitH`; stage.replaceChildren(f); where.textContent = 'Page ' + page; }
-    else { const im = new Image(); im.alt = 'Guidebook for ' + title; im.src = src; stage.replaceChildren(im); }
+  const count = p => two && p > 1 && p < pages ? 2 : 1; // the cover stands alone, then pairs
+  const after = p => p + count(p), before = p => two ? (p <= 2 ? 1 : p - 2) : p - 1;
+  const label = () => { where.textContent = !pages ? 'Opening…' : count(page) === 2 ? `Pages ${page} and ${page + 1} of ${pages}` : `Page ${page} of ${pages}`; };
+  const draw = first => {
+    if (!views.has(first)) views.set(first, (async () => {
+      const view = el('div', 'man-view'), n = count(first), W = stage.clientWidth, H = stage.clientHeight, dpr = devicePixelRatio || 1;
+      for (let i = 0; i < n; i++) {
+        const pg = await doc.getPage(first + i), size = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: Math.min(W / n / size.width, H / size.height) * dpr });
+        const c = el('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        c.style.width = Math.floor(vp.width / dpr) + 'px'; c.style.height = Math.floor(vp.height / dpr) + 'px';
+        await pg.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp }).promise;
+        view.append(c);
+      }
+      return view;
+    })());
+    return views.get(first);
   };
+  const frame = () => { const f = el('iframe'); f.title = 'Guidebook for ' + title; f.src = src + '#toolbar=0&navpanes=0&view=Fit'; stage.replaceChildren(f); where.textContent = ''; }; // pdf.js could not: the browser's own reader
+  const show = async () => {
+    label();
+    const want = page; let view;
+    try { view = await draw(want); } catch (e) { if (wrap.isConnected) frame(); return; }
+    if (!wrap.isConnected || want !== page) return; // closed, or turned again while this was drawn
+    stage.replaceChildren(view);
+    for (const k of [...views.keys()]) if (k < before(before(page)) || k > after(after(page))) views.delete(k);
+    if (after(page) <= pages) draw(after(page)).catch(() => { });
+    if (page > 1) draw(before(page)).catch(() => { });
+  };
+  const turn = d => { if (!pages) return; const to = d > 0 ? after(page) : before(page); if (to < 1 || to > pages || to === page) return; page = to; show(); };
   const btns = el('div', 'btns man-btns');
   const mk = (label, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); b.onclick = fn; btns.append(b); return b; };
-  if (kind === 'pdf') { mk('Previous Page', () => { if (page > 1) { page--; show(); } }); mk('Next Page', () => { page++; show(); }); }
-  let o; for (const [label, fn] of extra) mk(label, () => fn(o));
+  if (kind === 'pdf') { mk('Previous Page', () => turn(-1)); mk('Next Page', () => turn(1)); }
+  for (const [label, fn] of extra) mk(label, () => fn(o));
   mk('Close', () => popOverlay(o));
   dlg.append(head, stage, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Guidebook');
-  o = pushOverlay(wrap, { name: 'manual', cols: btns.children.length, onBack: () => popOverlay(o) }); show();
-  if (kind === 'pdf') select(o, ovItems(o)[1]);
+  o = pushOverlay(wrap, { name: 'manual', cols: btns.children.length, onBack: () => popOverlay(o) });
+  o.onPage = turn; o.onClose = () => { views.clear(); if (task) task.destroy(); };
+  if (kind !== 'pdf') { stage.classList.add('scroll'); const im = new Image(); im.alt = 'Guidebook for ' + title; im.src = src; stage.replaceChildren(im); return o; }
+  select(o, ovItems(o)[1]); label();
+  (async () => {
+    try {
+      const lib = await loadPdfLib(); if (!wrap.isConnected) return;
+      task = lib.getDocument({ url: src }); doc = await task.promise; if (!wrap.isConnected) return;
+      const first = (await doc.getPage(1)).getViewport({ scale: 1 });
+      // upright pages, and two of them fit side by side at full height: show them as an open booklet
+      two = doc.numPages > 2 && first.height > first.width * 1.1 && 2 * first.width * (stage.clientHeight / first.height) <= stage.clientWidth;
+      pages = doc.numPages; show();
+    } catch (e) { if (wrap.isConnected) frame(); }
+  })();
   return o;
 }
 /* the game's own guidebook. more: what Find Another does, when the game can have one found */
@@ -1426,6 +1493,7 @@ function act(a) {
     else if (a === 'back') top.onBack?.();
     else if (a === 'exit') top.onExit?.();
     else if (a === 'start') top.start?.();
+    else if (a === 'pgup' || a === 'prev') top.onPage?.(-1); else if (a === 'pgdn' || a === 'next') top.onPage?.(1); // the bumpers and shoulder buttons turn a guidebook's pages
     return;
   }
   if (MOVES[a]) tone();

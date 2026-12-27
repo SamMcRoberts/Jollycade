@@ -1,7 +1,7 @@
 {
-  "version": "2.99.6",
-  "zip": "Jollycade-2.99.6.zip",
-  "sha256": "7475b4689f298aa4b9612f8ef3c180e9027da1c22fb47a57ecb900ef0c9487f6",
-  "size": 4998523,
-  "notes": ["Test build of 3.0 from branch v3: PS3 games no longer hold the screen: Windows key and Exit work."]
+  "version": "2.99.7",
+  "zip": "Jollycade-2.99.7.zip",
+  "sha256": "2d3230e1f7304e8f2bf289e7045d27de62e1ea17e6398cc712250ee09baafe71",
+  "size": 4999892,
+  "notes": ["Test build of 3.0 from branch v3: PS3 games start without the long shader wait."]
 }

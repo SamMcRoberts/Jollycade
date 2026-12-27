@@ -106,10 +106,12 @@ func (a *App) hasGamesFor(emu string) bool {
 func (a *App) installStandalones() (problems []string) {
 	for _, id := range []string{"pcsx2", "rpcs3", "eden"} {
 		e := standalones[id]
-		if exists(a.standaloneExe(e)) || !a.hasGamesFor(id) {
+		dir := a.standaloneDir(e)
+		// wanted: there are games for it, or the owner has already made its folder (for a
+		// BIOS, keys or system software) ahead of the games
+		if exists(a.standaloneExe(e)) || !(a.hasGamesFor(id) || exists(dir)) {
 			continue
 		}
-		dir := a.standaloneDir(e)
 		a.status("Downloading " + e.name + "…")
 		tag, err := e.install(a, dir)
 		if err == nil {
@@ -122,6 +124,16 @@ func (a *App) installStandalones() (problems []string) {
 			if exe != "" {
 				a.setStandaloneExe(e, exe)
 				logf("update: %s %s installed at %s", e.name, tag, exe)
+				if e.layout != nil {
+					e.layout(dir, filepath.Dir(exe))
+				}
+				if e.prepare != nil && (e.needs == nil || len(e.needs(dir, filepath.Dir(exe))) == 0) { // now, not in front of the first game
+					a.status("Setting up " + e.name + "…")
+					if err := e.prepare(dir, filepath.Dir(exe)); err != nil {
+						logf("update: %s set up: %v", e.name, err)
+						problems = append(problems, e.name+": "+err.Error())
+					}
+				}
 				continue
 			}
 			err = fmt.Errorf("%s was not in the download", e.exe)
@@ -171,7 +183,12 @@ func (a *App) relAsset(rels []ghRelease, repo, dir string, pick func(name string
 
 func installPCSX2(a *App, dir string) (string, error) {
 	// pcsx2-v2.8.2-windows-x64-Qt.7z, beside an installer and a symbols archive
-	return a.ghAsset("PCSX2/pcsx2", dir, pcsx2Asset)
+	// the list of releases is all nightly builds: the one marked latest is the stable one
+	r, err := ghLatest("PCSX2/pcsx2")
+	if err != nil {
+		return "", err
+	}
+	return a.relAsset([]ghRelease{r}, "PCSX2/pcsx2", dir, pcsx2Asset)
 }
 
 func pcsx2Asset(n string) bool {
@@ -295,29 +312,53 @@ func rpcs3Prepare(home, dir string) error {
 	if pup == "" {
 		return errors.New("the PS3 system software is not installed: put PS3UPDAT.PUP in " + home)
 	}
-	cmd := exec.Command(filepath.Join(dir, "rpcs3.exe"), "--installfw", pup)
+	// --headless: with its window RPCS3 asks and reports in dialogs, and without --headless
+	// it refuses to install when told --no-gui (rpcs3.cpp).
+	cmd := exec.Command(filepath.Join(dir, "rpcs3.exe"), "--headless", "--installfw", pup)
 	cmd.Dir = dir
 	procAttr(cmd)
 	logf("rpcs3: installing the PS3 system software from %s", pup)
-	done := make(chan error, 1)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		if err != nil {
-			return fmt.Errorf("RPCS3 could not install the PS3 system software: %v", err)
+	// It may not close by itself when it has finished: once the files are there and have
+	// stopped arriving, it is closed.
+	last, quiet := -1, 0
+	tick := time.NewTicker(rpcs3Poll)
+	defer tick.Stop()
+	for end := time.Now().Add(10 * time.Minute); ; {
+		select {
+		case err := <-done:
+			if !rpcs3Firmware(dir) {
+				return fmt.Errorf("RPCS3 closed without installing the PS3 system software (%v)", err)
+			}
+			return nil
+		case <-tick.C:
+			ents, _ := os.ReadDir(filepath.Join(dir, "dev_flash", "sys", "external"))
+			if len(ents) > 0 && len(ents) == last {
+				quiet++
+			} else {
+				quiet = 0
+			}
+			last = len(ents)
+			if quiet >= 10 {
+				cmd.Process.Kill()
+				<-done
+				logf("rpcs3: system software in place (%d modules), RPCS3 closed", last)
+				return nil
+			}
+			if time.Now().After(end) {
+				cmd.Process.Kill()
+				<-done
+				return errors.New("RPCS3 did not finish installing the PS3 system software")
+			}
 		}
-	case <-time.After(10 * time.Minute):
-		cmd.Process.Kill()
-		return errors.New("RPCS3 did not finish installing the PS3 system software")
 	}
-	if !rpcs3Firmware(dir) {
-		return errors.New("RPCS3 closed without installing the PS3 system software")
-	}
-	return nil
 }
+
+var rpcs3Poll = time.Second
 
 // ---------- Eden ----------
 

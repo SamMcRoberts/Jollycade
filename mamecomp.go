@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -52,6 +53,30 @@ var apple2Keys = func() map[string]machineKey {
 	return m
 }()
 
+// appleGSKeys is the Apple IIGS keyboard, by the same names.
+var appleGSKeys = func() map[string]machineKey {
+	m := map[string]machineKey{}
+	for port, row := range [][]string{ // by bit; "" is a key that has no use here
+		{"a  A", "s  S", "d  D", "f  F", "h  H", "g  G", "z  Z", "x  X", "c  C", "v  V", "", "b  B", "q  Q", "w  W", "e  E", "r  R"},
+		{"y  Y", "t  T", "1  !", "2  @", "3  #", "4  $", "6  ^", "5  %", "=  +", "9  (", "7  &", "-  _", "8  *", "0  )", "]  }", "o  O"},
+		{"u  U", "[  {", "i  I", "p  P", "Return", "l  L", "j  J", "'  \"", "k  K", ";  :", "\\  |", ",  <", "/  ?", "n  N", "m  M", ".  >"},
+		{"Tab", "Space", "`  ~", "Backspace", "", "Esc", "Control", "Command / Open Apple", "Shift", "", "Option / Solid Apple", "Left Arrow", "Right Arrow", "Down Arrow", "Up Arrow"},
+	} {
+		for bit, field := range row {
+			if field == "" {
+				continue
+			}
+			name, _, _ := strings.Cut(field, "  ")
+			if n := map[string]string{"Up Arrow": "up", "Down Arrow": "down", "Left Arrow": "left", "Right Arrow": "right", "Control": "ctrl",
+				"Backspace": "delete", "Command / Open Apple": "command", "Option / Solid Apple": "option"}[name]; n != "" {
+				name = n
+			}
+			m[strings.ToLower(name)] = machineKey{":macadb:KEY" + strconv.Itoa(port), 1 << bit, field}
+		}
+	}
+	return m
+}()
+
 // panelCodes: the control panel and pads as MAME names them, the stick as both a stick and a d-pad.
 var panelCodes = map[string]string{
 	"up": "JOYCODE_1_HAT1UP OR JOYCODE_1_YAXIS_UP_SWITCH", "down": "JOYCODE_1_HAT1DOWN OR JOYCODE_1_YAXIS_DOWN_SWITCH",
@@ -67,8 +92,9 @@ var panelKeys = map[string]string{"x": "space", "y": "return", "lb": "1", "rb": 
 
 // compGame is what computers.json says about one game.
 type compGame struct {
-	Start []string          `json:"start"` // "<seconds after power on> <key, button 1, button 2, stick left...>"
+	Start []string          `json:"start"` // "<seconds after power on> <key, button 1, mouse button, stick left...>"
 	Keys  map[string]string `json:"keys"`  // panel control -> key; "" for none
+	Mouse int               `json:"mouse"` // how fast the stick moves the mouse, 1 to 255; 0 for the usual
 }
 
 // compGameFor reads the game's entry from computers.json: {"<system>": {"<title>": {...}}}.
@@ -116,9 +142,14 @@ func (a *App) mameRomDirs() []string {
 func (a *App) machineArgs(g *Game, sys *System, resume bool) []string {
 	args := []string{sys.Machine, "-rompath", strings.Join(a.mameRomDirs(), ";"), "-skip_gameinfo"}
 	args = append(append(args, sys.Media...), g.Path)
-	args = append(args, "-statename", mameStateName(g),
-		"-cfg_directory", filepath.Join(a.cfg.MameDir, "cfg", sys.ID, gameID(g.Path)))
+	cfg := filepath.Join(a.cfg.MameDir, "cfg", sys.ID, gameID(g.Path))
+	args = append(args, "-statename", mameStateName(g), "-cfg_directory", cfg)
 	cg := a.compGameFor(g)
+	if sys.Mouse {
+		if err := setMouseSpeed(filepath.Join(cfg, sys.Machine+".cfg"), sys.Machine, cg.Mouse); err != nil {
+			logf("mame: mouse speed for %s: %v", g.Title, err)
+		}
+	}
 	dir := a.p("data", "mame")
 	os.MkdirAll(dir, 0o755)
 	if err := os.WriteFile(filepath.Join(dir, "jollycade.cfg"), a.machineControls(sys, cg), 0o644); err != nil {
@@ -126,6 +157,7 @@ func (a *App) machineArgs(g *Game, sys *System, resume bool) []string {
 	} else {
 		args = append(args, "-ctrlrpath", dir, "-ctrlr", "jollycade")
 	}
+	resume = resume && !sys.NoResume
 	if resume {
 		args = append(args, "-autosave")
 	}
@@ -149,10 +181,42 @@ func (a *App) machineArgs(g *Game, sys *System, resume bool) []string {
 func (a *App) machineControls(sys *System, cg compGame) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "    <system name=\"%s\">\n        <input>\n", sys.Machine)
-	// a stick that reports as a d-pad moves the joystick too
-	for _, ax := range [][3]string{{"X", "LEFT", "RIGHT"}, {"Y", "UP", "DOWN"}} {
-		fmt.Fprintf(&b, "            <port type=\"P1_AD_STICK_%s\">\n                <newseq type=\"decrement\">KEYCODE_%s OR JOYCODE_1_HAT1%s</newseq>\n                <newseq type=\"increment\">KEYCODE_%s OR JOYCODE_1_HAT1%s</newseq>\n            </port>\n",
-			ax[0], ax[1], ax[1], ax[2], ax[2])
+	// the pads keep their numbers whatever else is plugged in: a flight stick or the Polycade Yoke can
+	// come first and would be joystick 1
+	for n := 1; n <= 2; n++ {
+		fmt.Fprintf(&b, "            <mapdevice device=\"XInput Player %d\" controller=\"JOYCODE_%d\" />\n", n, n)
+	}
+	if !sys.Mouse {
+		// a stick that reports as a d-pad moves the joystick too
+		for _, ax := range [][3]string{{"X", "LEFT", "RIGHT"}, {"Y", "UP", "DOWN"}} {
+			writeSeqs(&b, "P1_AD_STICK_"+ax[0], "", "KEYCODE_"+ax[1]+" OR JOYCODE_1_HAT1"+ax[1], "KEYCODE_"+ax[2]+" OR JOYCODE_1_HAT1"+ax[2])
+		}
+	} else {
+		// MAME counts the mouse as player 1, so the joysticks are players 2 and 3 and would answer to
+		// the second and third pad. The first stick moves the mouse too: some games use only that.
+		for pad := 1; pad <= 2; pad++ {
+			p, j := "P"+strconv.Itoa(pad+1)+"_", "JOYCODE_"+strconv.Itoa(pad)+"_"
+			writeSeqs(&b, p+"AD_STICK_X", j+"XAXIS", j+"HAT1LEFT", j+"HAT1RIGHT")
+			writeSeqs(&b, p+"AD_STICK_Y", j+"YAXIS", j+"HAT1UP", j+"HAT1DOWN")
+		}
+		var x, y, click string
+		for m := 1; m <= 4; m++ { // a trackball can be any of the mice Windows lists
+			c := " OR MOUSECODE_" + strconv.Itoa(m) + "_"
+			x, y, click = x+c+"XAXIS", y+c+"YAXIS", click+c+"BUTTON1"
+		}
+		writeSeqs(&b, "P1_MOUSE_X", strings.TrimPrefix(x, " OR "), panelCodes["left"], panelCodes["right"])
+		writeSeqs(&b, "P1_MOUSE_Y", strings.TrimPrefix(y, " OR "), panelCodes["up"], panelCodes["down"])
+		writeButton(&b, ":macadb:MOUSE0", "P1_BUTTON1", 1, "JOYCODE_1_BUTTON1"+click)
+	}
+	// MAME gives the joysticks' buttons codes of their own, all from the first pad
+	for pad, codes := range [][2]string{{"KEYCODE_0PAD OR JOYCODE_1_BUTTON1", "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2"}, {"JOYCODE_2_BUTTON1", "JOYCODE_2_BUTTON2"}} {
+		player := pad + 1
+		if sys.Mouse {
+			player++
+		}
+		for n, c := range codes {
+			writeButton(&b, ":gameio:joy:joystick_buttons", fmt.Sprintf("P%d_BUTTON%d", player, n+1), 16<<(2*pad+n), c)
+		}
 	}
 	if sys.Keys != nil {
 		codes := map[machineKey]string{} // two controls can type one key
@@ -192,10 +256,69 @@ func (a *App) machineControls(sys *System, cg compGame) []byte {
 	return []byte(base[:i] + b.String() + base[i:])
 }
 
+const usualMouseSpeed = 8 // slow enough to click a small button
+
+var mousePorts = regexp.MustCompile(`(?s)[ \t]*<port tag=":macadb:MOUSE[12]"[^>]*(/>|>.*?</port>)\r?\n?`)
+
+// setMouseSpeed says how fast the stick moves the mouse. MAME takes that only from the settings it
+// keeps for the game itself, so it goes in there, and the rest of what MAME keeps stays as it is.
+func setMouseSpeed(file, machine string, speed int) error {
+	if speed < 1 || speed > 255 {
+		speed = usualMouseSpeed
+	}
+	var ports strings.Builder
+	for i, axis := range []string{"X", "Y"} {
+		fmt.Fprintf(&ports, "            <port tag=\":macadb:MOUSE%d\" type=\"P1_MOUSE_%s\" mask=\"255\" defvalue=\"0\" keydelta=\"%d\" />\n", i+1, axis, speed)
+	}
+	old, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	head, rest, ok := strings.Cut(mousePorts.ReplaceAllString(string(old), ""), `<system name="`+machine+`">`)
+	if ok {
+		head += `<system name="` + machine + `">`
+	}
+	game, tail, closed := strings.Cut(rest, "</system>")
+	switch before, after, hasInput := strings.Cut(game, "<input>"); {
+	case ok && closed && hasInput:
+		game = before + "<input>\n" + ports.String() + strings.TrimLeft(after, "\r\n")
+	case ok && closed:
+		game = "\n        <input>\n" + ports.String() + "        </input>" + game
+	default: // MAME has kept nothing for this computer yet
+		head, game = "<?xml version=\"1.0\"?>\n<mameconfig version=\"10\">\n    <system name=\""+machine+"\">", "\n        <input>\n"+ports.String()+"        </input>\n    "
+		tail = "\n</mameconfig>\n"
+	}
+	now := head + game + "</system>" + tail
+	if now == string(old) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(file, []byte(now), 0o644)
+}
+
+// writeSeqs maps one kind of control; "" leaves that part of it as MAME has it.
+func writeSeqs(b *strings.Builder, port, standard, decrement, increment string) {
+	fmt.Fprintf(b, "            <port type=\"%s\">\n", port)
+	for _, q := range [][2]string{{"standard", standard}, {"decrement", decrement}, {"increment", increment}} {
+		if q[1] != "" {
+			fmt.Fprintf(b, "                <newseq type=\"%s\">%s</newseq>\n", q[0], q[1])
+		}
+	}
+	b.WriteString("            </port>\n")
+}
+
+// writeButton maps one button by its place in the machine, for those with codes of their own.
+func writeButton(b *strings.Builder, tag, port string, mask int, codes string) {
+	fmt.Fprintf(b, "            <port tag=\"%s\" type=\"%s\" mask=\"%d\" defvalue=\"0\">\n                <newseq type=\"standard\">%s</newseq>\n            </port>\n", tag, port, mask, codes)
+}
+
 // hostKey keeps a real keyboard's own key working beside the panel.
 func hostKey(k machineKey) string {
 	name, _, _ := strings.Cut(k.field, "  ")
 	if n := map[string]string{"Return": "ENTER", "Delete": "BACKSPACE", "↑": "UP", "↓": "DOWN", "←": "LEFT", "→": "RIGHT", "Control": "LCONTROL",
+		"Up Arrow": "UP", "Down Arrow": "DOWN", "Left Arrow": "LEFT", "Right Arrow": "RIGHT", "Command / Open Apple": "LALT", "Option / Solid Apple": "RALT", "Shift": "LSHIFT",
 		"\\": "BACKSLASH", "=": "EQUALS", "-": "MINUS", "`": "TILDE", "[": "OPENBRACE", "]": "CLOSEBRACE", "'": "QUOTE", ";": "COLON",
 		",": "COMMA", ".": "STOP", "/": "SLASH"}[name]; n != "" {
 		name = n
@@ -249,7 +372,14 @@ func startScript(sys *System, steps []string) string {
 		what = strings.ToLower(strings.TrimSpace(what))
 		switch {
 		case what == "button 1" || what == "button 2":
-			add(":gameio:joy:joystick_buttons", "P1 Button "+what[7:], 1)
+			player := "P1 "
+			if sys.Mouse { // see machineControls
+				player = "P2 "
+			}
+			add(":gameio:joy:joystick_buttons", player+"Button "+what[7:], 1)
+			hold = 0.25
+		case what == "mouse button" && sys.Mouse:
+			add(":macadb:MOUSE0", "Mouse Button 0", 1)
 			hold = 0.25
 		case strings.HasPrefix(what, "stick "):
 			x, y := 128, 128

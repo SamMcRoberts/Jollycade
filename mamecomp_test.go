@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,10 @@ func TestComputerGamesKeepTheirOwnState(t *testing.T) {
 	if s := argAfter(a.machineArgs(drol, sys, false), "-autoboot_script"); s == "(none)" {
 		t.Error("no start keys for a fresh start when a resume point exists")
 	}
+	gs := &Game{Sys: "apple2gs", Title: "Paperboy", Path: filepath.Join(a.dir, "apple2gs", "Paperboy.2mg")}
+	if slices.Contains(a.machineArgs(gs, systemByID["apple2gs"], true), "-autosave") {
+		t.Error("a IIGS game is resumed, which MAME can't do")
+	}
 	if got := mameStateName(&Game{Sys: "arcade", Path: "x/dkong.zip"}); got != "dkong" {
 		t.Errorf("an arcade game's resume point moved to %q", got)
 	}
@@ -110,6 +115,9 @@ func TestComputerControls(t *testing.T) {
 	if len(c.Systems) != 1 || c.Systems[0].Name != "apple2ee" {
 		t.Fatalf("systems: %+v", c.Systems)
 	}
+	if x := string(a.machineControls(sys, compGame{})); !strings.Contains(x, `<mapdevice device="XInput Player 1" controller="JOYCODE_1" />`) {
+		t.Error("another stick plugged in would take the first pad's place")
+	}
 	k := keys(c)
 	if k["space"] != "KEYCODE_SPACE OR JOYCODE_1_BUTTON3" || k["return"] != "KEYCODE_ENTER OR JOYCODE_1_BUTTON4 OR JOYCODE_1_START" {
 		t.Errorf("default keys: %q", k)
@@ -125,11 +133,90 @@ func TestComputerControls(t *testing.T) {
 		t.Errorf("a game's own keys: %q", k)
 	}
 	sys = systemByID["apple2gs"]
-	for _, p := range read(compGame{}).Systems[1].Ports {
-		if p.Type == "KEYBOARD" {
-			t.Error("IIe keys on a IIGS")
+	seqs := map[string]string{}
+	for _, p := range read(compGame{Keys: map[string]string{"a": "Command"}}).Systems[1].Ports {
+		seqs[p.Type+p.Tag+strconv.Itoa(p.Mask)] = strings.Join(p.Seq, " | ")
+	}
+	// the mouse is MAME's player 1 there: the first pad has to move joystick 1 all the same
+	for port, want := range map[string]string{
+		"P2_AD_STICK_X0": "JOYCODE_1_XAXIS | JOYCODE_1_HAT1LEFT | JOYCODE_1_HAT1RIGHT", "P2_BUTTON2:gameio:joy:joystick_buttons32": "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2",
+		"P3_BUTTON1:gameio:joy:joystick_buttons64": "JOYCODE_2_BUTTON1",
+		"KEYBOARD:macadb:KEY3128":                  "KEYCODE_LALT OR JOYCODE_1_BUTTON1", "KEYBOARD:macadb:KEY32": "KEYCODE_SPACE OR JOYCODE_1_BUTTON3",
+	} {
+		if seqs[port] != want {
+			t.Errorf("IIGS %s: %q, want %q", port, seqs[port], want)
 		}
 	}
+	if m := seqs["P1_MOUSE_X0"]; !strings.Contains(m, "JOYCODE_1_XAXIS_LEFT_SWITCH") || !strings.Contains(m, "MOUSECODE_4_XAXIS") {
+		t.Errorf("IIGS mouse: %q", m)
+	}
+	if m := seqs["P1_BUTTON1:macadb:MOUSE01"]; !strings.HasPrefix(m, "JOYCODE_1_BUTTON1 OR MOUSECODE_1_BUTTON1") {
+		t.Errorf("IIGS mouse button: %q", m)
+	}
+}
+
+// The stick's mouse speed goes into the settings MAME keeps for the game, beside what is there.
+func TestComputerMouseSpeed(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "x", "apple2gs.cfg")
+	speeds := func() (x, y string) {
+		t.Helper()
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c struct {
+			Systems []struct {
+				Ports []struct {
+					Type  string `xml:"type,attr"`
+					Speed string `xml:"keydelta,attr"`
+				} `xml:"input>port"`
+			} `xml:"system"`
+		}
+		if err := xml.Unmarshal(b, &c); err != nil {
+			t.Fatalf("%v in\n%s", err, b)
+		}
+		for _, s := range c.Systems {
+			for _, p := range s.Ports {
+				if p.Type == "P1_MOUSE_X" {
+					x += p.Speed
+				} else if p.Type == "P1_MOUSE_Y" {
+					y += p.Speed
+				}
+			}
+		}
+		return
+	}
+	set := func(speed int, want string) {
+		t.Helper()
+		if err := setMouseSpeed(f, "apple2gs", speed); err != nil {
+			t.Fatal(err)
+		}
+		if x, y := speeds(); x != want || y != want {
+			t.Errorf("speed %d: %q and %q, want %q", speed, x, y, want)
+		}
+	}
+	set(0, "8")
+	set(16, "16")
+	set(9999, "8")
+	putFile(t, f, `<?xml version="1.0"?>
+<mameconfig version="10">
+    <system name="default" />
+    <system name="apple2gs">
+        <input>
+            <keyboard tag=":macadb" enabled="1" />
+            <port tag=":macadb:MOUSE1" type="P1_MOUSE_X" mask="255" defvalue="0" keydelta="3">
+                <newseq type="standard">NONE</newseq>
+            </port>
+        </input>
+        <video><target index="0" view="mine" /></video>
+    </system>
+</mameconfig>`)
+	set(16, "16")
+	if b, _ := os.ReadFile(f); !strings.Contains(string(b), `view="mine"`) || !strings.Contains(string(b), "<keyboard") {
+		t.Errorf("the game's other settings were lost:\n%s", b)
+	}
+	putFile(t, f, `<mameconfig version="10"><system name="apple2gs"><video /></system></mameconfig>`)
+	set(5, "5")
 }
 
 func TestComputerStartKeys(t *testing.T) {
@@ -144,6 +231,15 @@ func TestComputerStartKeys(t *testing.T) {
 	for _, bad := range []string{"", "Space", "x Space", "-1 Space", "9999 Space", "NaN Space", "5 stick sideways", "5 button 3", `5 "]] os.exit()`} {
 		if got := startScript(sys, []string{bad}); got != "" {
 			t.Errorf("step %q was taken", bad)
+		}
+	}
+	if got := startScript(sys, []string{"5 mouse button"}); got != "" {
+		t.Error("a mouse on an Apple IIe")
+	}
+	lua = startScript(systemByID["apple2gs"], []string{"5 mouse button", "8 button 1", "9 Command"})
+	for _, want := range []string{`{":macadb:MOUSE0","Mouse Button 0",1}`, `{":gameio:joy:joystick_buttons","P2 Button 1",1}`, `{":macadb:KEY3","Command / Open Apple",1}`} {
+		if !strings.Contains(lua, want) {
+			t.Errorf("no %s in\n%s", want, lua)
 		}
 	}
 	a := compApp(t)

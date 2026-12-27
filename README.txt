@@ -620,6 +620,7 @@ CONTROLS
   In a game: press Exit (the Home/guide button), or hold Start + Select for a second, to open
   the pause menu: Return to Game, Save State (4 slots), Load State, Restart Game, Exit Game.
   A keyboard works too: arrows, Enter, Esc, / to search, F to favorite.
+  Shift and a letter jumps to the first game under that letter.
   In a RetroArch game, Esc does not quit (the Exit button sends it on some cabinets). Without
   a control panel, F1 opens RetroArch's own menu, which can close the game.
 

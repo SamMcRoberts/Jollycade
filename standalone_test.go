@@ -401,6 +401,10 @@ func TestRPCS3Pads(t *testing.T) {
 func TestRPCS3Borderless(t *testing.T) {
 	in := "Core:\n  PPU Decoder: Recompiler (LLVM)\nVideo:\n  Renderer: Vulkan\n  Exclusive Fullscreen Mode: Automatic\n  Frame limit: Auto\n"
 	out := string(reRPCS3Exclusive.ReplaceAll([]byte(in), []byte("${1}Disable")))
+	sh := "Video:\n  Shader Mode: Async Recompiler with Shader Interpreter\n  Shader Precision: Auto\n"
+	if got := string(reRPCS3Shader.ReplaceAll([]byte(sh), []byte("${1}Async Recompiler (multi-threaded)"))); got != "Video:\n  Shader Mode: Async Recompiler (multi-threaded)\n  Shader Precision: Auto\n" {
+		t.Errorf("shader mode:\n%s", got)
+	}
 	if out != strings.Replace(in, "Mode: Automatic", "Mode: Disable", 1) {
 		t.Errorf("got:\n%s", out)
 	}

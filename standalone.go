@@ -370,14 +370,19 @@ func rpcs3Prepare(home, dir string, g *Game) error {
 	// Ctrl+Alt+Del). Borderless full screen looks the same and lets them through.
 	cfgFile := filepath.Join(dir, "config", "config.yml")
 	if b, err := os.ReadFile(cfgFile); err == nil {
-		if now := reRPCS3Exclusive.ReplaceAll(b, []byte("${1}Disable")); !bytes.Equal(now, b) {
+		now := reRPCS3Exclusive.ReplaceAll(b, []byte("${1}Disable"))
+		// With the shader interpreter RPCS3 builds thousands of interpreter variants before
+		// every start of every game ("Precompiling shader interpreter variants", minutes on a
+		// cabinet's graphics). Without it shaders are built as a game first uses them and kept.
+		now = reRPCS3Shader.ReplaceAll(now, []byte("${1}Async Recompiler (multi-threaded)"))
+		if !bytes.Equal(now, b) {
 			if err := writeFileAtomic(cfgFile, now); err != nil {
 				return err
 			}
 		}
 	} else {
 		os.MkdirAll(filepath.Dir(cfgFile), 0o755)
-		if err := writeFileAtomic(cfgFile, []byte("Video:\n  Exclusive Fullscreen Mode: Disable\n")); err != nil {
+		if err := writeFileAtomic(cfgFile, []byte("Video:\n  Shader Mode: Async Recompiler (multi-threaded)\n  Exclusive Fullscreen Mode: Disable\n")); err != nil {
 			return err
 		}
 	}
@@ -506,6 +511,8 @@ func rpcs3Headless(dir string, args []string, files func() int) error {
 }
 
 var rpcs3Poll = time.Second
+
+var reRPCS3Shader = regexp.MustCompile(`(?m)^(\s*Shader Mode:\s*)(Async Recompiler with Shader Interpreter|Shader Interpreter only)\s*$`)
 
 var reRPCS3Exclusive = regexp.MustCompile(`(?m)^(\s*Exclusive Fullscreen Mode:\s*)(Automatic|Enable)\s*$`)
 

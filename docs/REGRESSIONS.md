@@ -21,6 +21,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Data race on the running session; a game's end signalled before its session was cleared | 2.1.0, #7 | `TestPCSession` under `-race` |
 | Blank tiles and set names on a Polycade (its game list unused) | 2.1.0, #1 | `TestPolycadeGameList`, `TestPolycadeGameListYieldsToGamelist`, `TestPolycadeGameListOff` |
 | Tile Pictures setting lost or not reported | 2.1.0, #2 | `TestTileFillPref`, `TestUILibraryAndSettings` |
+| Every game marquee drawn with a black border, even one made to the size of the display | after 2.9.2 | `TestUIMarqueeFill`, `TestMarqueeFillPref` |
 | Stutter from full-size artwork in tiles | 2.1.0, #3 | `TestThumbs` |
 | A marquee clip taken for a game's preview video; stale marquee from the browser cache | 2.1.0, #8 | `TestMarqueeMotion`, `TestMarqueeVideoIsNoPreview` |
 | The self-update installing a download that is not the published one, or under a running game | 2.2.0 | `TestUpdateCheck`, `TestUpdateInstall`, `TestUpdateRoutes` |

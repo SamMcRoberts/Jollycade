@@ -21,7 +21,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Data race on the running session; a game's end signalled before its session was cleared | 2.1.0, #7 | `TestPCSession` under `-race` |
 | Blank tiles and set names on a Polycade (its game list unused) | 2.1.0, #1 | `TestPolycadeGameList`, `TestPolycadeGameListYieldsToGamelist`, `TestPolycadeGameListOff` |
 | Tile Pictures setting lost or not reported | 2.1.0, #2 | `TestTileFillPref`, `TestUILibraryAndSettings` |
-| Every game marquee drawn with a black border, even one made to the size of the display | after 2.9.2 | `TestUIMarqueeFill`, `TestMarqueeFillPref` |
+| Every game marquee drawn with a black border, even one made to the size of the display | 3.1.0, #38 | `TestUIMarqueeFill`, `TestMarqueeFillPref` |
 | Stutter from full-size artwork in tiles | 2.1.0, #3 | `TestThumbs` |
 | A marquee clip taken for a game's preview video; stale marquee from the browser cache | 2.1.0, #8 | `TestMarqueeMotion`, `TestMarqueeVideoIsNoPreview` |
 | The self-update installing a download that is not the published one, or under a running game | 2.2.0 | `TestUpdateCheck`, `TestUpdateInstall`, `TestUpdateRoutes` |
@@ -103,5 +103,5 @@ Windows-only code: window focus, real emulators, real Steam. Check these on a ca
 | Steam coming up on Exit after a Steam game has run | 2.3.1, #17 | Run a Steam game, close it, start an emulated game, press Exit twice: pause menu, then back to the game. Steam never shows |
 | The pause menu hidden, or dead to the controls, when another program takes the screen | 2.4.0, #30 | With Steam running, press Exit in a game: the menu is in front and the stick moves through it |
 | Slow start with empty card readers or lost network drives | 2.3.1, #18 | Start with a card reader attached and no card in it: store games show without a pause of several seconds |
-| The Polycade Yoke did nothing in the menus (it is a USB joystick, not an XInput controller) | after 2.9.2 | With a Yoke plugged in, `arcade.log` says "yoke: connected" and steering moves through the menus. Unplug it and plug it in again: it works again within a few seconds. `TestYokeActions` and `TestYokeScale` cover the mapping |
+| The Polycade Yoke did nothing in the menus (it is a USB joystick, not an XInput controller) | 3.1.0, #37 | With a Yoke plugged in, `arcade.log` says "yoke: connected" and steering moves through the menus. Unplug it and plug it in again: it works again within a few seconds. `TestYokeActions` and `TestYokeScale` cover the mapping |
 | The self-update: swapping the running exe and restarting | 2.2.0 | Settings > General > Check for Updates with a newer version published: it downloads, restarts by itself, shows What's New, and the old exe is in `backup\versions` (from 2.5.1, only that one: `TestPruneOldExes` covers which files are removed). Confirmed on a cabinet for 2.2.0 to 2.3.0 |

@@ -1,9 +1,21 @@
-JOLLYCADE 3.0.0
+JOLLYCADE 3.1.0
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.1.0
+------------
+Two changes sent in by superpea.
+  Yoke          The Polycade Yoke, the flight-style one, now moves
+                through the menus: steer to move, buttons 1 and 2
+                select, 3 and 4 go back. Up and down are reversed,
+                as on an aircraft. It does not open the pause menu.
+  Game Marquees On a marquee display, a game's marquee now runs to
+                the edges. Before, every one was drawn with a black
+                border. Settings > Screensavers > Game Marquees
+                brings the border back.
 
 NEW IN 3.0.0
 ------------

@@ -18,7 +18,7 @@ func standaloneApp(t *testing.T) *App {
 	t.Helper()
 	a, _ := uiApp(t)
 	roms := filepath.Join(filepath.Dir(a.dir), "roms")
-	for _, f := range []string{"ps2/Ico (USA).iso", "ps2/Okami (USA).chd", "ps3/Journey (USA).iso", "switch/Celeste (USA).nsp", "switch/notes.txt"} {
+	for _, f := range []string{"ps2/Ico (USA).bin", "ps2/Ico (USA).cue", "ps2/Okami (USA).chd", "ps3/Journey (USA).iso", "switch/Celeste (USA).nsp", "switch/notes.txt"} {
 		p := filepath.Join(roms, filepath.FromSlash(f))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte("rom"), 0o644)
@@ -164,7 +164,7 @@ func TestStandaloneLaunch(t *testing.T) {
 		t.Errorf("PCSX2 started with %q in %q", got, dir)
 	}
 	ini := filepath.Join(pcsx2, "inis", "PCSX2.ini")
-	if b := string(mustRead(t, ini)); !strings.Contains(b, "SetupWizardIncomplete = false") || !exists(filepath.Join(pcsx2, "portable.txt")) {
+	if b := string(mustRead(t, ini)); !strings.Contains(b, "SetupWizardIncomplete = false") || !strings.Contains(b, "Cross = SDL-0/FaceSouth\nCross = SDL-1/FaceSouth") || !strings.Contains(b, "LUp = SDL-0/-LeftY") || !exists(filepath.Join(pcsx2, "portable.txt")) {
 		t.Errorf("PCSX2's folder was not prepared: %q", b)
 	}
 	os.WriteFile(ini, []byte("[UI]\nMine = 1\n"), 0o644)

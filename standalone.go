@@ -225,7 +225,33 @@ func pcsx2Prepare(home, dir string) error {
 	if exists(ini) {
 		return nil
 	}
-	return writeFileAtomic(ini, []byte("[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = false\nConfirmShutdown = false\nStartFullscreen = true\nHideMouseCursor = true\n\n[AutoUpdater]\nCheckAtStartup = false\n\n[Folders]\nBios = "+bios+"\n"))
+	return writeFileAtomic(ini, []byte("[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = false\nConfirmShutdown = false\nStartFullscreen = true\nHideMouseCursor = true\n\n[AutoUpdater]\nCheckAtStartup = false\n\n[Folders]\nBios = "+bios+"\n\n"+pcsx2Pads()))
+}
+
+// pcsx2Pads is the controller part of PCSX2's settings: a DualShock 2 in port 1, played
+// from any of the first four controllers Windows has (the cabinet's panels and whatever
+// gamepad is plugged in), in the standard layout: the bottom face button is Cross. A
+// settings file written with no bindings at all leaves PCSX2 deaf. Names are PCSX2
+// 2.8's (Input/SDLInputSource.cpp, SIO/Pad/PadDualshock2.cpp).
+func pcsx2Pads() string {
+	binds := [][2]string{
+		{"Up", "DPadUp"}, {"Right", "DPadRight"}, {"Down", "DPadDown"}, {"Left", "DPadLeft"},
+		{"Triangle", "FaceNorth"}, {"Circle", "FaceEast"}, {"Cross", "FaceSouth"}, {"Square", "FaceWest"},
+		{"Select", "Back"}, {"Start", "Start"},
+		{"L1", "LeftShoulder"}, {"L2", "+LeftTrigger"}, {"R1", "RightShoulder"}, {"R2", "+RightTrigger"},
+		{"L3", "LeftStick"}, {"R3", "RightStick"},
+		{"LUp", "-LeftY"}, {"LRight", "+LeftX"}, {"LDown", "+LeftY"}, {"LLeft", "-LeftX"},
+		{"RUp", "-RightY"}, {"RRight", "+RightX"}, {"RDown", "+RightY"}, {"RLeft", "-RightX"},
+		{"LargeMotor", "LargeMotor"}, {"SmallMotor", "SmallMotor"},
+	}
+	var b strings.Builder
+	b.WriteString("[InputSources]\nSDL = true\nXInput = false\n\n[Pad1]\nType = DualShock2\n")
+	for _, kv := range binds {
+		for pad := 0; pad < 4; pad++ { // a key given more than once is a list: any of them
+			fmt.Fprintf(&b, "%s = SDL-%d/%s\n", kv[0], pad, kv[1])
+		}
+	}
+	return b.String()
 }
 
 // ---------- RPCS3 ----------

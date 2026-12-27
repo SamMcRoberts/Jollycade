@@ -112,7 +112,7 @@ func TestComputerControls(t *testing.T) {
 		return m
 	}
 	c := read(compGame{})
-	if len(c.Systems) != 1 || c.Systems[0].Name != "apple2ee" {
+	if len(c.Systems) != 2 || c.Systems[1].Name != "apple2ee" { // the first is the pads' numbers
 		t.Fatalf("systems: %+v", c.Systems)
 	}
 	if x := string(a.machineControls(sys, compGame{})); !strings.Contains(x, `<mapdevice device="XInput Player 1" controller="JOYCODE_1" />`) {
@@ -125,7 +125,7 @@ func TestComputerControls(t *testing.T) {
 	putFile(t, filepath.Join(a.cfg.MameDir, "mame.ini"), "ctrlrpath   ctrlr\nctrlr    polycade\n")
 	putFile(t, filepath.Join(a.cfg.MameDir, "ctrlr", "polycade.cfg"), `<?xml version="1.0"?><mameconfig version="10"><system name="default"><input><port type="UI_CANCEL"><newseq type="standard">NONE</newseq></port></input></system></mameconfig>`)
 	c = read(compGame{Keys: map[string]string{"x": "", "a": "Space", "left": "D", "lb": "nokey"}})
-	if len(c.Systems) != 2 || c.Systems[0].Name != "default" {
+	if len(c.Systems) != 3 || c.Systems[1].Name != "default" || len(c.Systems[1].Ports) == 0 {
 		t.Fatalf("the controller file mame.ini names was lost: %+v", c.Systems)
 	}
 	k = keys(c)
@@ -134,7 +134,7 @@ func TestComputerControls(t *testing.T) {
 	}
 	sys = systemByID["apple2gs"]
 	seqs := map[string]string{}
-	for _, p := range read(compGame{Keys: map[string]string{"a": "Command"}}).Systems[1].Ports {
+	for _, p := range read(compGame{Keys: map[string]string{"a": "Command"}}).Systems[2].Ports {
 		seqs[p.Type+p.Tag+strconv.Itoa(p.Mask)] = strings.Join(p.Seq, " | ")
 	}
 	// the mouse is MAME's player 1 there: the first pad has to move joystick 1 all the same
@@ -217,6 +217,70 @@ func TestComputerMouseSpeed(t *testing.T) {
 	}
 	putFile(t, f, `<mameconfig version="10"><system name="apple2gs"><video /></system></mameconfig>`)
 	set(5, "5")
+}
+
+// The pads are joysticks 1 and 2 by what is connected, not by XInput slot: on a Polycade with the Yoke
+// in, the panel is "XInput Player 2" and the only one.
+func TestComputerPadNumbers(t *testing.T) {
+	padMu.Lock()
+	was := padSnap
+	padMu.Unlock()
+	t.Cleanup(func() { padMu.Lock(); padSnap = was; padMu.Unlock() })
+	a := compApp(t)
+	putFile(t, filepath.Join(a.cfg.MameDir, "mame.ini"), "ctrlr polycade\nctrlrpath ctrlr\n")
+	putFile(t, filepath.Join(a.cfg.MameDir, "ctrlr", "polycade.cfg"), `<?xml version="1.0"?>
+<mameconfig version="10">
+	<system name="default">
+		<input>
+			<port type="P1_START"><newseq type="standard">JOYCODE_1_START</newseq></port>
+			<mapdevice device="XInput Player 1" controller="JOYCODE_1" />
+			<mapdevice device="XInput Player 2" controller="JOYCODE_2"></mapdevice>
+			<mapdevice device="PID_0F01" controller="GUNCODE_1" />
+		</input>
+	</system>
+</mameconfig>`)
+	for _, c := range []struct {
+		slots []int
+		want  string
+	}{
+		{nil, "XInput Player 1=JOYCODE_1 XInput Player 2=JOYCODE_2 PID_0F01=GUNCODE_1"},
+		{[]int{0}, "PID_0F01=GUNCODE_1 XInput Player 1=JOYCODE_1"},
+		{[]int{1}, "PID_0F01=GUNCODE_1 XInput Player 2=JOYCODE_1"},
+		{[]int{1, 3}, "PID_0F01=GUNCODE_1 XInput Player 2=JOYCODE_1 XInput Player 4=JOYCODE_2"},
+	} {
+		for i := range padSnap {
+			setPad(i, padState{On: slices.Contains(c.slots, i)})
+		}
+		var x struct {
+			Systems []struct {
+				Maps []struct {
+					Device string `xml:"device,attr"`
+					To     string `xml:"controller,attr"`
+				} `xml:"input>mapdevice"`
+				Ports []struct{} `xml:"input>port"`
+			} `xml:"system"`
+		}
+		if err := xml.Unmarshal(a.machineControls(systemByID["apple2"], compGame{}), &x); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		ports := 0
+		for i, s := range x.Systems {
+			ports += len(s.Ports)
+			for _, m := range s.Maps {
+				got = append(got, m.Device+"="+m.To)
+				if i > 0 { // MAME would not read it
+					t.Errorf("pads in slots %v: %s is not in the first section", c.slots, m.Device)
+				}
+			}
+		}
+		if g := strings.Join(got, " "); g != c.want {
+			t.Errorf("pads in slots %v:\n got %s\nwant %s", c.slots, g, c.want)
+		}
+		if ports < 5 {
+			t.Errorf("pads in slots %v: the controls were lost", c.slots)
+		}
+	}
 }
 
 func TestComputerStartKeys(t *testing.T) {

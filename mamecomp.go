@@ -176,16 +176,42 @@ func (a *App) machineArgs(g *Game, sys *System, resume bool) []string {
 	return args
 }
 
+var mapDevice = regexp.MustCompile(`[ \t]*<mapdevice\s[^>]*>(\s*</mapdevice>)?[ \t]*\r?\n?`)
+
+// numberPads makes the connected pads joysticks 1 and 2, in order, whatever else is plugged in: a
+// flight stick or the Polycade Yoke can come first, and a lone pad can sit in any XInput slot. MAME
+// reads these lines only from the first section that applies, so they all go at the top, the light
+// guns' and such too. With no pad connected a controller file's own numbers stand.
+func numberPads(cfg string, slots []int) string {
+	var lines strings.Builder
+	own := false
+	for _, l := range mapDevice.FindAllString(cfg, -1) {
+		pad := strings.Contains(l, "XInput Player")
+		if pad && slots != nil {
+			continue
+		}
+		own = own || pad
+		lines.WriteString("            " + strings.TrimSpace(l) + "\n")
+	}
+	if slots == nil && !own {
+		slots = []int{0, 1}
+	}
+	for n, slot := range slots {
+		fmt.Fprintf(&lines, "            <mapdevice device=\"XInput Player %d\" controller=\"JOYCODE_%d\" />\n", slot+1, n+1)
+	}
+	cfg = mapDevice.ReplaceAllString(cfg, "")
+	i := strings.Index(cfg, "<system ")
+	if i < 0 {
+		return cfg
+	}
+	return cfg[:i] + "<system name=\"default\">\n        <input>\n" + lines.String() + "        </input>\n    </system>\n    " + cfg[i:]
+}
+
 // machineControls is the controller file MAME is given: the one its own settings name, with the
 // computer's controls added.
 func (a *App) machineControls(sys *System, cg compGame) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "    <system name=\"%s\">\n        <input>\n", sys.Machine)
-	// the pads keep their numbers whatever else is plugged in: a flight stick or the Polycade Yoke can
-	// come first and would be joystick 1
-	for n := 1; n <= 2; n++ {
-		fmt.Fprintf(&b, "            <mapdevice device=\"XInput Player %d\" controller=\"JOYCODE_%d\" />\n", n, n)
-	}
 	if !sys.Mouse {
 		// a stick that reports as a d-pad moves the joystick too
 		for _, ax := range [][3]string{{"X", "LEFT", "RIGHT"}, {"Y", "UP", "DOWN"}} {
@@ -253,7 +279,7 @@ func (a *App) machineControls(sys *System, cg compGame) []byte {
 	if i < 0 {
 		base, i = "<?xml version=\"1.0\"?>\n<mameconfig version=\"10\">\n"+end+"\n", len("<?xml version=\"1.0\"?>\n<mameconfig version=\"10\">\n")
 	}
-	return []byte(base[:i] + b.String() + base[i:])
+	return []byte(numberPads(base[:i]+b.String()+base[i:], padSlots()))
 }
 
 const usualMouseSpeed = 8 // slow enough to click a small button

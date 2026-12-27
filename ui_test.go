@@ -594,3 +594,98 @@ func TestUICabinetLights(t *testing.T) {
 		}
 	}
 }
+
+// Guidebook (2.9.0) from a game's page: the Internet Archive is asked, one is fetched and
+// opened to read, Save makes it the game's guidebook and the page offers Read Guidebook
+// from then on; Find Another and Remove undo it, and other words can be searched for.
+func TestUIGuidebook(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	withLibrary(t, a)
+	newFakeIA(t)
+	beta := gameNamed(t, a, "Beta")
+	shot := func(name string) { // kept when JOLLYCADE_SHOTS names a folder, for a look by eye
+		if dir := os.Getenv("JOLLYCADE_SHOTS"); dir != "" {
+			var r struct{ Data string }
+			json.Unmarshal(b.call("Page.captureScreenshot", map[string]any{"format": "png"}), &r)
+			d, _ := base64.StdEncoding.DecodeString(r.Data)
+			os.WriteFile(filepath.Join(dir, name), d, 0o644)
+		}
+	}
+	rows := `[...document.querySelectorAll('#overlays .guide-list .btn .lbl')].map(x => x.textContent).join(' | ')`
+	onPage := `S.stack.length === 1 && S.stack[0].name === 'detail'`
+
+	b.open(url)
+	b.until("the three games to show", `document.querySelectorAll('#grid .tile').length === 3`)
+	b.eval(`openDetail(` + jsString(beta.ID) + `)`)
+	b.until("Beta's page", onPage)
+	if b.hasButton("Read Guidebook") {
+		t.Fatal("Read Guidebook is offered before there is one")
+	}
+	b.press("Guidebook")
+	b.untilDialog("Find a Guidebook")
+	b.until("the list", rows+`.startsWith('Beta (USA) | Beta (Japan) | Beta (en) | Beta Player')`)
+	if got := b.eval(rows); got != "Beta (USA) | Beta (Japan) | Beta (en) | Beta Player's Guide (1990) | Beta OST | Search Other Words | Close" {
+		t.Fatalf("the list: %v", got)
+	}
+	if got := b.eval(`document.querySelector('#overlays .guide-list .btn small').textContent`); got != "NES Manuals, Internet Archive · 1 KB" {
+		t.Fatalf("under the first: %v", got)
+	}
+	// the stick walks the list from the top
+	b.key("ArrowDown")
+	if got := b.eval(`S.stack[1].cur.querySelector('.lbl').textContent`); got != "Beta (Japan)" {
+		t.Fatalf("down from the first landed on %v", got)
+	}
+	shot("guidebook-1.png")
+	b.press("Beta (USA)")
+	b.untilDialog("Guidebook")
+	b.until("the reader to show the fetched copy", `(f => !!f && f.src.includes('guide?id=') && f.src.includes('&n=0'))(document.querySelector('#overlays .man-stage iframe'))`)
+	if exists(a.guideFile(beta)) {
+		t.Fatal("looking saved it")
+	}
+	shot("guidebook-2.png")
+	b.press("Save")
+	b.until("it to say so", `document.querySelector('#toast').textContent === 'Guidebook saved'`)
+	b.until("Beta's page to offer Read Guidebook", onPage+` && `+jsButtons+`.some(x => `+jsLabel+`(x) === 'Read Guidebook')`)
+	if string(mustRead(t, a.guideFile(beta))) != string(fakePDF) {
+		t.Fatal("the guidebook was not saved")
+	}
+	if b.hasButton("Guidebook") {
+		t.Fatal("the page still offers to find one")
+	}
+
+	// read it, find another, and take the saved one away
+	b.press("Read Guidebook")
+	b.untilDialog("Guidebook")
+	b.until("the reader to show the saved one", `(f => !!f && f.src.includes('manual?id='))(document.querySelector('#overlays .man-stage iframe'))`)
+	b.press("Next Page")
+	b.until("page 2", `document.querySelector('#overlays .man-page').textContent === 'Page 2'`)
+	b.press("Find Another")
+	b.untilDialog("Find a Guidebook")
+	b.press("Remove Saved Guidebook")
+	b.untilDialog("Remove the Saved Guidebook?")
+	b.press("Remove")
+	b.until("Beta's page to offer Guidebook again", onPage+` && `+jsButtons+`.some(x => `+jsLabel+`(x) === 'Guidebook')`)
+	if exists(a.guideFile(beta)) {
+		t.Fatal("Remove left the guidebook in place")
+	}
+
+	// other words, typed on a keyboard
+	b.press("Guidebook")
+	b.untilDialog("Find a Guidebook")
+	b.until("the list", rows+`.startsWith('Beta (USA)')`)
+	b.press("Search Other Words")
+	b.untilDialog("Search for a Guidebook")
+	for _, k := range "legend alpha" {
+		b.key(string(k))
+	}
+	b.key("Enter")
+	b.untilDialog("Find a Guidebook")
+	b.until("the list for the typed words", rows+` === 'Legend of Alpha, The (USA) | Search Other Words | Close'`)
+	if got := b.eval(`[...document.querySelectorAll('#overlays .guide-list .btn')].find(x => x.querySelector('.lbl').textContent === 'Search Other Words').querySelector('small').textContent`); got != "legend alpha" {
+		t.Fatalf("the words searched for: %v", got)
+	}
+	b.press("Close")
+	b.until("Beta's page", onPage)
+	b.clean()
+}

@@ -116,22 +116,27 @@ type App struct {
 	stSeq     uint64
 	stWritten uint64
 
-	scanning  bool
-	scanMsg   string
-	setupMu   sync.Mutex
-	setupMsg  string          // what first-run setup is doing, under setupMu
-	findMsg   string          // what Find Missing Art is doing, under setupMu; "" when idle
-	findStop  atomic.Bool     // the owner asked Find Missing Art to stop
-	pickMu    sync.Mutex      // guards pick
-	acMu      sync.Mutex      // guards acCache
-	pickWG    sync.WaitGroup  // Choose Art requests being answered; the tests wait for them
-	picks     []*pickSession  // the lists open Choose Art pages are working from, newest last
-	acCache   *artcadeCache   // Artcade's listing, kept between looks at single games
-	bleMu     sync.Mutex      // one thing uses the Bluetooth radio at a time; guards ble
-	ble       bleLink         // the radio, made the first time Cabinet Lights needs it
-	importing map[string]bool // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
-	jobsMu    sync.Mutex
-	jobs      map[string]bool // names of background jobs running (see startExclusive)
+	scanning   bool
+	scanMsg    string
+	setupMu    sync.Mutex
+	setupMsg   string                // what first-run setup is doing, under setupMu
+	findMsg    string                // what Find Missing Art is doing, under setupMu; "" when idle
+	findStop   atomic.Bool           // the owner asked Find Missing Art to stop
+	pickMu     sync.Mutex            // guards pick
+	acMu       sync.Mutex            // guards acCache
+	pickWG     sync.WaitGroup        // Choose Art requests being answered; the tests wait for them
+	picks      []*pickSession        // the lists open Choose Art pages are working from, newest last
+	acCache    *artcadeCache         // Artcade's listing, kept between looks at single games
+	guideMu    sync.Mutex            // guards guideSlots and guideSess
+	guideSlots map[string]*guideSlot // the manual packs' lists of files, read as they are needed
+	guideSess  []*guideSession       // the lists open Guidebook pages are working from, newest last
+	guideOnce  sync.Once             // clears what an earlier run fetched to look at
+	guideSeq   atomic.Uint64         // names the files fetched to look at
+	bleMu      sync.Mutex            // one thing uses the Bluetooth radio at a time; guards ble
+	ble        bleLink               // the radio, made the first time Cabinet Lights needs it
+	importing  map[string]bool       // emulators being copied from Polycade, or waiting their turn ("RetroArch", "MAME"), under setupMu
+	jobsMu     sync.Mutex
+	jobs       map[string]bool // names of background jobs running (see startExclusive)
 
 	// What the last scan found in each system folder, so the next one can reuse
 	// folders that did not change (see scan_cache.go). Guarded by mu.
@@ -793,6 +798,8 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	h("/api/findart", a.hFindArt)
 	h("/api/findartkey", a.hFindArtKey)
 	h("/api/artpick", a.hArtPick)
+	h("/api/guide", a.hGuide)
+	h("/guide", a.hGuideLook)
 	h("/api/lights", a.hLights)
 	h("/api/hardware", a.hHardware)
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
@@ -1113,7 +1120,7 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
 		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch",
-		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
+		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "canGuide": a.guideFile(g) != "", "guideSaved": fileIfExists(a.guideFile(g)) != "", "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
 	var copying errCopying
 	if errors.As(emuErr, &copying) {
 		res["problem"], res["copying"] = emuErr.Error(), true

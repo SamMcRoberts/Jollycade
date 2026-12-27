@@ -19,6 +19,7 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Artwork from several places: your own Art Folder, art beside the ROMs, Polycade's own, and box art fetched as you browse
 - Find Missing Art: looks up missing marquees and tile pictures on SteamGridDB with your own free key, and optionally in Artcade, a collection shared by Polycade owners. It runs in the background and picks up where it left off after a restart
 - Choose Art: on any game's page, see every tile picture, marquee and bezel available for it and pick the one you want
+- Guidebooks: on any game's page, look the game up in the manual collections on the Internet Archive, read what it finds, and save one. From then on the page and the pause menu offer Read Guidebook
 - Cabinet Lights: sets the LED strip on the back of the cabinet (on and off, color, brightness, effects) over Bluetooth, in place of the Lotus Lantern or Magic Lantern phone app
 - CRT look, RetroAchievements, trackball and spinner navigation
 - Updates itself: a weekly check, a notice when a new version is out, one button to install it

@@ -410,6 +410,9 @@ async function openDetail(id) {
   const favB = add(d.fav ? 'Remove from Favorites' : 'Add to Favorites', '', async () => { d.fav = !d.fav; await api('fav', { id, on: d.fav ? 1 : 0 }); favB.firstChild.textContent = d.fav ? 'Remove from Favorites' : 'Add to Favorites'; });
   if (d.versions && d.versions.length) add('Other Versions', String(d.versions.length), () => openVersions(g.title, d.versions));
   if (d.canArt) add('Choose Art', '', async () => { if (await openArt(id, g.title)) { popOverlay(o); openDetail(id); if (S.kind === 'games') loadView(true); } });
+  const guide = async () => { if (await openGuide(id, g.title, d.guideSaved)) { popOverlay(o); openDetail(id); } };
+  if (d.manual) add('Read Guidebook', '', () => openManual(id, g.title, d.manual, d.canGuide ? guide : null));
+  else if (d.canGuide) add('Guidebook', 'find one online', guide);
   add('More', '', () => openMore(id, d, () => { popOverlay(o); openDetail(id); }, () => { popOverlay(o); loadView(true); }));
   add('Go Back', '', () => popOverlay(o));
   if (d.problem) btns.firstChild.disabled = true;
@@ -435,12 +438,10 @@ const playedFor = secs => { const h = Math.floor(secs / 3600), m = Math.round(se
 async function openMore(id, d, redraw, gone) {
   const opts = [[d.beaten ? 'Not Beaten Yet' : 'Mark as Beaten', 'beaten']];
   if (d.controls) opts.push(['Controls', 'controls']);
-  if (d.manual) opts.push(['Manual', 'manual']);
   opts.push(['Hide This Game', 'hide'], ['Cancel', null]);
   const pick = await ask(d.game.title, '', opts);
   if (pick === 'beaten') { await api('beaten', { id, on: d.beaten ? 0 : 1 }); toast(d.beaten ? 'Marked as not beaten' : 'Marked as beaten'); redraw(); if (S.kind === 'games') loadView(true); }
   else if (pick === 'controls') openControls(id);
-  else if (pick === 'manual') openManual(id, d.game.title, d.manual);
   else if (pick === 'hide') {
     if (!(await unlock())) return;
     if (!(await ask('Hide This Game?', `${d.game.title} leaves every list. Settings, Games, Hidden Games brings it back.`, [['Cancel', 0], ['Hide', 1]]))) return;
@@ -458,22 +459,117 @@ async function openControls(id) {
   const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Controls');
   const o = pushOverlay(wrap, { name: 'controls', onBack: () => popOverlay(o) }); b.onclick = () => popOverlay(o);
 }
-function openManual(id, title, kind) {
-  const src = 'manual?id=' + encodeURIComponent(id); let page = 1;
+/* the reader: a guidebook on screen, a page at a time. extra: more buttons, [label, fn(overlay)] */
+function openReader(src, title, kind, extra = []) {
+  let page = 1;
   const dlg = el('div', 'dialog manual'); const head = el('div', 'man-head'); const where = el('span', 'man-page', '');
-  head.append(el('h2', '', 'Manual'), el('span', 'man-title', title), where);
+  head.append(el('h2', '', 'Guidebook'), el('span', 'man-title', title), where);
   const stage = el('div', 'man-stage');
   const show = () => {
-    if (kind === 'pdf') { const f = el('iframe'); f.title = 'Manual for ' + title; f.src = `${src}&p=${page}#page=${page}&toolbar=0&navpanes=0&view=FitH`; stage.replaceChildren(f); where.textContent = 'Page ' + page; }
-    else { const im = new Image(); im.alt = 'Manual for ' + title; im.src = src; stage.replaceChildren(im); }
+    if (kind === 'pdf') { const f = el('iframe'); f.title = 'Guidebook for ' + title; f.src = `${src}&p=${page}#page=${page}&toolbar=0&navpanes=0&view=FitH`; stage.replaceChildren(f); where.textContent = 'Page ' + page; }
+    else { const im = new Image(); im.alt = 'Guidebook for ' + title; im.src = src; stage.replaceChildren(im); }
   };
   const btns = el('div', 'btns man-btns');
   const mk = (label, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); b.onclick = fn; btns.append(b); return b; };
   if (kind === 'pdf') { mk('Previous Page', () => { if (page > 1) { page--; show(); } }); mk('Next Page', () => { page++; show(); }); }
-  let o; mk('Close', () => popOverlay(o));
-  dlg.append(head, stage, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Manual');
-  o = pushOverlay(wrap, { name: 'manual', cols: 3, onBack: () => popOverlay(o) }); show();
+  let o; for (const [label, fn] of extra) mk(label, () => fn(o));
+  mk('Close', () => popOverlay(o));
+  dlg.append(head, stage, btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Guidebook');
+  o = pushOverlay(wrap, { name: 'manual', cols: btns.children.length, onBack: () => popOverlay(o) }); show();
   if (kind === 'pdf') select(o, ovItems(o)[1]);
+  return o;
+}
+/* the game's own guidebook. more: what Find Another does, when the game can have one found */
+function openManual(id, title, kind, more) {
+  return openReader('manual?id=' + encodeURIComponent(id) + '&t=' + Date.now().toString(36), title, kind, more ? [['Find Another', o => { popOverlay(o); more(); }]] : []);
+}
+
+/* ---------- Guidebook ---------- */
+// A game's instruction booklet, looked for on the Internet Archive. The list is what was
+// found, each under its own name. Choosing one fetches it and opens it to read; Save in
+// the reader keeps it as the game's guidebook. Resolves true when the saved one changed.
+const fileSize = n => n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+let guideProgress = null; // told how a fetch is going, while a Guidebook page is fetching
+function openGuide(id, title, saved) {
+  return new Promise(async res => {
+    if (!(await unlock())) return res(false);
+    let changed = false, fetching = null, list = { cands: [], notes: [] }, looking = true, o = null;
+    const dlg = el('div', 'dialog guide');
+    const sub = el('p', 'sub', title), body = el('div', 'btns guide-list'), foot = el('p', 'note', '');
+    foot.setAttribute('aria-live', 'polite');
+    const wrap = el('div', 'ov dim'); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Find a Guidebook');
+    dlg.append(el('h2', '', 'Find a Guidebook'), sub, body, foot); wrap.append(dlg);
+    const close = () => { if (fetching) fetching.abort(); guideProgress = null; popOverlay(o); res(changed); };
+    const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; body.append(b); return b; };
+    const say = msg => { foot.textContent = msg; foot.hidden = !msg; };
+    const draw = () => {
+      body.replaceChildren();
+      for (const c of list.cands) add(c.title, [c.source, c.size ? fileSize(c.size) : ''].filter(Boolean).join(' · '), () => look(c)).dataset.n = c.n;
+      add('Search Other Words', list.typed || '', async () => { if (fetching) return; const q = await askText('Search for a Guidebook', 'Type the game\'s name…', list.typed || ''); if (q != null && wrap.isConnected) find(q); });
+      if (saved) add('Remove Saved Guidebook', '', async () => {
+        if (fetching || !(await ask('Remove the Saved Guidebook?', 'The copy Jollycade saved for this game is deleted. A manual kept with the ROMs is left alone.', [['Cancel', 0], ['Remove', 1]]))) return;
+        const r = await api('guide', { id, remove: 1 }); if (!r.ok) return toast(r.error, true);
+        changed = true; saved = false; toast('Guidebook removed'); close();
+      });
+      add('Close', '', close);
+      say(looking ? 'Looking on the Internet Archive…' : (list.notes || []).join(' '));
+      if (o) { o.cur = null; select(o, ovItems(o)[0]); }
+    };
+    const find = async q => {
+      looking = true; list = { cands: [], notes: [], typed: q }; draw();
+      let r; try { r = await api('guide', q ? { id, find: 1, q } : { id, find: 1 }); } catch (e) { r = { ok: false, error: 'Jollycade did not answer.' }; }
+      if (!wrap.isConnected) return;
+      looking = false;
+      if (r.ok) list = r; else list.notes = [r.error];
+      draw();
+    };
+    const look = async c => {
+      if (fetching) return;
+      fetching = new AbortController();
+      const what = 'Fetching ' + c.title;
+      say(what + (c.size ? ', ' + fileSize(c.size) : '') + '…');
+      guideProgress = p => { if (p.id === id && p.n === c.n) say(`${what}: ${fileSize(p.got)}${p.size ? ' of ' + fileSize(p.size) : ''}…`); };
+      let r; try { r = await fetch('api/guide?' + new URLSearchParams({ id, get: c.n }), { signal: fetching.signal }).then(x => x.json()); } catch (e) { r = { ok: false, error: 'Stopped.' }; }
+      fetching = null; guideProgress = null;
+      if (!wrap.isConnected) return;
+      say((list.notes || []).join(' '));
+      if (!r.ok) return toast(r.error, true);
+      openReader(`guide?id=${encodeURIComponent(id)}&n=${c.n}`, c.title, 'pdf', [['Save', async ro => {
+        const s = await api('guide', { id, save: c.n }); if (!s.ok) return toast(s.error, true);
+        changed = true; toast('Guidebook saved'); popOverlay(ro); close();
+      }]]);
+    };
+    draw();
+    o = pushOverlay(wrap, { name: 'guide', onBack: close });
+    find('');
+  });
+}
+/* a few words typed on the on-screen keys or a real keyboard. Resolves the words, or null */
+function askText(title, placeholder, start) {
+  return new Promise(res => {
+    let q = start || '';
+    const dlg = el('div', 'dialog'); dlg.style.width = 'min(52rem,86vw)';
+    const box = el('div', 'query'), keys = el('div', 'keys');
+    const paint = () => box.replaceChildren(q ? document.createTextNode(q) : el('span', 'ph', placeholder), el('span', 'caret'));
+    const type = ch => { if (q.length < 60) { q += ch; paint(); } };
+    const close = v => { popOverlay(o); res(v); };
+    const done = () => close(q.trim());
+    for (const ch of '1234567890QWERTYUIOPASDFGHJKL\'ZXCVBNM&-.') { const b = el('button', 'key', ch); b.onclick = () => type(ch.toLowerCase()); keys.append(b); }
+    const mk = (label, fn) => { const b = el('button', 'key wide', label); b.onclick = fn; keys.append(b); return b; };
+    mk('Space', () => type(' ')); mk('Delete', () => { q = q.slice(0, -1); paint(); }); mk('Clear', () => { q = ''; paint(); }); mk('Cancel', () => close(null)); const go = mk('Search', done);
+    go.style.background = 'var(--panel2)';
+    dlg.append(el('h2', '', title), box, keys); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', title);
+    const o = pushOverlay(wrap, {
+      cols: 10, name: 'asktext', onBack: () => { if (q) { q = q.slice(0, -1); paint(); } else close(null); },
+      onKey: e => {
+        if (e.key === 'Enter') { done(); return true; }
+        if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { type(e.key.toLowerCase()); select(o, go); return true; }
+        if (e.key === 'Backspace') { q = q.slice(0, -1); paint(); return true; }
+        return false;
+      }, start: done,
+    });
+    paint();
+  });
 }
 
 /* the lock: four stick moves keep Settings shut */
@@ -596,7 +692,7 @@ async function openMenu(sess, states) {
     add('Restart Game', '', () => cmd('reset'));
   }
   if (extra.controls) add('Controls', '', () => openControls(sess.id));
-  if (extra.manual) add('Manual', '', () => openManual(sess.id, sess.title, extra.manual));
+  if (extra.manual) add('Guidebook', '', () => openManual(sess.id, sess.title, extra.manual));
   const pc = sess.emu === 'pc';
   add('Exit Game', pc ? 'save in the game first' : sess.emu === 'openbor' ? '' : 'progress is kept for Resume', () => { closeMenu(); showPlaying(sess.title, pc ? 'Closing…' : 'Saving and closing…'); cmd('exit'); });
   dlg.append(btns); const wrap = el('div', 'ov dim'); wrap.append(dlg); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Paused');
@@ -1416,6 +1512,7 @@ function listen() {
       if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); setTimeout(() => { if (S.session && !menuOv) showPlaying(data.session.title, '', true, true); }, 2500); }
       else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (!S.stack.some(o => o.name === 'detail')) setMarquee(''); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } }
     }
+    else if (type === 'guide') { if (guideProgress) guideProgress(data); }
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);
     else if (type === 'update') { await loadBoot(); updateNotice(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'general') renderSection(); }

@@ -37,7 +37,7 @@ go test .
 JOLLYCADE_REQUIRE_BROWSER=1 go test -race .
 ```
 
-About 40 seconds. They use a fake RetroArch (a UDP listener that answers network commands), stand-in emulators, fake Steam/Xbox/GOG folders, a fake Polycade playlist server and a fake release server. No real emulator is ever started by the tests.
+About 40 seconds. They use a fake RetroArch (a UDP listener that answers network commands), stand-in emulators, fake Steam/Xbox/GOG folders, a fake Polycade playlist server, a fake release server and a fake Internet Archive. No real emulator is ever started by the tests.
 
 The menu itself is tested too: `ui_test.go` runs `ui/app.js` in headless Chrome against a real `App` and clicks through first-run setup, the library, every Settings section, the update notice and a game session. Any JavaScript error the page throws fails the test. `browser_test.go` is the small driver for that (the DevTools protocol by hand, no dependency). Chrome or Chromium is found on the PATH or through `JOLLYCADE_CHROME`. Without one those tests are skipped, unless `JOLLYCADE_REQUIRE_BROWSER=1`, which CI and every release use. They do not run on Windows.
 
@@ -47,7 +47,7 @@ The menu itself is tested too: `ui_test.go` runs `ui/app.js` in headless Chrome 
 go test -run xxx -bench . -benchmem
 ```
 
-`BenchmarkGamesList60k`, `BenchmarkGamesSearch60k` and `BenchmarkSearchCount60k` time the game list, a search and the search box's count. `BenchmarkFindArtStatus60k` times what Settings > Games asks about missing art each time it opens, and `BenchmarkBuildMarquee` the making of one marquee (both in `findart_test.go`). `BenchmarkShrink` times the picture resizer next to `BenchmarkShrinkReference`, the one it replaced, which is kept in the tests so the new one can be held to the same pixels. Measure before and after any change to those paths.
+`BenchmarkGamesList60k`, `BenchmarkGamesSearch60k` and `BenchmarkSearchCount60k` time the game list, a search and the search box's count. `BenchmarkFindArtStatus60k` times what Settings > Games asks about missing art each time it opens, and `BenchmarkBuildMarquee` the making of one marquee (both in `findart_test.go`). `BenchmarkGuideMatch` (in `guides_test.go`) times one game looked for in a manual pack of 3,000, by name and by words. `BenchmarkShrink` times the picture resizer next to `BenchmarkShrinkReference`, the one it replaced, which is kept in the tests so the new one can be held to the same pixels. Measure before and after any change to those paths.
 
 `docs/REGRESSIONS.md` lists every bug fixed so far and the test that guards it. A bug fix is not done until a test fails without it, or it is on that file's list of things only a cabinet can show.
 
@@ -62,6 +62,7 @@ go test -run xxx -bench . -benchmem
 | `findart.go` | Find Missing Art: marquees and tile pictures looked up on SteamGridDB |
 | `artcade.go` | Artcade, the second source for Find Missing Art, and bezels |
 | `artpick.go` | Choose Art: one game's art, listed from every source and chosen by the owner |
+| `guides.go` | Guidebooks: a game's manual looked up on the Internet Archive, read, and saved |
 | `emu.go` | launching, the pause menu, save slots |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |

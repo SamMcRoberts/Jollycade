@@ -62,7 +62,7 @@ func (a *App) locked() bool {
 
 // guarded routes answer "locked" until the code has been entered.
 var guarded = map[string]bool{"/api/quit": true, "/api/uninstall": true, "/api/reset": true, "/api/power": true, "/api/hide": true,
-	"/api/hidesys": true, "/api/roms": true, "/api/artfolder": true, "/api/update": true, "/api/autostart": true, "/api/open": true, "/api/assign": true, "/api/install": true, "/api/upinstall": true, "/api/findartkey": true, "/api/artpick": true, "/api/lights": true, "/api/hardware": true}
+	"/api/hidesys": true, "/api/roms": true, "/api/artfolder": true, "/api/update": true, "/api/autostart": true, "/api/open": true, "/api/assign": true, "/api/install": true, "/api/upinstall": true, "/api/findartkey": true, "/api/artpick": true, "/api/guide": true, "/api/lights": true, "/api/hardware": true}
 
 // ---------- play time ----------
 
@@ -377,9 +377,14 @@ func (a *App) controlsFor(g *Game) map[string]any {
 
 // ---------- manuals ----------
 
+// manualFor is the game's guidebook: the one saved from the menu (see guides.go), else a
+// manual kept with the ROMs.
 func (a *App) manualFor(g *Game) (path, kind string) {
 	if g.Path == "" {
 		return "", ""
+	}
+	if p := fileIfExists(a.guideFile(g)); p != "" {
+		return p, "pdf"
 	}
 	dir, st := filepath.Dir(g.Path), stem(g.Path)
 	for _, sub := range []string{"manuals", "manual", filepath.Join("media", "manuals"), filepath.Join("media", "manual")} {

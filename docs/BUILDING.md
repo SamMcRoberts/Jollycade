@@ -75,6 +75,7 @@ go test -run xxx -bench . -benchmem
 | `selfupdate.go` | Jollycade updating itself from `release/latest.json` |
 | `whatsnew.go` | the What's New screen, read from the `NEW IN` section of `README.txt` built into the exe |
 | `platform_windows.go` | window, XInput, registry, processes |
+| `yoke.go`, `yoke_windows.go` | the Polycade Yoke: a USB joystick turned into the menu actions a controller gives |
 | `ui/` | the whole interface: one HTML, one CSS, one JS file |
 
 ## How it works

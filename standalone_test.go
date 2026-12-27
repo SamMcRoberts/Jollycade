@@ -396,3 +396,12 @@ func TestRPCS3Pads(t *testing.T) {
 		t.Errorf("with nothing connected:\n%s", y)
 	}
 }
+
+// RPCS3 is taken out of exclusive full screen, in its own settings file or a new one.
+func TestRPCS3Borderless(t *testing.T) {
+	in := "Core:\n  PPU Decoder: Recompiler (LLVM)\nVideo:\n  Renderer: Vulkan\n  Exclusive Fullscreen Mode: Automatic\n  Frame limit: Auto\n"
+	out := string(reRPCS3Exclusive.ReplaceAll([]byte(in), []byte("${1}Disable")))
+	if out != strings.Replace(in, "Mode: Automatic", "Mode: Disable", 1) {
+		t.Errorf("got:\n%s", out)
+	}
+}

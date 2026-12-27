@@ -13,12 +13,14 @@ package main
 // Settings, with the folder to put it in.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -363,6 +365,22 @@ func rpcs3Prepare(home, dir string, g *Game) error {
 	if g == nil {
 		return nil
 	}
+	// Exclusive full screen keeps the Windows key, Jollycade's pause menu and every other
+	// window from coming in front of the game (seen on a cabinet: the only way out was
+	// Ctrl+Alt+Del). Borderless full screen looks the same and lets them through.
+	cfgFile := filepath.Join(dir, "config", "config.yml")
+	if b, err := os.ReadFile(cfgFile); err == nil {
+		if now := reRPCS3Exclusive.ReplaceAll(b, []byte("${1}Disable")); !bytes.Equal(now, b) {
+			if err := writeFileAtomic(cfgFile, now); err != nil {
+				return err
+			}
+		}
+	} else {
+		os.MkdirAll(filepath.Dir(cfgFile), 0o755)
+		if err := writeFileAtomic(cfgFile, []byte("Video:\n  Exclusive Fullscreen Mode: Disable\n")); err != nil {
+			return err
+		}
+	}
 	pads := filepath.Join(dir, "config", "input_configs", "global", "Default.yml")
 	os.MkdirAll(filepath.Dir(pads), 0o755)
 	if err := writeFileAtomic(pads, []byte(rpcs3Pads(padSlots()))); err != nil {
@@ -488,6 +506,8 @@ func rpcs3Headless(dir string, args []string, files func() int) error {
 }
 
 var rpcs3Poll = time.Second
+
+var reRPCS3Exclusive = regexp.MustCompile(`(?m)^(\s*Exclusive Fullscreen Mode:\s*)(Automatic|Enable)\s*$`)
 
 // ---------- Eden ----------
 

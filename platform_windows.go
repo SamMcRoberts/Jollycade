@@ -60,8 +60,10 @@ var (
 	pEnumDisplayMonitors      = user32.NewProc("EnumDisplayMonitors")
 	pNtSuspendProcess         = ntdll.NewProc("NtSuspendProcess")
 	pNtResumeProcess          = ntdll.NewProc("NtResumeProcess")
-	uiHWND                    uintptr
-	uiView                    webview2.WebView
+	// the menu's window and its view: set once by runUI on its own thread and read from the
+	// controller, trackball and pause-menu goroutines, so both are atomic
+	uiHWND  atomic.Uintptr
+	uiViewP atomic.Pointer[webview2.WebView]
 )
 
 const (
@@ -111,24 +113,25 @@ func runUI(url, dataPath string, fullscreen bool) {
 		return
 	}
 	defer w.Destroy()
-	uiView = w
-	uiHWND = uintptr(w.Window())
+	hwnd := uintptr(w.Window())
+	uiViewP.Store(&w)
+	uiHWND.Store(hwnd)
 	if fullscreen {
-		mon, _, _ := pMonitorFromWindow.Call(uiHWND, 1)
+		mon, _, _ := pMonitorFromWindow.Call(hwnd, 1)
 		mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
 		pGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
-		pSetWindowLongPtr.Call(uiHWND, gwlStyle, wsPopup|wsVisible)
-		pSetWindowPos.Call(uiHWND, 0, uintptr(mi.Monitor.L), uintptr(mi.Monitor.T),
+		pSetWindowLongPtr.Call(hwnd, gwlStyle, wsPopup|wsVisible)
+		pSetWindowPos.Call(hwnd, 0, uintptr(mi.Monitor.L), uintptr(mi.Monitor.T),
 			uintptr(mi.Monitor.R-mi.Monitor.L), uintptr(mi.Monitor.B-mi.Monitor.T), swpFrame|swpShow|swpNoZOrder)
 	}
 	w.Navigate(url)
-	forceForeground(uiHWND)
+	forceForeground(hwnd)
 	w.Run()
 }
 
 func quitUI() {
-	if uiView != nil {
-		uiView.Dispatch(func() { uiView.Terminate() }) // PostQuitMessage must run on the UI thread
+	if v := uiViewP.Load(); v != nil {
+		(*v).Dispatch(func() { (*v).Terminate() }) // PostQuitMessage must run on the UI thread
 	}
 }
 
@@ -162,11 +165,12 @@ func forceForeground(h uintptr) {
 }
 
 func focusUI() {
-	forceForeground(uiHWND)
-	if uiView != nil {
-		uiView.Dispatch(func() {
+	hwnd := uiHWND.Load()
+	forceForeground(hwnd)
+	if v := uiViewP.Load(); v != nil {
+		(*v).Dispatch(func() {
 			// hand keyboard focus to the browser child so the gamepad/keys reach the page
-			if child, _, _ := pGetWindow.Call(uiHWND, 5); child != 0 {
+			if child, _, _ := pGetWindow.Call(hwnd, 5); child != 0 {
 				pSetFocus.Call(child)
 			}
 		})
@@ -277,7 +281,7 @@ func windowTitle(h uintptr) string {
 func firewallAlert(before map[uintptr]string) uintptr {
 	var cands []uintptr
 	eachWindow(func(h uintptr) bool {
-		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND {
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND.Load() {
 			return true
 		}
 		if _, old := before[h]; old {
@@ -328,7 +332,7 @@ func raiseWindow(h uintptr) {
 // gets minimized: by the time this runs, a different one may have come to the front.
 func minimizeForeground(exes ...string) bool {
 	fg, _, _ := pGetForegroundWindow.Call()
-	if fg == 0 || fg == uiHWND {
+	if fg == 0 || fg == uiHWND.Load() {
 		return false
 	}
 	exe := exeOfWindow(fg)
@@ -425,7 +429,7 @@ func padWatcher(cb func(string)) {
 	var guideWas [padMax]bool
 	var comboSince [padMax]time.Time
 	var comboFired [padMax]bool
-	var down map[string]bool
+	down := map[string]bool{} // what is held this tick: cleared each tick, not made anew
 	// feed takes one pad's state for this tick: 0 to 3 are XInput's, the rest pads read another way.
 	feed := func(i int, buttons uint16, lt, rt uint8, lx, ly int16) {
 		if fresh := buttons &^ seen[i]; fresh != 0 { // log each button the first time it is pressed
@@ -477,7 +481,7 @@ func padWatcher(cb func(string)) {
 	go hidPadWatcher()
 	for tick := 0; ; tick++ {
 		time.Sleep(16 * time.Millisecond)
-		down = map[string]bool{}
+		clear(down)
 		for i := 0; i < 4; i++ {
 			if getState == 0 {
 				break
@@ -554,7 +558,7 @@ var navRepeat = map[string]bool{"up": true, "down": true, "left": true, "right":
 
 func uiIsForeground() bool {
 	fg, _, _ := pGetForegroundWindow.Call()
-	return fg != 0 && fg == uiHWND
+	return fg != 0 && fg == uiHWND.Load()
 }
 
 var padCount int32
@@ -1103,13 +1107,13 @@ func trackballWatcher(on func() bool, cb func(string)) {
 	armed := false
 	for {
 		time.Sleep(12 * time.Millisecond)
-		if !on() || uiHWND == 0 || !uiIsForeground() {
+		if !on() || uiHWND.Load() == 0 || !uiIsForeground() {
 			armed, ax, ay = false, 0, 0
 			time.Sleep(200 * time.Millisecond)
 			continue
 		}
 		var r rect
-		if ok, _, _ := getRect.Call(uiHWND, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		if ok, _, _ := getRect.Call(uiHWND.Load(), uintptr(unsafe.Pointer(&r))); ok == 0 {
 			continue
 		}
 		cx, cy := (r.L+r.R)/2, (r.T+r.B)/2

@@ -466,7 +466,11 @@ func (a *App) installMAME() error {
 				continue
 			}
 			a.status("Downloading MAME " + r.Tag + "…")
-			arc := a.p("data", "dl", as.Name)
+			arc, err := a.dlPath(as.Name)
+			if err != nil {
+				lastErr = err
+				continue
+			}
 			if err := downloadFile(as.URL, arc, func(d, t int64) {
 				a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading MAME (%d of %d MB)", d>>20, t>>20)})
 			}); err != nil {

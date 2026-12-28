@@ -879,10 +879,9 @@ func writeFileAtomic(p string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p+".part", b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(p+".part", p)
+	// a temporary file of its own, flushed to the disk before it takes the name: two writers
+	// of one file cannot write into each other, and a power cut leaves the old file or the new
+	return writeFileSync(p, b, 0o644)
 }
 
 // missedWithin: the .none marker beside p was written less than d ago.

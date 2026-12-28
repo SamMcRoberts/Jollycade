@@ -243,7 +243,11 @@ func (a *App) installOpenBOR() error {
 				continue
 			}
 			a.status("Downloading OpenBOR " + r.Tag + "…")
-			arc := a.p("data", "dl", as.Name)
+			arc, err := a.dlPath(as.Name)
+			if err != nil {
+				lastErr = err
+				continue
+			}
 			if err := downloadFile(as.URL, arc, nil); err != nil {
 				logf("update: OpenBOR %s: %v", as.Name, err)
 				lastErr = err

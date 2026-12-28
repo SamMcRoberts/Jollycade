@@ -1,9 +1,28 @@
-JOLLYCADE 3.3.0
+JOLLYCADE 3.3.1
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.3.1
+------------
+Fixes from an outside review of the code. Nothing new on screen.
+  Controllers   A Switch Pro Controller that had been connected or
+                paired four times was not read again until Jollycade
+                was restarted. Its place is now handed on.
+  Emulators     Update Emulators downloaded the last emulator it had
+                installed again every time. It now remembers which
+                release it has.
+  Pause menu    Exit Game pressed as the pause menu opened could
+                leave a closing emulator frozen for a few seconds.
+  Saved files   Emulator settings, the SteamGridDB key and found art
+                are flushed to the disk before they replace the old
+                file, so a power cut cannot leave half of one.
+  Downloads     A release file is kept by its plain name only. A
+                bezel from Artcade is read as MAME reads it, so a
+                script cannot hide in another text encoding.
+                Polycade's pictures and videos come over https only.
 
 NEW IN 3.3.0
 ------------

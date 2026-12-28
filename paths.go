@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +35,35 @@ func containedPath(root, p string) string {
 }
 
 // within reports whether p, once ".." is worked out, lies inside root.
+// instanceURL is the address a running copy left in data\instance.txt, when it is what
+// Jollycade writes there: http://127.0.0.1:<port>/<token>/ and nothing else. "" otherwise.
+func instanceURL(s string) string {
+	s = strings.TrimSpace(s)
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	if t := strings.Trim(u.Path, "/"); t == "" || strings.Contains(t, "/") || !strings.HasSuffix(u.Path, "/") {
+		return ""
+	}
+	return s
+}
+
+// dlPath is where a release file named by somebody else's server is kept while it is
+// unpacked: always a plain file directly in data\dl, whatever the name says. A name with
+// a folder in it, or one that is no name at all, is refused.
+func (a *App) dlPath(name string) (string, error) {
+	base := filepath.Base(filepath.FromSlash(strings.ReplaceAll(name, `\`, "/")))
+	if name == "" || base != name || base == "." || base == ".." || strings.ContainsAny(base, `<>:"|?*`) {
+		return "", fmt.Errorf("a download named %q is not taken", name)
+	}
+	p := a.p("data", "dl", base)
+	if !within(a.p("data", "dl"), p) {
+		return "", fmt.Errorf("a download named %q is not taken", name)
+	}
+	return p, nil
+}
+
 func within(root, p string) bool {
 	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)

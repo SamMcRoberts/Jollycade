@@ -79,13 +79,24 @@ func (a *App) standaloneExe(e *standalone) string {
 	return filepath.Join(a.standaloneDir(e), e.exe)
 }
 
-func (a *App) setStandaloneExe(e *standalone, exe string) {
+func (a *App) setStandaloneExe(e *standalone, exe string) { a.setStandalone(e, exe, "") }
+
+// setStandalone records where an emulator is and, when tag is given, which release it is,
+// and saves both together: a tag set after the save was lost at the next start, and the
+// emulator was then downloaded again by every Update Emulators.
+func (a *App) setStandalone(e *standalone, exe, tag string) {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
 	if a.cfg.EmulatorExes == nil {
 		a.cfg.EmulatorExes = map[string]string{}
 	}
 	a.cfg.EmulatorExes[e.id] = exe
+	if tag != "" {
+		if a.cfg.EmulatorTags == nil {
+			a.cfg.EmulatorTags = map[string]string{}
+		}
+		a.cfg.EmulatorTags[e.id] = tag
+	}
 	a.saveConfigLocked()
 }
 
@@ -149,13 +160,7 @@ func (a *App) installStandalones() (problems []string) {
 				}
 			}
 			if exe != "" {
-				a.setStandaloneExe(e, exe)
-				a.cfgMu.Lock()
-				if a.cfg.EmulatorTags == nil {
-					a.cfg.EmulatorTags = map[string]string{}
-				}
-				a.cfg.EmulatorTags[id] = tag
-				a.cfgMu.Unlock()
+				a.setStandalone(e, exe, tag)
 				logf("update: %s %s installed at %s", e.name, tag, exe)
 				if e.layout != nil {
 					e.layout(dir, filepath.Dir(exe))
@@ -186,7 +191,11 @@ func (a *App) relAsset(rels []ghRelease, repo, dir string, pick func(name string
 			if !pick(strings.ToLower(as.Name)) {
 				continue
 			}
-			arc := a.p("data", "dl", as.Name)
+			arc, err := a.dlPath(as.Name)
+			if err != nil {
+				lastErr = err
+				continue
+			}
 			if err := downloadFile(as.URL, arc, nil); err != nil {
 				lastErr = err
 				continue

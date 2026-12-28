@@ -112,16 +112,19 @@ func (a *App) fetchCatalog(format string) ([]playlist, error) {
 			} `json:"rows"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&r); err != nil {
 		return nil, err
 	}
+	// Media is fetched over https only. Plain http is taken just when the list itself was
+	// asked for over plain http, which only a config.json pointing at a stand-in does.
+	plain := strings.HasPrefix(a.cfg.PolycadeAPI, "http://")
 	var out []playlist
 	for _, row := range r.Data.Rows {
 		p := playlist{ID: row.ID, Title: strings.TrimSpace(row.Title)}
 		c := row.Content
 		sort.SliceStable(c, func(i, j int) bool { return c[i].Index < c[j].Index })
 		for _, it := range c {
-			if !strings.HasPrefix(it.URL, "https://") && !strings.HasPrefix(it.URL, "http://") {
+			if !strings.HasPrefix(it.URL, "https://") && !(plain && strings.HasPrefix(it.URL, "http://")) {
 				continue
 			}
 			k := "video"

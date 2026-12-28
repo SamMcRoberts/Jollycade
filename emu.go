@@ -418,6 +418,7 @@ type Session struct {
 	started    time.Time
 	menu       bool
 	menuShown  atomic.Bool // the pause menu is open
+	pauseMu    sync.Mutex  // guards suspended and lowered: the pause menu opening, closing and Exit Game can meet
 	suspended  bool
 	lowered    []uintptr // the game's always-on-top windows, lowered while the pause menu is open
 	scratch    string    // the state file RetroArch itself writes this session
@@ -983,12 +984,16 @@ func (a *App) openMenu(s *Session) {
 	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
 		// Take the screen before freezing the game. A frozen window cannot be lowered or give up
 		// focus: MAME's always-on-top window would cover the menu, and focusUI would wait on it for good.
+		// Held through the wait: an Exit Game that arrives meanwhile then finds the game frozen
+		// and thaws it, where it used to look first and leave a closing emulator frozen.
 		pid := s.cmd.Process.Pid
+		s.pauseMu.Lock()
 		s.lowered = lowerWindows(pid)
 		focusUI()
 		time.Sleep(200 * time.Millisecond) // let the game handle losing focus
 		suspendProcess(pid)
 		s.suspended = true
+		s.pauseMu.Unlock()
 	} else {
 		focusUI()
 	}
@@ -1024,12 +1029,14 @@ func (a *App) keepMenuInFront(s *Session) {
 }
 
 func (a *App) closeMenu(s *Session) {
+	s.pauseMu.Lock()
 	if s.suspended {
 		resumeProcess(s.cmd.Process.Pid)
 		s.suspended = false
 		raiseWindows(s.lowered)
 		s.lowered = nil
 	}
+	s.pauseMu.Unlock()
 	s.menuShown.Store(false)
 	a.emit("menu", map[string]any{"open": false})
 	if s.pc {
@@ -1124,10 +1131,12 @@ func (a *App) exitGame() {
 		return
 	}
 	pid := s.cmd.Process.Pid
+	s.pauseMu.Lock()
 	if s.suspended {
 		resumeProcess(pid)
 		s.suspended = false
 	}
+	s.pauseMu.Unlock()
 	wait := func(d time.Duration) bool {
 		select {
 		case <-s.done:

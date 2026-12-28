@@ -24,6 +24,11 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Every game marquee drawn with a black border, even one made to the size of the display | 3.1.0, #38 | `TestUIMarqueeFill`, `TestMarqueeFillPref` |
 | Moving tiles playing when switched off, under another screen, or for more than the highlighted game's preview clip | 3.2.0, #40 | `TestTileMotion`, `TestUIMovingTiles` |
 | A PC without Polycade asking Polycade's server for anything, showing its gallery or keyboard shortcuts, or naming Polycade in Settings; a cabinet's setup changing after it was decided | 3.3.0 | `TestCabinetKind`, `TestPCScreensavers`, `TestUIPCCabinet` |
+| A pad read outside XInput ignored after four had come and gone | 3.3.1 | `TestPadSlotsAreReused` |
+| The last emulator installed downloaded again by every Update Emulators (its release was set after the config was saved) | 3.3.1 | `TestEmulatorTagIsSaved` |
+| Two writers of one file sharing a `.part` file, and no flush before the rename | 3.3.1 | `TestWriteFileAtomicTogether` |
+| Exit Game racing the pause menu's opening, leaving a closing emulator frozen | 3.3.1 | `TestPauseStateTogether` (needs `-race`) |
+| A release file named with a folder in it; a bezel layout with a script in UTF-16; a stray address in `instance.txt` being called | 3.3.1 | `TestDownloadNames`, `TestLayoutScript`, `TestInstanceURL` |
 | Stutter from full-size artwork in tiles | 2.1.0, #3 | `TestThumbs` |
 | A marquee clip taken for a game's preview video; stale marquee from the browser cache | 2.1.0, #8 | `TestMarqueeMotion`, `TestMarqueeVideoIsNoPreview` |
 | The self-update installing a download that is not the published one, or under a running game | 2.2.0 | `TestUpdateCheck`, `TestUpdateInstall`, `TestUpdateRoutes` |

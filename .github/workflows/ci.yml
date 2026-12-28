@@ -55,7 +55,13 @@ jobs:
           cache: true
       - name: vet
         run: go vet ./...
+      # with the race detector, so the Windows-only files are race-tested too (it needs cgo,
+      # and the gcc that windows-latest comes with; the exe itself is still built without)
       - name: test
-        run: go test -count=1 ./...
+        run: go test -race -count=1 ./...
+        env:
+          CGO_ENABLED: "1"
       - name: build
         run: go build -trimpath -ldflags "-H windowsgui -s -w" -o Jollycade.exe .
+        env:
+          CGO_ENABLED: "0"

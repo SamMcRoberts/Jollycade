@@ -108,6 +108,30 @@ func switchReport(b []byte) (st padState, ok bool) {
 // switchLights is the output report that sets the four player lights (bit 0 is the
 // first). Until a host sets them the pad keeps its lights sweeping, as while pairing.
 // size is the pad's output report length: 49 bytes by Bluetooth.
+// padMax is how many pads padWatcher follows: XInput's four, then pads read here.
+const padMax = 8
+
+// padSlot gives the pad at path its place among the pads read outside XInput: the place it
+// has, else the first place whose pad has gone, else a new one at the end. A pad that is
+// connected keeps its place, so its player number does not move while it is in use. Places
+// are handed on because only padMax-4 of them are read: a cabinet that has seen that many
+// pads come and go (other USB ports, a pad paired again under a new path) would otherwise
+// never read another until it was restarted.
+func padSlot(ord []string, live func(path string) bool, path string) ([]string, int) {
+	for i, p := range ord {
+		if p == path {
+			return ord, i
+		}
+	}
+	for i, p := range ord {
+		if !live(p) {
+			ord[i] = path
+			return ord, i
+		}
+	}
+	return append(ord, path), len(ord)
+}
+
 func switchLights(counter, lights byte, size int) []byte {
 	if size < 12 {
 		size = 49

@@ -29,7 +29,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "3.3.0"
+const version = "3.3.1"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -259,9 +259,12 @@ func main() {
 	inst := filepath.Join(dir, "data", "instance.txt")
 	if old, err := os.ReadFile(inst); err == nil && !*dev { // ask an already-running copy to step aside
 		cl := http.Client{Timeout: 2 * time.Second}
-		if resp, err := cl.Get(strings.TrimSpace(string(old)) + "api/quit"); err == nil {
-			resp.Body.Close()
-			time.Sleep(1500 * time.Millisecond)
+		// only ever a copy of Jollycade on this PC: anything else in the file is left alone
+		if u := instanceURL(string(old)); u != "" {
+			if resp, err := cl.Get(u + "api/quit"); err == nil {
+				resp.Body.Close()
+				time.Sleep(1500 * time.Millisecond)
+			}
 		}
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -329,6 +332,11 @@ func main() {
 	runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
 	if s := app.session(); s != nil && !s.pc { // an emulator is closed with Jollycade; a store game is left running
 		app.exitGame()
+	}
+	// a clean exit leaves no address behind for the next start to call, unless a newer copy
+	// has already written its own there
+	if b, err := os.ReadFile(inst); err == nil && strings.TrimSpace(string(b)) == url {
+		os.Remove(inst)
 	}
 	logf("bye")
 }
@@ -642,10 +650,11 @@ func (a *App) rescanWith(pc []*Game, havePC bool) {
 	a.mu.Unlock()
 	t0 := time.Now()
 	games, unk := a.scanRoots(a.romRoots(), func(sys string, done, total int) {
+		msg := fmt.Sprintf("Scanning %s (%d of %d)", sys, done+1, total)
 		a.mu.Lock()
-		a.scanMsg = fmt.Sprintf("Scanning %s (%d of %d)", sys, done+1, total)
+		a.scanMsg = msg
 		a.mu.Unlock()
-		a.emit("scan", map[string]any{"msg": a.scanMsg})
+		a.emit("scan", map[string]any{"msg": msg})
 	})
 	a.pcMu.Lock()
 	if !havePC {

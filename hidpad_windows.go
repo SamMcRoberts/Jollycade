@@ -16,9 +16,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// padMax is how many pads padWatcher follows: XInput's four, then pads read here.
-const padMax = 8
-
 var pHidDGetAttributes = modHID.NewProc("HidD_GetAttributes")
 
 // hidPads lists the connected game controllers Jollycade knows how to name for an
@@ -190,16 +187,8 @@ func readSwitchPad(p hidPad) {
 	}
 
 	hidPadMu.Lock()
-	slot := -1
-	for i, path := range hidPadOrd {
-		if path == p.Path {
-			slot = i
-		}
-	}
-	if slot < 0 {
-		hidPadOrd = append(hidPadOrd, p.Path)
-		slot = len(hidPadOrd) - 1
-	}
+	var slot int
+	hidPadOrd, slot = padSlot(hidPadOrd, func(path string) bool { return hidPadNow[path] != nil }, p.Path)
 	st := &padState{}
 	hidPadNow[p.Path] = st
 	hidPadMu.Unlock()

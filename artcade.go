@@ -31,6 +31,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -345,14 +346,40 @@ func checkBezelZip(b []byte) error {
 		if err != nil || len(lay) > 2<<20 {
 			return bad("its layout could not be read")
 		}
-		if bytes.Contains(bytes.ToLower(lay), []byte("<script")) {
-			return bad("its layout has a script in it")
+		if why := layoutTrouble(lay); why != "" {
+			return bad(why)
 		}
 	}
 	if layouts == 0 {
 		return bad("no layout in it")
 	}
 	return nil
+}
+
+// layoutTrouble reads a MAME layout the way MAME will, as XML, and says what is wrong with
+// it: "" when it is plain UTF-8 XML with no script element. Looking for the bytes "<script"
+// missed a layout saved in another encoding (UTF-16 has a zero between every letter), which
+// MAME reads and runs all the same.
+func layoutTrouble(lay []byte) string {
+	if !utf8.Valid(lay) || bytes.IndexByte(lay, 0) >= 0 {
+		return "its layout is not plain UTF-8 text"
+	}
+	d := xml.NewDecoder(bytes.NewReader(lay))
+	d.CharsetReader = func(label string, r io.Reader) (io.Reader, error) { // an encoding="…" other than UTF-8
+		return nil, fmt.Errorf("encoding %q", label)
+	}
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			return ""
+		}
+		if err != nil {
+			return "its layout is not well-formed XML"
+		}
+		if el, ok := tok.(xml.StartElement); ok && strings.EqualFold(el.Name.Local, "script") {
+			return "its layout has a script in it"
+		}
+	}
 }
 
 // errArtcadeFile: Artcade handed over a file that is not usable art. Asking again would

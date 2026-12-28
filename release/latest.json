@@ -1,13 +1,13 @@
 {
-  "version": "3.3.1",
-  "zip": "Jollycade-3.3.1.zip",
-  "sha256": "086841ddc035095dc4013e6f026ea555ebe359e6379e04d8a845b6a818e574c5",
-  "size": 5088643,
+  "version": "3.3.2",
+  "zip": "Jollycade-3.3.2.zip",
+  "sha256": "185820c70c8956c26f90873682ee423cc9dfeaf1204e4f8ba03fa96a263c57e7",
+  "size": 5088765,
   "notes": [
     "A Switch Pro Controller is read again after any number of reconnects",
     "Update Emulators no longer downloads the same emulator again each time",
     "Exit Game as the pause menu opens no longer leaves the emulator frozen",
-    "Saved settings and art survive a power cut whole",
+    "Saved settings and art survive a power cut whole, and a busy file is tried again",
     "Stricter checks on downloaded release files and Artcade bezels",
     "From 3.3.0: two setups (Polycade or any PC), five new screensavers"
   ]

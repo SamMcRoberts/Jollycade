@@ -67,7 +67,7 @@ func (a *App) sysImage(id string) string {
 			return p
 		}
 	}
-	if n := polycadeIcon[id]; n != "" {
+	if n := polycadeIcon[id]; n != "" && a.polycade() {
 		return polycadeIcons()[n]
 	}
 	return ""

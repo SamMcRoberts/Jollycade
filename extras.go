@@ -31,7 +31,7 @@ type tuneNote struct {
 // on a Polycade the list Polycade itself uses is read in place; otherwise the UI plays its built-in pattern.
 func (a *App) tune() (notes []tuneNote, source string) {
 	cands := [][2]string{{a.p("data", "sounds.json"), "custom"}}
-	if d := polycadeData(); d != "" {
+	if d := polycadeData(); d != "" && a.polycade() {
 		cands = append(cands, [2]string{filepath.Join(d, "config", "sounds.json"), "polycade"}, [2]string{filepath.Join(d, "config", "sounds.default.json"), "polycade"})
 	}
 	for _, c := range cands {
@@ -94,8 +94,9 @@ func (a *App) chosenSaver() (files []saverFile, source string) {
 	mode, id := a.st.SaverMode, a.st.SaverID
 	a.stMu.Unlock()
 	own := func() []saverFile { return mediaIn(a.p("screensaver")) }
+	isPoly := a.polycade()
 	poly := func() []saverFile {
-		if d := polycadeData(); d != "" {
+		if d := polycadeData(); isPoly && d != "" {
 			return mediaIn(filepath.Join(d, "media"))
 		}
 		return nil
@@ -103,6 +104,8 @@ func (a *App) chosenSaver() (files []saverFile, source string) {
 	switch mode {
 	case "games":
 		return nil, "games"
+	case "scene":
+		return nil, "scenes"
 	case "polycade":
 		if f := mediaIn(a.saverDir(id)); len(f) > 0 {
 			return f, "gallery"
@@ -122,6 +125,9 @@ func (a *App) chosenSaver() (files []saverFile, source string) {
 	}
 	if f := poly(); len(f) > 0 {
 		return f, "polycade"
+	}
+	if !isPoly { // a PC that is not a Polycade starts on Jollycade's own screensavers
+		return nil, "scenes"
 	}
 	return nil, "games"
 }
@@ -163,6 +169,20 @@ func (a *App) extraRoutes(h func(string, http.HandlerFunc)) {
 		files, src := a.saverFiles()
 		if src == "attract" {
 			writeJSON(w, map[string]any{"items": a.attractRun(60), "source": src})
+			return
+		}
+		if src == "scenes" { // drawn by the menu: the one chosen, or all of them in a new order each time
+			a.stMu.Lock()
+			one := a.st.SaverScene
+			a.stMu.Unlock()
+			items := []map[string]any{}
+			for _, sc := range saverScenes {
+				if one == "" || one == sc.ID {
+					items = append(items, map[string]any{"kind": "scene", "scene": sc.ID})
+				}
+			}
+			rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
+			writeJSON(w, map[string]any{"items": items, "source": src})
 			return
 		}
 		items := []map[string]any{}

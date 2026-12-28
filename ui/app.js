@@ -158,7 +158,7 @@ function makeTile(i) {
   const r = S.rows[i]; const b = el('button', 'tile'); b.dataset.i = i; b.tabIndex = -1;
   if (S.kind === 'systems') {
     b.classList.add('sys'); if (r.warn) b.classList.add('warn');
-    const art = el('span', 'art'), glyph = () => { art.innerHTML = GLYPH[r.kind] || GLYPH.console; };
+    const art = el('span', 'art'), glyph = () => { art.innerHTML = GLYPH[r.kind] || GLYPH.console; let n = 0; for (const ch of String(r.id)) n = (n * 31 + ch.charCodeAt(0)) % 360; art.classList.add('gen'); art.style.setProperty('--h', n); };
     if (r.img) {
       const img = new Image(); img.alt = ''; img.decoding = 'async'; img.width = 300; img.height = 300; img.src = 'sysimg?id=' + encodeURIComponent(r.id); img.onerror = glyph; art.append(img);
     } else glyph();
@@ -1093,7 +1093,7 @@ async function runSetup() {
   if (emu) api('update');
   const art = await ask('Download Box Art?', 'For games that have no artwork next to them, fetch covers from the libretro thumbnail collection as you browse.', [['Yes', 1], ['No', 0]], { noBack: true });
   await api('pref', { art: art ? 1 : 0 });
-  const boot = await ask('Start Jollycade With Windows?', 'Jollycade opens at boot in place of Polycade. Settings can switch it back at any time.', [['Yes', 1], ['No', 0]], { noBack: true });
+  const boot = await ask('Start Jollycade With Windows?', S.boot.polycade ? 'Jollycade opens at boot in place of Polycade. Settings can switch it back at any time.' : 'Jollycade opens when the PC starts. Settings can switch it off at any time.', [['Yes', 1], ['No', 0]], { noBack: true });
   if (boot) await api('autostart', { on: 1 });
   await api('setupdone');
   await ask('All Set', 'Stick to move, A to select, B to go back, Exit to pause a game. Settings shows what each system still needs.', [['Start Playing', 1]], { noBack: true });
@@ -1108,7 +1108,7 @@ async function assignFolders() {
   await api('assign', { path: folder, sys }); toast('Scanning ' + folder + '…');
 }
 async function uninstall() {
-  const yes = await ask('Uninstall Jollycade?', 'Removes the Start menu shortcut and the startup entry, and puts Polycade back at boot. Your games, saves and the Jollycade folder stay where they are.', [['Cancel', 0], ['Uninstall', 1]]);
+  const yes = await ask('Uninstall Jollycade?', 'Removes the Start menu shortcut and the startup entry' + (S.boot.polycade ? ', and puts Polycade back at boot' : '') + '. Your games, saves and the Jollycade folder stay where they are.', [['Cancel', 0], ['Uninstall', 1]]);
   if (yes) { showPlaying('Uninstalling…', 'You can delete the Jollycade folder afterwards.'); api('uninstall'); }
 }
 
@@ -1167,7 +1167,7 @@ async function showSettings(keep) {
   await renderSection();
 }
 const paneItems = () => [...document.querySelectorAll('#settings .set-pane button:not([disabled])')];
-const SAVER_SRC = { folder: 'your own files', polycade: 'what Polycade has now', games: 'game previews', gallery: 'the one you picked' };
+const SAVER_SRC = { folder: 'your own files', polycade: 'what Polycade has now', games: 'game previews', gallery: 'the one you picked', scenes: 'Jollycade\'s own' };
 async function renderSection() {
   clearTimeout(prevT); S.onSetFocus = null; const tok = ++secTok;
   const id = SECTIONS[S.setSec][0], pane = $('#settings .set-pane');
@@ -1204,7 +1204,7 @@ async function renderSection() {
     add('Weekly Update Check', u.auto ? 'on' : 'off', async () => { await api('upcheck', { auto: u.auto ? 0 : 1 }); again(); });
     btns = group('Lights');
     add('Cabinet Lights', '', async () => { await cabinetLights(); again(); });
-    add('Keyboard Lights', '', keyboardLights);
+    if (b.polycade) add('Keyboard Lights', '', keyboardLights); // the Polycade keyboard's own shortcuts
     btns = group('Windows');
     add('Wi-Fi Settings', '', open('wifi')); add('Sound Settings', '', open('sound')); add('Display Settings', '', open('display')); add('Windows Update', '', open('update'));
     btns = group('Power');
@@ -1212,7 +1212,7 @@ async function renderSection() {
     add('Shut Down Cabinet', '', async () => { if (await ask('Shut the cabinet down?', 'Windows shuts down in five seconds.', [['Cancel', 0], ['Shut Down', 1]])) api('power', { what: 'off' }); });
     add('Exit to Windows', '', () => api('quit'));
     right.append(el('h2', '', 'About'));
-    note(right, `Jollycade ${b.version}, for Polycade cabinets. It reads Polycade's own screensavers, menu tune and platform logos in place and never changes Polycade's files.`);
+    note(right, b.polycade ? `Jollycade ${b.version}, set up for a Polycade. It reads Polycade's own screensavers, menu tune and platform logos in place and never changes Polycade's files.` : `Jollycade ${b.version}, set up for a PC cabinet. Its emulators, screensavers and menu sounds are its own.`);
     note(right, 'The Windows pages open on top of Jollycade and need a mouse or keyboard. Close them to come back.');
     note(right, u.auto ? 'Jollycade looks for a newer version about once a week and tells you when there is one. Nothing is installed until you choose Update.' : 'The weekly update check is off. Check for Updates still looks when you ask.');
     const g2 = el('div', 'btns'); right.append(g2); btns = g2;
@@ -1255,7 +1255,8 @@ async function renderSection() {
           m.onerror = () => th.replaceChildren(el('span', 'slabel', t.title));
           th.append(m);
           if (t.kind === 'image') m.src = t.src; else nearView(m, () => { m.src = t.src + '#t=1'; }); // a video is only opened once its tile is near the screen
-        } else th.append(el('span', 'slabel', t.label || t.title));
+        } else if (t.scene) { const cv = el('canvas'); cv._scene = t.scene; th.append(cv); nearView(cv, () => runScene(cv, t.scene, true)); } // a still of it; the tile in focus moves
+        else th.append(el('span', 'slabel', t.label || t.title));
         if (t.on) th.append(el('span', 'sbadge', 'In Use'));
         const cap = el('div', 'scap'); cap.append(el('span', 't', t.title)); if (t.small) cap.append(el('span', 's', t.small));
         x.append(th, cap); x.onclick = t.fn; g.append(x);
@@ -1271,12 +1272,16 @@ async function renderSection() {
         if (await ask('No Files Yet', `Put videos or pictures in ${r.folder}, then choose this again.`, [['OK', 0], ['Open Folder', 1]])) open('screensaver')();
       } },
     ];
+    // Jollycade's own, drawn by the menu: all of them in turn, or one
+    const pickScene = id => follow(async () => { await api('saverpick', { mode: 'scene', scene: id }); armIdle(); again(); });
+    tiles.push({ title: 'Jollycade Mix', label: 'All Five', small: 'each in turn', scene: 'grid', on: r.mode === 'scene' && !r.scene, fn: pickScene('') });
+    for (const sc of r.scenes) tiles.push({ title: sc.title, scene: sc.id, on: r.mode === 'scene' && r.scene === sc.id, fn: pickScene(sc.id) });
     if (r.polycadeNow) tiles.push({ title: 'Polycade\'s Current One', label: 'From Polycade', on: r.mode === 'current', fn: setMode('current') });
     for (const it of r.list) tiles.push({ title: it.title, small: it.have ? (it.count > 1 ? it.count + ' clips' : '') : 'not downloaded', src: it.preview, kind: it.kind, on: r.mode === 'polycade' && r.id === it.id,
       fn: follow(async () => { const res = await api('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
     grid('Screensavers', tiles);
     if (r.error) note(left, r.error + ' The other choices still work.');
-    else if (!r.list.length) note(left, 'Polycade\'s gallery came back empty.');
+    else if (r.polycade && !r.list.length) note(left, 'Polycade\'s gallery came back empty.');
     if (mq) { // decal sets for the marquee display: only on cabinets that have one
       const mt = [{ title: 'Jollycade Sign', label: 'Jollycade', on: !mq.id, fn: follow(async () => { const res = await api('marqpick', { id: 0 }); if (!res.ok) toast(res.error, true); else again(); }) }];
       for (const it of mq.list) mt.push({ title: it.title, small: it.have ? (it.count > 1 ? it.count + ' pieces' : '') : 'not downloaded', src: it.preview, kind: it.kind, on: mq.id === it.id,
@@ -1285,7 +1290,10 @@ async function renderSection() {
       if (mq.error) note(left, mq.error);
     }
     // the tile in focus plays; the rest sit on a still frame
-    S.onSetFocus = x => { for (const v of pane.querySelectorAll('.stile video')) { if (x && x.contains(v)) v.play().catch(() => {}); else if (!v.paused) v.pause(); } };
+    S.onSetFocus = x => {
+      for (const v of pane.querySelectorAll('.stile video')) { if (x && x.contains(v)) v.play().catch(() => {}); else if (!v.paused) v.pause(); }
+      for (const cv of pane.querySelectorAll('.stile canvas')) { const on = !!(x && x.contains(cv)); if (on === !!cv._stop) continue; if (on) cv._stop = runScene(cv, cv._scene); else { cv._stop(); cv._stop = null; } }
+    };
   }
 
   else if (id === 'games') {
@@ -1353,7 +1361,7 @@ async function renderSection() {
     note(right, 'To hide one game, open it and choose More, then Hide This Game.');
     if (h.unknownFolders.length) note(right, 'Folders not recognised: ' + h.unknownFolders.join(', ') + '.');
     right.append(el('h2', '', 'Where Art Comes From'));
-    note(right, 'Each game shows the first art found: your Art Folder, then artwork next to the ROMs (gamelist.xml), then Polycade\'s own.');
+    note(right, 'Each game shows the first art found: your Art Folder, then artwork next to the ROMs (gamelist.xml)' + (b.polycade ? ', then Polycade\'s own.' : ', then what Find Missing Art has found.'));
     note(right, 'What is still missing can be downloaded. Download Box Art fetches console covers as you browse. Find Missing Art looks up marquees and tile pictures on SteamGridDB, with your own free key. Downloads only fill gaps, and the two never fetch for the same game.');
     note(right, 'Artcade Art, off unless you turn it on, adds a collection of arcade marquees, bezels and tile pictures shared by Polycade owners. Find Missing Art looks there before SteamGridDB.');
     if (b.marqueeDisplay) note(right, 'The marquee display shows the marquee of the game that is up. Between games it shows the set chosen in Screensavers, Marquee Artwork.');
@@ -1399,9 +1407,9 @@ async function renderSection() {
     }
     btns = group('Reset');
     const kept = ' Nothing is deleted. The current files move to the backup folder.';
-    add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' + kept));
+    add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', (b.polycade ? 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' : 'Puts RetroArch back to the settings it came with, including controller maps.') + kept));
     add('Reset MAME', '', reset('mame', 'Reset MAME?', 'Clears MAME\'s button settings, DIP switches and high scores.' + kept));
-    add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', 'Puts the per-game and per-system button maps back to Polycade\'s. Custom maps go with them.' + kept));
+    add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', (b.polycade ? 'Puts the per-game and per-system button maps back to Polycade\'s.' : 'Clears the per-game and per-system button maps.') + ' Custom maps go with them.' + kept));
     add('Reset Save States', '', reset('states', 'Reset Save States?', 'Clears every save slot for every game.' + kept));
     right.append(el('h2', '', `Systems Ready to Play: ${h.ready} of ${h.total}`));
     const list = el('div', 'health');
@@ -1432,9 +1440,9 @@ async function renderSection() {
     add('Game Controllers', 'Windows', open('controllers'));
     btns = group('Layout');
     add('Edit Button Layout', 'RetroArch menu', async () => { const r = await api('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });
-    add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', 'Puts the per-game and per-system button maps back to Polycade\'s. Custom maps go with them. Nothing is deleted. The current files move to the backup folder.'));
+    add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', (b.polycade ? 'Puts the per-game and per-system button maps back to Polycade\'s.' : 'Clears the per-game and per-system button maps.') + ' Custom maps go with them. Nothing is deleted. The current files move to the backup folder.'));
     right.append(el('h2', '', 'Connecting'));
-    note(right, 'The control panel plugs in over USB and shows up as an Xbox controller. If Test the Controls shows nothing, check that cable first.');
+    note(right, b.polycade ? 'The control panel plugs in over USB and shows up as an Xbox controller. If Test the Controls shows nothing, check that cable first.' : 'Xbox-style controllers and arcade encoders that show up as one work as they are, and so does a Switch Pro Controller. If Test the Controls shows nothing, check the cable first.');
     note(right, 'For a wireless pad, put it in pairing mode, choose Connect a Controller and add it in the Bluetooth page. Game Controllers is the Windows panel for checking and calibrating one. That page needs a mouse or keyboard.');
     right.append(el('h2', '', 'Changing a Layout'));
     note(right, 'Edit Button Layout opens RetroArch on its own menu. Go to Settings, Input, RetroPad Binds, Port 1 Controls. What you change there is saved. Press Exit to come back.');
@@ -1535,6 +1543,12 @@ function nextSaver() {
   if (s.attract) return stepAttract(s);
   s.i = (s.i + 1) % s.items.length; const it = s.items[s.i], one = s.items.length === 1;
   const frame = el('div', 'saver-frame' + (s.own ? '' : ' game'));
+  s.stopScene?.(); s.stopScene = null;
+  if (it.kind === 'scene') { // one of Jollycade's own: drawn here, a minute and a half each when there are several
+    const cv = el('canvas', 'scene'); frame.append(cv); s.node.replaceChildren(frame);
+    s.stopScene = runScene(cv, it.scene); if (!one) s.t = setTimeout(nextSaver, 90000);
+    return;
+  }
   let m;
   if (it.kind === 'video') {
     m = el('video'); m.muted = true; m.autoplay = true; m.playsInline = true; m.loop = one; m.src = it.src;
@@ -1546,6 +1560,127 @@ function nextSaver() {
   if (it.title) { const cap = el('div', 'saver-cap'); cap.append(el('strong', '', it.title), el('span', '', it.sys)); frame.append(cap); }
   s.node.replaceChildren(frame);
 }
+/* ---------- Jollycade's own screensavers ----------
+   Drawn here, on a canvas, so they ship inside the program and cost no download and no disk. Each
+   scene is given a 2D context and returns a function that draws one frame: t is seconds since it
+   started, w and h the canvas size in pixels. Nothing in them is copied from anywhere. */
+const SCENES = {
+  // stars streaming past, faster toward the edges
+  warp(c) {
+    const N = 700, star = () => ({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: 0.15 + Math.random() * 0.85, hue: 190 + Math.random() * 90 });
+    const s = Array.from({ length: N }, star);
+    let last = 0;
+    return (t, w, h) => {
+      const dt = Math.min(0.05, t - last); last = t;
+      c.fillStyle = 'rgba(2,3,14,.3)'; c.fillRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2, f = Math.max(w, h) * 0.5, speed = 0.3 + 0.12 * Math.sin(t * 0.2);
+      c.lineCap = 'round';
+      for (let i = 0; i < N; i++) {
+        const p = s[i], z0 = p.z; p.z -= dt * speed * (0.4 + p.z);
+        const x1 = cx + p.x / p.z * f, y1 = cy + p.y / p.z * f;
+        if (p.z <= 0.03 || x1 < -50 || x1 > w + 50 || y1 < -50 || y1 > h + 50) { s[i] = star(); s[i].z = 1; continue; }
+        const x0 = cx + p.x / z0 * f, y0 = cy + p.y / z0 * f, a = 1 - p.z, lw = (0.9 + a * 2.6) * (h / 720);
+        c.strokeStyle = `hsla(${p.hue},95%,${72 + a * 24}%,${0.45 + a * 0.55})`; c.lineWidth = lw;
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1 + 0.01, y1); c.stroke();
+      }
+    };
+  },
+  // a striped sun going down behind hills, over a grid that rolls toward you
+  grid(c) {
+    const ridge = Array.from({ length: 49 }, (_, i) => 0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.61)));
+    return (t, w, h) => {
+      const hz = h * 0.56, sky = c.createLinearGradient(0, 0, 0, hz);
+      sky.addColorStop(0, '#07021f'); sky.addColorStop(0.6, '#2a0845'); sky.addColorStop(1, '#ff3d81');
+      c.fillStyle = sky; c.fillRect(0, 0, w, hz);
+      const r = h * 0.24, sx = w / 2, sy = hz - r * 0.35, sun = c.createLinearGradient(0, sy - r, 0, sy + r);
+      sun.addColorStop(0, '#ffe66d'); sun.addColorStop(0.55, '#ff8a3d'); sun.addColorStop(1, '#ff2d95');
+      c.save(); c.beginPath(); c.rect(0, 0, w, hz); c.clip();
+      c.fillStyle = sun; c.beginPath(); c.arc(sx, sy, r, 0, 6.2832); c.fill();
+      c.fillStyle = '#2a0845'; // the stripes slide down the sun and thicken
+      for (let i = 0; i < 7; i++) { const k = ((i + t * 0.12) % 7) / 7, y = sy - r * 0.15 + k * r * 1.2; c.fillRect(sx - r, y, r * 2, 1 + k * r * 0.085); }
+      c.fillStyle = '#120327'; c.beginPath(); c.moveTo(0, hz);
+      for (let i = 0; i < ridge.length; i++) { const x = i / (ridge.length - 1) * w, edge = Math.min(1, Math.abs(x - sx) / (w * 0.42)); c.lineTo(x, hz - ridge[i] * h * 0.11 * (0.2 + edge)); }
+      c.lineTo(w, hz); c.fill(); c.restore();
+      const gr = c.createLinearGradient(0, hz, 0, h); gr.addColorStop(0, '#1b0638'); gr.addColorStop(1, '#05010f');
+      c.fillStyle = gr; c.fillRect(0, hz, w, h - hz);
+      c.strokeStyle = 'rgba(64,224,255,.85)'; c.lineWidth = Math.max(1, h / 540); c.beginPath();
+      for (let i = -14; i <= 14; i++) { c.moveTo(sx + i * w * 0.012, hz); c.lineTo(sx + i * w * 0.2, h); }
+      for (let i = 0; i < 16; i++) { const k = ((i + t * 0.8) % 16) / 16, y = hz + (h - hz) * k * k; c.moveTo(0, y); c.lineTo(w, y); }
+      c.stroke();
+      const glow = c.createLinearGradient(0, hz - h * 0.02, 0, hz + h * 0.06); glow.addColorStop(0, 'rgba(255,61,129,0)'); glow.addColorStop(0.3, 'rgba(255,61,129,.55)'); glow.addColorStop(1, 'rgba(255,61,129,0)');
+      c.fillStyle = glow; c.fillRect(0, hz - h * 0.02, w, h * 0.08);
+    };
+  },
+  // slow rolling color, worked out small and stretched over the screen
+  plasma(c) {
+    const W = 128, H = 72, off = document.createElement('canvas'); off.width = W; off.height = H;
+    const oc = off.getContext('2d'), img = oc.createImageData(W, H), d = img.data;
+    return (t, w, h) => {
+      const a = t * 0.35;
+      for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+        const u = x / W, v = y / H;
+        const p = Math.sin(u * 7 + a) + Math.sin((v * 6 - a * 0.8)) + Math.sin((u + v) * 5 + a * 0.6) + Math.sin(Math.hypot(u - 0.5 + 0.3 * Math.sin(a * 0.5), v - 0.5 + 0.3 * Math.cos(a * 0.4)) * 11);
+        const k = p * 1.3 + a; d[o] = 105 + 105 * Math.sin(k); d[o + 1] = 40 + 40 * Math.sin(k + 2.4); d[o + 2] = 140 + 100 * Math.sin(k + 4.4); d[o + 3] = 255;
+      }
+      oc.putImageData(img, 0, 0); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(off, 0, 0, w, h);
+    };
+  },
+  // wireframe shapes turning in the dark, the way a vector screen draws them
+  vectors(c) {
+    const g = (1 + Math.sqrt(5)) / 2, solids = [
+      { v: [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], hue: 185 },
+      { v: [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(p => p.map(x => x * 1.5)), hue: 320 },
+      { v: [[0, 1, g], [0, -1, g], [0, 1, -g], [0, -1, -g], [1, g, 0], [-1, g, 0], [1, -g, 0], [-1, -g, 0], [g, 0, 1], [-g, 0, 1], [g, 0, -1], [-g, 0, -1]].map(p => p.map(x => x * 0.85)), hue: 55 },
+    ];
+    for (const s of solids) { // an edge joins each pair of corners that are nearest neighbours
+      let m = Infinity; const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      for (let i = 0; i < s.v.length; i++) for (let j = i + 1; j < s.v.length; j++) m = Math.min(m, D(s.v[i], s.v[j]));
+      s.e = []; for (let i = 0; i < s.v.length; i++) for (let j = i + 1; j < s.v.length; j++) if (D(s.v[i], s.v[j]) < m * 1.01) s.e.push([i, j]);
+    }
+    return (t, w, h) => {
+      c.fillStyle = 'rgba(0,0,6,.3)'; c.fillRect(0, 0, w, h);
+      c.lineCap = 'round'; c.globalCompositeOperation = 'lighter';
+      solids.forEach((s, n) => {
+        const a = t * (0.5 + n * 0.13), b = t * (0.37 - n * 0.05) + n * 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+        const ox = w * (0.5 + 0.3 * Math.sin(t * 0.21 + n * 2.1)), oy = h * (0.5 + 0.24 * Math.cos(t * 0.17 + n * 2.1)), sc = h * 0.16;
+        const P = s.v.map(([x, y, z]) => { const x1 = x * ca - z * sa, z1 = x * sa + z * ca, y1 = y * cb - z1 * sb, z2 = y * sb + z1 * cb, k = 4 / (4 + z2); return [ox + x1 * k * sc, oy + y1 * k * sc]; });
+        for (const [lw, al] of [[h / 110, 0.14], [h / 300, 0.9]]) {
+          c.strokeStyle = `hsla(${s.hue},100%,62%,${al})`; c.lineWidth = lw; c.beginPath();
+          for (const [i, j] of s.e) { c.moveTo(P[i][0], P[i][1]); c.lineTo(P[j][0], P[j][1]); }
+          c.stroke();
+        }
+      });
+      c.globalCompositeOperation = 'source-over';
+    };
+  },
+  // the sign drifts from wall to wall and changes color at each one
+  bounce(c) {
+    let x = 0.3, y = 0.4, vx = 0.085, vy = 0.062, hue = 190, last = 0;
+    return (t, w, h) => {
+      const dt = Math.min(0.05, t - last); last = t;
+      c.fillStyle = 'rgba(3,2,16,.2)'; c.fillRect(0, 0, w, h);
+      const size = h * 0.11; c.font = `800 ${size}px Quicksand, system-ui, sans-serif`; c.textBaseline = 'middle';
+      const tw = c.measureText('JOLLYCADE').width / w, th = size / h;
+      x += vx * dt; y += vy * dt;
+      if (x < 0 || x + tw > 1) { vx = -vx; x = Math.max(0, Math.min(1 - tw, x)); hue = (hue + 67) % 360; }
+      if (y < 0 || y + th > 1) { vy = -vy; y = Math.max(0, Math.min(1 - th, y)); hue = (hue + 67) % 360; }
+      c.shadowColor = `hsl(${hue},100%,60%)`; c.shadowBlur = size * 0.45; c.fillStyle = `hsl(${hue},100%,72%)`;
+      c.fillText('JOLLYCADE', x * w, (y + th / 2) * h); c.shadowBlur = 0;
+    };
+  },
+};
+// runScene draws a scene on a canvas until the function it returns is called. still: one frame, as a picture.
+function runScene(canvas, id, still) {
+  const make = SCENES[id] || SCENES.warp, c = canvas.getContext('2d');
+  const fit = () => { const r = Math.min(1, 1600 / Math.max(1, canvas.clientWidth * devicePixelRatio)), w = Math.round(canvas.clientWidth * devicePixelRatio * r) || 320, h = Math.round(canvas.clientHeight * devicePixelRatio * r) || 180; if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; c.fillStyle = '#000'; c.fillRect(0, 0, w, h); } };
+  fit(); const draw = make(c);
+  if (still) { for (let t = 0; t <= 3; t += 1 / 20) draw(t, canvas.width, canvas.height); return () => {}; } // a few seconds in, so trails have filled
+  let raf = 0, t0 = performance.now();
+  const loop = now => { if (!canvas.isConnected) return; raf = requestAnimationFrame(loop); if (document.hidden) return; fit(); try { draw((now - t0) / 1000, canvas.width, canvas.height); } catch (e) { cancelAnimationFrame(raf); } };
+  raf = requestAnimationFrame(loop);
+  return () => cancelAnimationFrame(raf);
+}
+
 /* attract mode: a wheel of random games that scrolls by itself. On a cabinet with a marquee display, that display follows it. */
 function setMarquee(id) { if (S.boot && S.boot.marqueeDisplay) api('marquee', { id: id || '' }).catch(() => {}); }
 const WHEEL_SIDE = 3; // names shown above and below the one in the middle
@@ -1581,7 +1716,7 @@ function stopSaver(why) {
   if (!saver) return;
   api('log', { m: `screensaver ended after ${Math.round((Date.now() - saver.at) / 1000)}s by ${why || 'a game starting'}` }).catch(() => {});
   if (saver.attract && why !== 'opening a game') setMarquee('');
-  clearTimeout(saver.t); saver.node.remove(); saver = null; armIdle(); moveTiles();
+  clearTimeout(saver.t); saver.stopScene?.(); saver.node.remove(); saver = null; armIdle(); moveTiles();
 }
 
 /* ---------- hints ---------- */

@@ -68,6 +68,7 @@ go test -run xxx -bench . -benchmem
 | `mamecomp.go` | computers MAME runs (Apple II, IIGS): one machine for every disk, its controls, start keys and resume points |
 | `standalone.go` | PCSX2, RPCS3 and Eden: emulators that run as their own programs, how each is downloaded, started and what it needs from the owner |
 | `eden.go` | Eden's controllers: the SDL GUID of each connected pad, made as SDL makes it, and the bindings written into Eden's settings before a game |
+| `kind.go` | Which setup this is, a Polycade or any other PC: decided once at first start, kept in state.json, overridden by `"cabinet"` in config.json. Also the list of Jollycade's own screensavers (drawn in `ui/app.js`, `SCENES`) |
 | `perf.go`, `perf_windows.go` | Game Detail: the PC's processor and graphics read from the registry, the level auto picks from them, the owner's own choice |
 | `switchpad.go`, `hidpad_windows.go` | a Switch Pro Controller read by Jollycade itself (it is not an XInput pad), for the menus and the Home button; what XInput says about its own pads |
 | `pc.go` | Steam, Xbox app and GOG libraries |

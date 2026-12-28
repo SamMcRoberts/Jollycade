@@ -60,6 +60,9 @@ func (a *App) marquees() ([]playlist, error) { return a.catalogOf("Marquee") }
 // for a minute, so with Polycade's server unreachable they do not then each wait
 // out the 20-second timeout in turn.
 func (a *App) catalogOf(format string) ([]playlist, error) {
+	if !a.polycade() { // not a Polycade: its server is not asked for anything
+		return nil, nil
+	}
 	catMu.Lock()
 	defer catMu.Unlock()
 	if catList[format] != nil && time.Since(catAt[format]) < 20*time.Minute {
@@ -712,9 +715,18 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		_, src := a.chosenSaver()
 		res := map[string]any{"mode": mode, "id": id, "title": title, "source": src, "attract": attract, "minutes": a.saverMinutes(),
 			"own": len(mediaIn(a.p("screensaver"))), "folder": a.p("screensaver"), "list": []any{}}
-		if d := polycadeData(); d != "" {
+		poly := a.polycade()
+		if d := polycadeData(); poly && d != "" {
 			res["polycadeNow"] = len(mediaIn(filepath.Join(d, "media")))
 		}
+		a.stMu.Lock()
+		res["scene"] = a.st.SaverScene
+		a.stMu.Unlock()
+		scenes := []any{}
+		for _, sc := range saverScenes {
+			scenes = append(scenes, map[string]any{"id": sc.ID, "title": sc.Title, "about": sc.About})
+		}
+		res["polycade"], res["scenes"] = poly, scenes
 		cat, err := a.catalog()
 		if err != nil {
 			res["error"] = "Could not reach Polycade's screensaver list: " + err.Error()
@@ -753,6 +765,16 @@ func (a *App) cabinetRoutes(h func(string, http.HandlerFunc)) {
 		switch mode {
 		case "games", "folder", "current", "":
 			set(mode, 0, "")
+			reply(w, "", nil)
+		case "scene": // one of Jollycade's own, or all of them in turn
+			id := q.Get("scene")
+			if id != "" && !sceneKnown(id) {
+				reply(w, "", errors.New("no such screensaver"))
+				return
+			}
+			a.stMu.Lock()
+			a.st.SaverMode, a.st.SaverID, a.st.SaverTitle, a.st.SaverScene = "scene", 0, "", id
+			a.saveStateUnlock()
 			reply(w, "", nil)
 		case "polycade":
 			id, _ := strconv.Atoi(q.Get("id"))

@@ -876,3 +876,70 @@ func TestUIShiftLetter(t *testing.T) {
 	on("over a running game", "Alpha grid 1")
 	b.clean()
 }
+
+// A PC that never had Polycade (3.3.0): the menu names no Polycade, offers none of its gallery or
+// its keyboard's shortcuts, and has Jollycade's own screensavers to pick from and play. A Polycade
+// keeps the Polycade wording.
+func TestUIPCCabinet(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	a.cfg.Cabinet = "pc"
+	withLibrary(t, a)
+	b.open(url)
+	b.until("the games", `document.querySelectorAll('#grid .tile').length === 3`)
+	if v, _ := b.eval(`S.boot.polycade`).(bool); v {
+		t.Fatal("the page was told this PC is a Polycade")
+	}
+	// a system with no picture gets its drawing on a color of its own
+	b.eval(`document.querySelector('.side button[data-view=systems]').click()`)
+	b.until("drawn system tiles", `document.querySelectorAll('#grid .tile .art.gen svg').length === 2 && [...document.querySelectorAll('#grid .tile .art.gen')].every(x => x.style.getPropertyValue('--h') !== '')`)
+
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
+	said := ""
+	for _, sec := range [][2]string{{"General", "general"}, {"Emulators", "emus"}, {"Controller", "pad"}, {"Screensavers", "savers"}} {
+		b.eval(`[...document.querySelectorAll('#settings .set-tab')].find(x => x.textContent === ` + jsString(sec[0]) + `).click()`)
+		b.until("Settings > "+sec[0], `document.querySelector('#settings .set-pane').dataset.sec === `+jsString(sec[1])+` && S.secShown === S.setSec`)
+		txt, _ := b.eval(`document.querySelector('#settings').innerText`).(string)
+		if strings.Contains(txt, "Polycade") {
+			t.Fatalf("Settings > %s speaks of Polycade on a PC:\n%s", sec[0], txt)
+		}
+		said += txt
+		if sec[1] == "general" && b.hasButton("Keyboard Lights") {
+			t.Fatal("the Polycade keyboard's shortcuts are offered on a PC")
+		}
+	}
+	if !strings.Contains(said, "set up for a PC cabinet") {
+		t.Fatalf("About does not say what this was set up as:\n%s", said)
+	}
+	// the gallery: Jollycade Mix and the five scenes, each a drawn still; the one in focus moves
+	b.until("six drawn tiles", `document.querySelectorAll('#settings .stile canvas').length === 6`)
+	b.until("a still frame in a tile", `(() => { const c = document.querySelectorAll('#settings .stile canvas')[2], d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i+1] + d[i+2] > 90) n++; return n > 50 })()`)
+	b.eval(`[...document.querySelectorAll('#settings .stile')].find(x => x.querySelector('.t').textContent === 'Neon Grid').click()`)
+	b.until("Neon Grid to be in use", `[...document.querySelectorAll('#settings .stile')].some(x => x.querySelector('.t').textContent === 'Neon Grid' && x.querySelector('.sbadge'))`)
+	a.stMu.Lock()
+	mode, scene := a.st.SaverMode, a.st.SaverScene
+	a.stMu.Unlock()
+	if mode != "scene" || scene != "grid" {
+		t.Fatalf("picked Neon Grid, saved %q %q", mode, scene)
+	}
+	// and it plays: a canvas over the whole screen with a picture on it, gone at the first key
+	b.eval(`startSaver(); 0`)
+	b.until("the scene to be drawn", `(() => { const c = document.querySelector('.saver canvas.scene'); if (!c || c.width < 300) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 64) if (d[i] + d[i+1] + d[i+2] > 90) n++; return n > 500 })()`)
+	b.key("ArrowRight")
+	b.until("the screensaver to end", `!document.querySelector('.saver')`)
+	b.clean()
+
+	// a Polycade: the same pages say Polycade, and its keyboard's shortcuts are there
+	p, purl := uiApp(t)
+	withLibrary(t, p)
+	b.open(purl)
+	b.until("the games", `document.querySelectorAll('#grid .tile').length === 3 && S.boot.polycade === true`)
+	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
+	b.until("Settings to open", `document.querySelectorAll('#settings .set-tab').length === 5 && S.secShown === 0`)
+	b.until("the Polycade wording", `document.querySelector('#settings').innerText.includes('set up for a Polycade')`)
+	if !b.hasButton("Keyboard Lights") {
+		t.Fatalf("a Polycade lost Keyboard Lights: %v", b.screen())
+	}
+	b.clean()
+}

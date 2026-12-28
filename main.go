@@ -29,7 +29,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "3.2.0"
+const version = "3.3.0"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -40,6 +40,7 @@ type Config struct {
 	EmulatorExes     map[string]string `json:"emulatorExes,omitempty"` // standalone emulators (pcsx2, rpcs3, eden): where each one's program was installed
 	ImportFrom       string            `json:"importEmulatorsFrom"`
 	PolycadeAPI      string            `json:"polycadeApi,omitempty"`
+	Cabinet          string            `json:"cabinet,omitempty"`          // "polycade" or "pc": overrides what was found at first run (kind.go)
 	UpdateURL        string            `json:"updateUrl,omitempty"`        // where release/latest.json and the zips are read from, when not Jollycade's own repository
 	NoMarqueeDisplay bool              `json:"noMarqueeDisplay,omitempty"` // never open a window on a second display
 	Fullscreen       bool              `json:"fullscreen"`
@@ -72,6 +73,8 @@ type State struct {
 	SaverMode  string `json:"saverMode,omitempty"`
 	SaverID    int    `json:"saverId,omitempty"`
 	SaverTitle string `json:"saverTitle,omitempty"`
+	SaverScene string `json:"saverScene,omitempty"`    // with saverMode "scene": one of Jollycade's own screensavers, "" for all of them in turn
+	Cabinet    string `json:"cabinet,omitempty"`       // "polycade" or "pc", decided at first run (kind.go)
 	Attract    bool   `json:"attractMode,omitempty"`   // when on, attract mode plays in place of the chosen screensaver
 	NoMarq     bool   `json:"marqueeOff,omitempty"`    // the separate marquee display, when the cabinet has one
 	MarqBorder bool   `json:"marqueeBorder,omitempty"` // a game's marquee gets a black border; without it the picture runs to the edges
@@ -104,6 +107,7 @@ type State struct {
 }
 
 type App struct {
+	kind  atomic.Int32 // 0 not asked yet, 1 a Polycade, 2 another PC (kind.go)
 	dir   string
 	cfg   Config
 	cfgMu sync.RWMutex // guards the cfg fields that change while the app runs; see romRoots and the others
@@ -902,6 +906,7 @@ func (a *App) isImporting(n string) bool {
 }
 
 func (a *App) boot() map[string]any {
+	poly := a.polycade() // before any lock below: it takes the state's own
 	hid := a.hiddenSnap()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -948,7 +953,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "artFolder": a.artFolder(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
+	return map[string]any{"version": version, "polycade": poly, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "artFolder": a.artFolder(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage, beaten]. With count=1 it

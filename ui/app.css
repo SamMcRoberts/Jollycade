@@ -155,3 +155,10 @@ body.trackball,body.trackball *{cursor:none!important}
 .tile .clip img:not(.mv){opacity:0}
 .fill .tile:not(.sys):not(.noimg) .clip img:not(.mv){opacity:1;filter:brightness(.3)}
 .fill .tile:not(.sys):not(.noimg) .clip video.mv{object-fit:contain}
+
+/* Jollycade's own screensavers are drawn on a canvas that fills the screen, and the gallery tile */
+.saver-frame canvas.scene{width:100%;height:100%;display:block;background:#000}
+.sthumb canvas{width:100%;height:100%;min-width:0;min-height:0;display:block}
+/* a system with no picture of its own: its drawing on a color of its own */
+.tile.sys .art.gen{background:radial-gradient(120% 90% at 30% 20%,hsl(var(--h) 75% 30%),hsl(calc(var(--h) + 55) 80% 13%) 70%,hsl(calc(var(--h) + 80) 70% 8%));border-radius:calc(var(--r) - 2px)}
+.tile.sys .art.gen svg{stroke:hsl(var(--h) 95% 78%);filter:drop-shadow(0 0 .5rem hsl(var(--h) 100% 60% / .55))}

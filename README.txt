@@ -1,9 +1,26 @@
-JOLLYCADE 3.2.0
+JOLLYCADE 3.3.0
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.3.0
+------------
+Jollycade now sets itself up for the cabinet it is on.
+  Two setups    On first start it looks for Polycade's software. A
+                Polycade gets Polycade's screensaver gallery, marquee
+                sets, logos, menu tune and keyboard lights, as before.
+                Any other PC gets none of that, asks nothing of
+                Polycade's server, and the menu names no Polycade.
+  Screensavers  Five new ones drawn by Jollycade itself: Warp, Neon
+                Grid, Plasma, Vectors and Bounce, or all in turn.
+                Settings > Screensavers. No download, on any cabinet.
+                A PC with no Polycade uses them from the start.
+  System tiles  A system with no picture of its own now shows its
+                drawing on a color of its own.
+  Your cabinet  A cabinet already running Jollycade keeps what it
+                has. See TWO SETUPS below to change it by hand.
 
 NEW IN 3.2.0
 ------------
@@ -721,8 +738,24 @@ MENU SOUNDS AND SCREENSAVER
   Jollycade plays the note list Polycade itself uses; elsewhere it plays its own. A sounds.json of
   your own in the data folder replaces either, in the form {"sounds":[{"note":"C4","dur":200}]}.
   After three minutes without input the screensaver starts: your own pictures or videos from a
-  "screensaver" folder next to Jollycade.exe, else Polycade's attract-mode media if it is on the PC,
-  else previews of games from your library. Any button wakes it. Both are switched in Settings.
+  "screensaver" folder next to Jollycade.exe, else, on a Polycade, Polycade's attract-mode media
+  or previews of games from your library, else Jollycade's own. Any button wakes it. Both are
+  switched in Settings.
+
+  Jollycade's own screensavers are Warp, Neon Grid, Plasma, Vectors and Bounce. The menu draws
+  them itself, so they are in the program, need no download and take no disk space. Settings >
+  Screensavers picks one, or Jollycade Mix for all five in turn. They are on every cabinet.
+
+TWO SETUPS
+  The first time Jollycade starts it looks for Polycade's software on the PC and sets itself up
+  one of two ways. It decides once and keeps the answer in data\state.json.
+    A Polycade: Polycade's screensaver gallery and marquee decal sets (downloaded from Polycade's
+    server), its platform logos and menu tune (read from Polycade's folders), its keyboard's light
+    shortcuts, emulators copied from Polycade's install, and menu wording that speaks of Polycade.
+    Any other PC: none of those. Jollycade asks nothing of Polycade's server, plays its own
+    screensavers and tones, draws its own system tiles, downloads its emulators from their own
+    projects, and the menu does not mention Polycade. Settings > General > About says which.
+  To change it by hand, add "cabinet": "pc" or "cabinet": "polycade" to config.json and restart.
 
 PLAYSTATION 2, PLAYSTATION 3 AND SWITCH
   These run in emulators of their own, not RetroArch: PCSX2, RPCS3 and Eden. Put games in

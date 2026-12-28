@@ -1,6 +1,6 @@
 # Jollycade
 
-A fast replacement game menu for **Polycade** arcade cabinets running Windows. It is a single program, `Jollycade.exe`. It keeps the Polycade look, starts in seconds, and is driven entirely from the control panel.
+A fast game menu for arcade cabinets running Windows: a replacement for the stock menu on a **Polycade**, and a menu of its own on any other PC cabinet. It is a single program, `Jollycade.exe`. It keeps the Polycade look, starts in seconds, and is driven entirely from the control panel.
 
 Not affiliated with, endorsed by, or supported by Polycade. Use it at your own risk.
 
@@ -15,7 +15,8 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Menus, search, favorites, recents and settings all work from the stick and buttons
 - Attract mode: an idle cabinet scrolls through random games with their videos and artwork
 - Marquee display support: on cabinets with a second screen, it shows the marquee of the game that is up, and Polycade's marquee decal sets the rest of the time
-- Polycade's screensaver gallery with live preview, your own screensaver files, or game previews
+- Five screensavers of its own, drawn by the menu (Warp, Neon Grid, Plasma, Vectors, Bounce), your own screensaver files, game previews, and on a Polycade, Polycade's screensaver gallery with live preview
+- Sets itself up for the cabinet at first start: on a Polycade it uses Polycade's gallery, marquee sets, logos and tune. On any other PC it uses none of them, contacts no Polycade server and does not mention Polycade
 - Menu tones, system pictures, control panel tester, button layout editing, emulator resets
 - Collections by players and genre, a random pick, hide games and systems, mark games beaten, play time
 - A stick-code lock for kids and guests, a controls card and manual viewer on the pause menu
@@ -50,6 +51,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsg
 Read [docs/CAVEATS.md](docs/CAVEATS.md) before relying on this. The big ones:
 
 - Run on **two** Polycade cabinets so far: the author's, where most features have been used, and a contributor's. Other Polycade models, software versions and control panels are untested.
+- **Never run on a real PC cabinet without Polycade.** That setup has only been run as a clean install of the development build on Linux, through a headless browser. See [docs/CAVEATS.md](docs/CAVEATS.md).
 - Some features have still only met automated tests and stand-ins, not real hardware. The caveats file lists which.
 - The screensaver gallery depends on a Polycade server that could change or disappear.
 - BIOS files are yours to supply.

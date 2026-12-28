@@ -1,14 +1,14 @@
 {
-  "version": "3.2.0",
-  "zip": "Jollycade-3.2.0.zip",
-  "sha256": "17743de80f53e1499ab4aeaad535d7a5ff833e90d8819ae41740963e969ee2b9",
-  "size": 5075188,
+  "version": "3.3.0",
+  "zip": "Jollycade-3.3.0.zip",
+  "sha256": "06289f5f97d068087627576f9fc2b8cf97f054f79c94af8187e8f0332903342c",
+  "size": 5086819,
   "notes": [
-    "Apple II and Apple IIGS disks, run by MAME, with the stick as the joystick",
-    "Moving Tiles: game tiles can play moving art or a preview clip (Settings, Games)",
-    "On a keyboard, Shift and a letter jumps to that letter",
-    "The first start after this update reads the ROM folders afresh",
-    "From 3.1.0: the Polycade Yoke moves through the menus",
-    "From 3.1.0: game marquees fill the marquee display"
+    "Sets itself up for the cabinet: a Polycade, or any other PC",
+    "A PC without Polycade asks nothing of Polycade's server and never mentions it",
+    "Five new screensavers drawn by Jollycade: Warp, Neon Grid, Plasma, Vectors, Bounce",
+    "Systems with no picture show their drawing on a color of their own",
+    "A cabinet already set up keeps everything it has",
+    "From 3.2.0: Apple II and IIGS, Moving Tiles, Shift and a letter"
   ]
 }

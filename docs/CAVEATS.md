@@ -30,6 +30,7 @@ Jollycade was developed against one Polycade cabinet running Polycade software 2
 
 These pass automated tests or a headless browser run, and have **not** been confirmed on real hardware:
 
+- **3.3.2.** 3.3.1's release commit failed on the Windows CI job: sixteen writers replacing one file at once, four were refused by Windows ("Access is denied" on the rename). The same test had passed on the commit before, so it happens some of the time. 3.3.1's exe has that behaviour: a refused save returns its error, as a failed save always did, and nothing is lost but that one write. 3.3.2 tries the rename again for up to a quarter of a second. Whether a virus scanner on a cabinet causes the same refusal is a guess, not something seen.
 - **3.3.1** (fixes from an outside review). Each has a test that fails without it, and none has been seen making a difference on a cabinet.
   - Pad places: whether Windows gives a Switch Pro Controller a new device path when it is paired again was not checked, so whether the first cabinet was ever going to run out of places is not known. The fix holds either way.
   - The window handle and view are now atomic, and the pause menu's frozen state is under a lock. The Windows job in CI runs the tests with the race detector from this version. That finds races only in code the tests run: the controller watcher, the Bluetooth code and the WebView2 window are not started by any test, so those files are compiled and vetted there, not exercised.

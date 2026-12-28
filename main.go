@@ -29,7 +29,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "3.3.1"
+const version = "3.3.2"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -474,10 +474,25 @@ func writeFileSync(path string, b []byte, perm os.FileMode) error {
 		err = os.Chmod(tmp, perm)
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = renameOver(tmp, path)
 	}
 	if err != nil {
 		os.Remove(tmp)
+	}
+	return err
+}
+
+// renameOver is os.Rename that waits out Windows saying "Access is denied", which it does
+// when the file being replaced is held for a moment by something else: another writer of
+// the same file putting its own copy in place (seen on the Windows CI run of 3.3.1), or a
+// virus scanner reading it. Up to about a quarter of a second, then the error stands.
+func renameOver(tmp, path string) error {
+	var err error
+	for try := 0; try < 12; try++ {
+		if err = os.Rename(tmp, path); err == nil || !os.IsPermission(err) {
+			return err
+		}
+		time.Sleep(time.Duration(2+try*4) * time.Millisecond)
 	}
 	return err
 }

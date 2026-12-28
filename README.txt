@@ -1,9 +1,15 @@
-JOLLYCADE 3.3.1
+JOLLYCADE 3.3.2
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.3.2
+------------
+  Saved files   Saving a file waits a moment and tries again when
+                Windows says the old one is busy, in place of giving
+                up. Found by the first Windows test run of 3.3.1.
 
 NEW IN 3.3.1
 ------------

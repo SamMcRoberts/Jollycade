@@ -1,8 +1,8 @@
 # Caveats
 
-## Tested on two machines
+## Tested on three machines, all Polycades
 
-Jollycade was developed against one Polycade cabinet running Polycade software 2.23.2, RetroArch 1.22.2 and MAME 0.275, with a library of about 61,000 files. Most features have been used there, and the per-version notes below say what was seen and what was not. A contributor, nathanpalmer, has run his own pull requests (#33 to #36) on a second Polycade (RetroArch 1.8.5, MAME 0.275). Other Polycade models, other Polycade software versions, other Windows versions and other control panels are untested.
+Jollycade was developed against one Polycade cabinet running Polycade software 2.23.2, RetroArch 1.22.2 and MAME 0.275, with a library of about 61,000 files. Most features have been used there, and the per-version notes below say what was seen and what was not. A contributor, nathanpalmer, has run his own pull requests (#33 to #36) on a second Polycade (RetroArch 1.8.5, MAME 0.275), and another, superpea, his (#37 to #41) on a Polycade Sente. **No PC cabinet without Polycade's software has run Jollycade**: that setup, new in 3.3.0, has only run as the development build on Linux (see 3.3.0 below). Other Polycade models, other Polycade software versions, other Windows versions and other control panels are untested.
 
 ## Confirmed working on the first cabinet
 
@@ -48,7 +48,7 @@ These pass automated tests or a headless browser run, and have **not** been conf
   - Eden's controller settings name each pad by the identifier SDL gives it, which Jollycade works out the way SDL 2.33 does. It matched for the cabinet's panels, an Xbox pad and a Switch Pro Controller. Another kind of pad (DualSense, DualShock 4, 8BitDo) gets no binding in Eden and is not read in the menu. PCSX2 and RPCS3 are set up for XInput pads only: a Switch Pro Controller does nothing in PS2 and PS3 games.
   - Pairing a Switch Pro Controller again uses Windows' classic Bluetooth calls and ran once, on one radio (Realtek 8852BE), with one genuine controller: forgotten, found, paired and working 20 seconds after the message. It forgets every remembered device named "Pro Controller" when it does this. A second Pro Controller, a clone under another name, and a PC with no Bluetooth are untried. The message is a toast on the menu and does not show over a game. A Pro Controller on a USB cable works in Switch games and not in the menu.
   - Not seen at all: two players in a PS2, PS3 or Switch game. Save states for PS3 and Switch (there are none). The pop-up lists for settings on a cabinet's screen (they pass the menu tests in headless Chrome).
-  - **Never run on a PC without Polycade's software**, though 3.0.0 is offered for any PC cabinet. The pieces are there and tested with stand-ins: first-run setup with no Polycade found, downloads of RetroArch, its cores, MAME and OpenBOR, built-in menu tones, the owner's own screensaver files. The planned look through everything that reads Polycade's folders (the screensaver gallery, marquee sets, game list and art, wording on screen) was not done. The first owner without a Polycade is the test.
+  - **Never run on a PC without Polycade's software**, though 3.0.0 is offered for any PC cabinet. The look through everything that reads Polycade's folders or names Polycade (the screensaver gallery, marquee sets, logos, tune, wording on screen) was done in 3.3.0, which gives such a PC a setup of its own. It is still true that none of it has run on Windows on such a PC: see 3.3.0 above. The first owner without a Polycade is the test.
   - What It Needs (the BIOS, system software and keys instructions, with Open the Folder): tested for what it says and which folder it names. Opening the folder in Windows was not seen on a cabinet.
 - **2.9.2.** The LB and RB marks on the reader's page buttons, and the wheel glide landing on its row. The owner has since seen on the cabinet, on 2.9.1, that the bumpers turn pages and that Guidebook works from the pause menu over a running game
 - **2.9.1 on a cabinet** (Dec 27, 2026, installed through the app's own update route over 2.9.0; checked in a second copy of the app's page, 1024 by 768, not on the cabinet's screen). The reader opened the N64 manual saved under 2.9.0 (a 12-page scan of open spreads) in 0.7 s, pdf.js load included, drew each page fitted to the reader, and four page turns each showed within a frame (1 to 17 ms) with never an empty reader, a frame or another page in between. A wheel notch was taken by Jollycade (the browser's own scroll prevented) and the list glided forward to the next row without moving back; three notches at once went three rows. The glide stopped a pixel or two short of the row, fixed after 2.9.1 on `main` (whole-pixel steps). The owner says both of his reports look fixed on the cabinet's own screen. On 2.9.0 the pull was reproduced the same way: one notch moved the list 100 px and 180 ms later it was moved to the nearest row. Find Missing Art was not running. Still not seen: an upright manual shown two pages at a time, and a large JPEG 2000 scan
@@ -88,22 +88,42 @@ Since 3.3.0 all of these apply only on a cabinet set up as a Polycade. A PC set 
 - **First-run download.** On its first run Jollycade pulls every screensaver and marquee set from that server without asking, so the machine needs internet once and the files take disk space (how much depends on what Polycade is serving; not measured). It ran on a cabinet against the real server: 46 screensaver sets and 10 marquee sets came down.
 - **Marquee decal sets.** Same arrangement as the screensaver gallery, from `playlist?format=Marquee` on the same server, which also answered without a login. Whether Polycade attaches terms to that artwork beyond "for Polycade cabinets" is not something this project has checked. Downloaded per cabinet on request, never bundled. The download ran on a cabinet against the real server. Playback on a marquee display was tested against a stand-in only.
 - **Menu tune, platform logos, current screensaver.** Read from Polycade's own folders on the cabinet at run time, in place. Not copied, not in this repository. On a PC without Polycade installed, Jollycade uses its own tones, its own screensavers, and line drawings on a color per system.
-- **First-run emulators.** Copied from Polycade's install if present. Otherwise downloaded from the libretro buildbot and the MAME and OpenBOR projects.
+- **First-run emulators.** RetroArch and MAME are copied from Polycade's install if present. Otherwise, and for everything Polycade never installed, they are downloaded: see the next section.
 
 Jollycade never writes to Polycade's folders. The one thing it changes about Polycade is optional: with Start With Windows on, Polycade's startup shortcut is moved to `backup\polycade-startup` and moved back when you turn it off or uninstall.
 
+## What is downloaded, and what that rests on
+
+The emulators are other projects' programs, fetched from those projects on the owner's say (first-run setup, or Settings > Emulators > Update Emulators). None is in this repository or in the exe.
+
+- **RetroArch 1.22.2**, stable, from `buildbot.libretro.com`. The version is fixed in the code (`retroarchDownloadUrl` in config.json changes it). Downloaded and run on the first cabinet.
+- **RetroArch cores**, the current nightly build of each, from the same server: one per system that has games and no core yet. There are 54 RetroArch systems and 56 cores Jollycade knows how to use, with a second choice for some systems when the first cannot be fetched. Nightly means the core you get is whatever libretro built that day. Only some of the 54 systems have been played on a cabinet.
+- **MAME**, the newest official release from `mamedev/mame` on GitHub, only when no MAME is there. Never updated afterwards. **This download has not run on a cabinet**: both Polycades used for testing already had Polycade's MAME 0.275, which Jollycade copies. A new MAME with ROM sets made for an old one will refuse some games, which is MAME's rule and not something Jollycade can fix.
+- **OpenBOR**, the newest release from `DCurrent/openbor` on GitHub, when missing. A game was started in it on the first cabinet.
+- **PCSX2**, the release GitHub marks latest for `PCSX2/pcsx2` (the stable one). **RPCS3**, the release marked latest for `RPCS3/rpcs3-binaries-win`. **Eden**, the newest stable release from Eden's own server, `git.eden-emu.dev` (its GitHub release page was taken down). Each only when the library has games for it. Seen on the first cabinet: PCSX2 2.8.2, RPCS3 0.0.44 and Eden 0.2.1 downloaded, unpacked and started. Each project can change how it names its releases or files, and the download then finds nothing until Jollycade is updated. Eden's server is one project's own machine.
+- **CRT shaders**, libretro's slang and glsl packs, from `buildbot.libretro.com`.
+- **7zr.exe**, 7-Zip's small extractor, from `7-zip.org`, when the PC has no 7-Zip.
+- What these downloads have in common: none is checked against a checksum or a signature. A download is accepted if it is the file asked for and it unpacks. They are as trustworthy as the site they come from over HTTPS. (Jollycade's own update is the exception: its zip is checked against the SHA-256 in `latest.json`.)
+- **GitHub's limit.** MAME, OpenBOR, PCSX2 and RPCS3 are found through GitHub's public release lists, which allow a PC about 60 requests an hour without an account. Past that, GitHub refuses, Update Emulators reports that emulator as a problem, and it works again within the hour.
+
 ## Not included
 
-- Games, BIOS files, emulators
+- Games, BIOS files, emulators (downloaded on the PC, as above, never shipped)
+- A PS2 BIOS, Switch keys or firmware, the PS3 system software: the owner supplies each, and What It Needs says where it goes
 - Console or brand logos
-- Bezels of its own (arcade games use the ones Polycade put on the cabinet) and MAME high score tables
-- Polycade player accounts, the game store, commercial (coin) options, show/hide for single games
+- Bezels of its own (arcade games use the ones Polycade put on the cabinet, and ones found in Artcade when that is on) and MAME high score tables
+- Save states for PlayStation 3 and Switch games, and save slots for MAME (resume only)
+- Reading controllers that are neither Xbox-style nor a Switch Pro Controller (DualSense, DualShock 4, 8BitDo in Switch mode)
+- Polycade player accounts, the game store, commercial (coin) options
 
 ## Known rough edges
 
 - The exe is unsigned, so SmartScreen warns on first run.
 - Windows Defender Firewall asks about each new copy of RetroArch (a new folder counts), because RetroArch listens for Jollycade's commands. Jollycade brings the prompt to the front, taking RetroArch out of full screen until it is answered; either answer works, since the commands stay on this PC. The prompt is recognised by its English title only.
 - Bluetooth, Wi-Fi and the other Windows pages open on top of Jollycade and need a mouse or keyboard.
+- The first-run question "Download Emulators?" names RetroArch, its cores, MAME and OpenBOR. It also fetches PCSX2, RPCS3 and Eden when the library has games for them, and the CRT shaders, which the question does not say.
+- Only Eden follows Switch Game Detail. PCSX2 and RPCS3 run at their own defaults.
+- A Switch Pro Controller that has slept needs its sync button held once before it works again. Jollycade does the pairing, and the message telling you so does not show over a running game.
 - Not every system has been play-tested. When a game will not start, `data\last-run.log` has the emulator's own output.
 - MAME games support resume only, not save slots.
 - Reset Controller Maps also removes custom remaps (they are moved to the backup folder, not deleted).

@@ -1,14 +1,14 @@
 {
-  "version": "3.3.0",
-  "zip": "Jollycade-3.3.0.zip",
-  "sha256": "06289f5f97d068087627576f9fc2b8cf97f054f79c94af8187e8f0332903342c",
-  "size": 5086819,
+  "version": "3.3.1",
+  "zip": "Jollycade-3.3.1.zip",
+  "sha256": "086841ddc035095dc4013e6f026ea555ebe359e6379e04d8a845b6a818e574c5",
+  "size": 5088643,
   "notes": [
-    "Sets itself up for the cabinet: a Polycade, or any other PC",
-    "A PC without Polycade asks nothing of Polycade's server and never mentions it",
-    "Five new screensavers drawn by Jollycade: Warp, Neon Grid, Plasma, Vectors, Bounce",
-    "Systems with no picture show their drawing on a color of their own",
-    "A cabinet already set up keeps everything it has",
-    "From 3.2.0: Apple II and IIGS, Moving Tiles, Shift and a letter"
+    "A Switch Pro Controller is read again after any number of reconnects",
+    "Update Emulators no longer downloads the same emulator again each time",
+    "Exit Game as the pause menu opens no longer leaves the emulator frozen",
+    "Saved settings and art survive a power cut whole",
+    "Stricter checks on downloaded release files and Artcade bezels",
+    "From 3.3.0: two setups (Polycade or any PC), five new screensavers"
   ]
 }

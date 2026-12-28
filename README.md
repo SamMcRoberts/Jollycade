@@ -1,6 +1,6 @@
 # Jollycade
 
-A fast game menu for arcade cabinets running Windows: a replacement for the stock menu on a **Polycade**, and a menu of its own on any other PC cabinet. It is a single program, `Jollycade.exe`. It keeps the Polycade look, starts in seconds, and is driven entirely from the control panel.
+A fast game menu for arcade cabinets running Windows: a replacement for the stock menu on a **Polycade**, and a menu of its own on any other PC cabinet. It is a single program, `Jollycade.exe`. It starts in seconds, and is driven entirely from the control panel.
 
 Not affiliated with, endorsed by, or supported by Polycade. Use it at your own risk.
 
@@ -36,7 +36,12 @@ It ships with **no games, no BIOS files and no emulators**.
 1. Download the zip from `release/`, unzip it, run `Jollycade.exe`. The exe is not code-signed, so Windows SmartScreen will warn: "More info", then "Run anyway".
 2. Follow the setup screens with the stick and the A button.
 
-On a Polycade, Jollycade copies the RetroArch and MAME that Polycade already installed, so it works before anything is downloaded. Polycade's own software is not modified and keeps working. Full user guide: [README.txt](README.txt).
+Jollycade looks at the PC on its first start and sets itself up one of two ways:
+
+- **On a Polycade**, it copies the RetroArch and MAME that Polycade already installed, so it works before anything is downloaded, and uses Polycade's screensaver gallery, marquee sets, logos and menu tune. Polycade's own software is not modified and keeps working.
+- **On any other Windows PC cabinet**, it needs nothing of Polycade's. Setup asks for your ROM folder and offers to download RetroArch, MAME and OpenBOR from their own projects. Screensavers, menu sounds and system tiles are Jollycade's own.
+
+Full user guide: [README.txt](README.txt).
 
 ## Build
 

@@ -7,10 +7,18 @@ package main
 
 import (
 	"errors"
+	"os"
+	"strings"
 	"time"
 )
 
 func hidDevices() []hidDevice { return nil }
+
+// JOLLYCADE_FAKE_HID names a file of device ids, one a line, that stand for what is plugged in.
+func hidIDs() []string {
+	b, _ := os.ReadFile(os.Getenv("JOLLYCADE_FAKE_HID"))
+	return strings.Fields(string(b))
+}
 
 var errNoHID = errors.New("This build of Jollycade cannot talk to HID devices.")
 

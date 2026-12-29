@@ -51,6 +51,7 @@ type Game struct {
 	Work         string   `json:"-"`
 
 	low string // Title and Tags in lower case, for search; set once by setGames
+	ctl ctlSet // the controllers it suits (controllers.go); set with low
 }
 
 type glGame struct {

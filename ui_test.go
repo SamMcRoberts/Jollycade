@@ -465,7 +465,7 @@ func TestUIEmptyLibrary(t *testing.T) {
 	a.st.Setup = true
 	b.open(url)
 	b.until("the empty-library message", `!document.querySelector('#empty').hidden`)
-	for _, view := range []string{"systems", "cols", "fav", "recent", "all"} {
+	for _, view := range []string{"systems", "ctl", "cols", "fav", "recent", "all"} {
 		b.eval(`document.querySelector('.side button[data-view=` + view + `]').click()`)
 		b.until("the "+view+" view", `S.view === `+jsString(view))
 		time.Sleep(150 * time.Millisecond)

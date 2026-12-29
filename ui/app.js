@@ -42,7 +42,12 @@ async function loadBoot() {
   document.body.classList.toggle('fill', !!S.boot.state.tileFill);
   setStatus();
 }
-const viewKey = () => S.view + '|' + S.sys + '|' + S.q + '|' + (S.col || '');
+const viewKey = () => S.view + '|' + S.sys + '|' + S.q + '|' + (S.col || '') + '|' + matched();
+const tileViews = { cols: 'collections', ctl: 'controllers' }; // views that open on tiles, each a list of games
+const onTiles = () => S.view in tileViews && !S.col;
+// Match My Controller (Settings > Controller): All Games keeps to what the plugged-in controller is for.
+const canMatch = () => { const m = S.boot?.match; return !!(m && m.on && m.attached.length && S.view === 'all' && !S.sys && !S.q && !S.col); };
+const matched = () => canMatch() && !S.matchOff ? S.boot.match.attached.join(',') : '';
 async function loadView(keepSel) {
   S.selMemo[S.lastKey] = S.sel;
   const key = viewKey(); S.lastKey = key;
@@ -57,24 +62,26 @@ async function loadView(keepSel) {
     S.rows = S.boot.systems.map(s => ({ id: s.id, name: s.name, games: s.games, files: s.files, warn: bad[s.id], copying: copying[s.id], kind: s.kind, img: s.img }));
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     S.rows.sort(S.boot.state.sysSort === 'games' ? (a, b) => b.games - a.games || byName(a, b) : byName);
-  } else if (S.view === 'cols' && !S.col) {
-    S.kind = 'systems'; title = 'Collections'; // drawn with the same tiles as Systems
-    const list = (await api('collections')).list;
-    S.rows = list.map(c => ({ id: c.id, name: c.name, games: c.count, kind: 'col-' + c.kind, col: true }));
+  } else if (onTiles()) { // drawn with the same tiles as Systems
+    const ctl = S.view === 'ctl';
+    S.kind = 'systems'; title = ctl ? 'Controllers' : 'Collections';
+    const list = (await api(tileViews[S.view])).list;
+    S.rows = list.map(c => ({ id: ctl ? 'ctl:' + c.id : c.id, name: c.name, games: c.count, kind: ctl ? 'ctl-' + c.id : 'col-' + c.kind, col: true, attached: c.attached }));
   } else {
     S.kind = 'games';
     const p = { all: S.allVersions ? 1 : 0 };
-    if (S.col) p.col = S.col;
+    if (S.col?.startsWith('ctl:')) p.ctl = S.col.slice(4); else if (S.col) p.col = S.col;
+    if (matched()) p.ctl = matched();
     if (S.sys) p.sys = S.sys;
     if (S.view === 'fav' || S.view === 'recent') p.view = S.view;
     if (S.q) p.q = S.q;
     S.rows = (await api('games', p)).rows;
-    title = S.view === 'fav' ? 'Favorites' : S.view === 'recent' ? 'Recently Played' : S.q ? `Search: “${S.q}”` : S.col ? S.colName || 'Collection' : S.sys ? S.sysName[S.sys] || S.sys : 'All Games';
+    title = S.view === 'fav' ? 'Favorites' : S.view === 'recent' ? 'Recently Played' : S.q ? `Search: “${S.q}”` : S.col ? S.colName || 'Collection' : S.sys ? S.sysName[S.sys] || S.sys : matched() ? S.boot.match.name + ' Games' : 'All Games';
     if (S.q && S.sys) title += ' in ' + (S.sysName[S.sys] || S.sys);
   }
   if (key !== viewKey()) return; // a newer request won
   $('#viewTitle').textContent = title;
-  $('#viewCount').textContent = S.view === 'cols' && !S.col ? '' : S.kind === 'systems' ? `${S.rows.length} systems` : `${nf.format(S.rows.length)} ${S.rows.length === 1 ? 'game' : 'games'}`;
+  $('#viewCount').textContent = onTiles() ? '' : S.kind === 'systems' ? `${S.rows.length} systems` : `${nf.format(S.rows.length)} ${S.rows.length === 1 ? 'game' : 'games'}`;
   S.sel = Math.min(keepSel ? S.sel : (S.selMemo[key] || 0), Math.max(0, S.rows.length - 1));
   buildBar(); layout(true); showEmpty();
   sideBtns.forEach(b => b.classList.toggle('current', b.dataset.view === (S.sys && S.view === 'all' ? 'systems' : S.q ? 'search' : S.view)));
@@ -97,7 +104,7 @@ function showEmpty() {
 function initialOf(t) { const c = (t || '').trim().charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; }
 function buildBar() {
   bar.replaceChildren();
-  if (S.view === 'cols' && !S.col) { bar.hidden = true; S.letters = []; return; }
+  if (onTiles()) { bar.hidden = true; S.letters = []; return; }
   if (S.kind === 'systems') {
     bar.hidden = false; S.letters = [];
     const cur = S.boot.state.sysSort === 'games' ? 'games' : 'name';
@@ -113,6 +120,7 @@ function buildBar() {
     const c = el('button', 'chip', S.allVersions ? 'Showing every version' : 'Best version of each game');
     c.setAttribute('aria-pressed', S.allVersions); c.dataset.act = 'versions'; bar.append(c);
   }
+  if (canMatch()) { const c = el('button', 'chip', S.boot.match.name + ' games only'); c.setAttribute('aria-pressed', !!matched()); c.dataset.act = 'match'; bar.append(c); }
   if (S.q) { const c = el('button', 'chip', 'Clear search'); c.dataset.act = 'clear'; bar.append(c); }
   if (S.sys && S.view === 'all') { const c = el('button', 'chip', 'Search this system'); c.dataset.act = 'search'; bar.append(c); }
   S.letters = [];
@@ -163,7 +171,7 @@ function makeTile(i) {
       const img = new Image(); img.alt = ''; img.decoding = 'async'; img.width = 300; img.height = 300; img.src = 'sysimg?id=' + encodeURIComponent(r.id); img.onerror = glyph; art.append(img);
     } else glyph();
     const cap = el('span', 'cap');
-    cap.append(el('span', 't', r.name), el('span', 's', r.id === 'random' ? 'any game' : r.copying ? 'Copying emulator…' : r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
+    cap.append(el('span', 't', r.name), el('span', 's', r.id === 'random' ? 'any game' : r.attached ? nf.format(r.games) + (r.games === 1 ? ' game' : ' games') + ' · plugged in' : r.copying ? 'Copying emulator…' : r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
     b.append(art, cap);
   } else {
     if (r[5]) { const done = el('span', 'tbadge', 'Beaten'); b.append(done); }
@@ -377,6 +385,7 @@ function barAct(b) {
     S.boot.state.sysSort = k; api('pref', { sysSort: k });
     loadView().then(() => { S.sel = 0; scroller.scrollTop = 0; S.zone = 'bar'; S.barSel = k === 'games' ? 1 : 0; renderTiles(); applyFocus(); }); // a new order starts from its top
   }
+  else if (a === 'match') { S.matchOff = !S.matchOff; loadView().then(() => { S.sel = 0; scroller.scrollTop = 0; S.zone = 'bar'; S.barSel = barItems().findIndex(x => x.dataset.act === 'match'); renderTiles(); applyFocus(); }); }
   else if (a === 'clear') { S.q = ''; S.zone = 'grid'; loadView(); }
   else if (a === 'search') openSearch();
   else if (a === 'letter') { S.sel = +b.dataset.i; S.zone = 'grid'; ensureVisible(true); applyFocus(); }
@@ -487,7 +496,7 @@ async function openDetail(id) {
   const facts = el('dl', 'facts');
   const fact = (k, v) => { if (!v) return; const w = el('div'); w.append(el('dt', '', k), el('dd', '', v)); facts.append(w); };
   fact('Year', g.year || ''); fact('Players', playersText(g.players)); fact('Genre', g.genre); fact('Made by', g.dev || g.pub);
-  fact('Rating', g.rating ? Math.round(g.rating * 10) + ' / 10' : ''); fact('Played', d.plays && d.plays.n ? d.plays.n + (d.plays.n === 1 ? ' time' : ' times') + (d.plays.secs >= 60 ? ', ' + playedFor(d.plays.secs) : '') : ''); fact('Status', d.beaten ? 'Beaten' : '');
+  fact(d.controllers.length > 1 ? 'Controllers' : 'Controller', d.controllers.join(', ')); fact('Rating', g.rating ? Math.round(g.rating * 10) + ' / 10' : ''); fact('Played', d.plays && d.plays.n ? d.plays.n + (d.plays.n === 1 ? ' time' : ' times') + (d.plays.secs >= 60 ? ', ' + playedFor(d.plays.secs) : '') : ''); fact('Status', d.beaten ? 'Beaten' : '');
   right.append(media, facts); if (g.desc) right.append(el('p', 'desc', g.desc));
   node.append(left, right);
   const o = pushOverlay(node, { name: 'detail', onBack: () => popOverlay(o) });
@@ -997,7 +1006,7 @@ function openSearch() {
     countT = setTimeout(async () => { if (!q) return sub.textContent = ' '; const p = { q, all: S.allVersions ? 1 : 0 }; if (S.sys) p.sys = S.sys; p.count = 1; const n = (await api('games', p)).count; sub.textContent = n ? nf.format(n) + (n === 1 ? ' match' : ' matches') : 'No matches'; }, 140);
   };
   const type = ch => { if (q.length < 40) { q += ch; paint(); } };
-  const done = () => { popOverlay(o); S.q = q.trim(); S.view = 'all'; S.zone = 'grid'; loadView(); };
+  const done = () => { popOverlay(o); S.q = q.trim(); S.view = 'all'; S.col = ''; S.zone = 'grid'; loadView(); };
   for (const ch of '1234567890QWERTYUIOPASDFGHJKL\'ZXCVBNM&-.') { const b = el('button', 'key', ch); b.onclick = () => type(ch.toLowerCase()); keys.append(b); }
   const mk = (label, fn) => { const b = el('button', 'key wide', label); b.onclick = fn; keys.append(b); return b; };
   mk('Space', () => type(' ')); mk('Delete', () => { q = q.slice(0, -1); paint(); }); mk('Clear', () => { q = ''; paint(); }); mk('Cancel', () => popOverlay(o)); const go = mk('Search', done);
@@ -1438,12 +1447,15 @@ async function renderSection() {
     add('Connect a Controller', 'Bluetooth', open('bluetooth'));
     add('Pair a Switch Pro Controller', 'hold its sync button', async () => { await api('padpair'); toast('Looking for it. Hold the small sync button on its top edge until its lights sweep.'); });
     add('Game Controllers', 'Windows', open('controllers'));
+    add('Match My Controller', b.match.on ? 'on' : 'off', async () => { S.matchOff = false; await api('pref', { matchController: b.match.on ? 0 : 1 }); again(); });
     btns = group('Layout');
     add('Edit Button Layout', 'RetroArch menu', async () => { const r = await api('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });
     add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', (b.polycade ? 'Puts the per-game and per-system button maps back to Polycade\'s.' : 'Clears the per-game and per-system button maps.') + ' Custom maps go with them. Nothing is deleted. The current files move to the backup folder.'));
     right.append(el('h2', '', 'Connecting'));
     note(right, b.polycade ? 'The control panel plugs in over USB and shows up as an Xbox controller. If Test the Controls shows nothing, check that cable first.' : 'Xbox-style controllers and arcade encoders that show up as one work as they are, and so does a Switch Pro Controller. If Test the Controls shows nothing, check the cable first.');
     note(right, 'For a wireless pad, put it in pairing mode, choose Connect a Controller and add it in the Bluetooth page. Game Controllers is the Windows panel for checking and calibrating one. That page needs a mouse or keyboard.');
+    right.append(el('h2', '', 'Match My Controller'));
+    note(right, `While this is on, plugging in ${b.polycade ? 'the Yoke, the TeeOff trackball or the SpinFlight' : 'a yoke, trackball or spinner Jollycade knows'} leaves only the games that suit it in Games. A button above the list brings the rest back. Joystick panels all look the same to Windows, so they change nothing. ` + (b.match.attached.length ? `Plugged in now: ${b.match.name}.` : 'None of them is plugged in now.'));
     right.append(el('h2', '', 'Changing a Layout'));
     note(right, 'Edit Button Layout opens RetroArch on its own menu. Go to Settings, Input, RetroPad Binds, Port 1 Controls. What you change there is saved. Press Exit to come back.');
     note(right, 'To change one game only, start it, open RetroArch\'s Quick Menu, Controls, then Manage Remap Files.');
@@ -1493,6 +1505,15 @@ const GLYPH = {
   'col-players': svg('<circle cx="22" cy="14" r="7"/><path d="M8 42v-4a14 14 0 0 1 28 0v4"/><circle cx="45" cy="17" r="5.5"/><path d="M41 28.5a11.5 11.5 0 0 1 15 11V42"/>'),
   'col-beaten': svg('<path d="M20 6h24v12a12 12 0 0 1-24 0z"/><path d="M20 10h-8a8 8 0 0 0 9 9M44 10h8a8 8 0 0 1-9 9M32 30v7M22 42h20M26 37h12"/>'),
   'col-genre': svg('<path d="M8 12a4 4 0 0 1 4-4h16l6 6h18a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z"/><path d="M8 20h48"/>'),
+  'ctl-4way': svg('<circle cx="32" cy="24" r="6.5"/><path d="M27 11l5-6 5 6M27 37l5 6 5-6M19 19l-6 5 6 5M45 19l6 5-6 5"/>'),
+  'ctl-8way': svg('<circle cx="32" cy="24" r="6.5"/><path d="M28.5 9.5L32 5l3.5 4.5M28.5 38.5L32 43l3.5-4.5M17.5 20.5L13 24l4.5 3.5M46.5 20.5L51 24l-4.5 3.5M18.5 15.5v-5h5M40.5 10.5h5v5M18.5 32.5v5h5M40.5 37.5h5v-5"/>'),
+  'ctl-buttons': svg('<circle cx="18" cy="17" r="6"/><circle cx="32" cy="13" r="6"/><circle cx="46" cy="13" r="6"/><circle cx="18" cy="34" r="6"/><circle cx="32" cy="30" r="6"/><circle cx="46" cy="30" r="6"/>'),
+  'ctl-dual': svg('<rect x="7" y="32" width="50" height="10" rx="4"/><path d="M20 32V18M44 32V18"/><circle cx="20" cy="12" r="5.5"/><circle cx="44" cy="12" r="5.5"/>'),
+  'ctl-flight8': svg('<path d="M28 34l-3-19a6 6 0 0 1 6-8h4a5 5 0 0 1 5 5l-2 22z"/><path d="M39 17h5l-1 6h-4.5M29 11.5h5"/><rect x="18" y="34" width="28" height="8" rx="3"/>'),
+  'ctl-flight': svg('<path d="M28 31l-3-16a6 6 0 0 1 6-8h4a5 5 0 0 1 5 5l-2 19z"/><path d="M39 16h5l-1 5.5h-4.5M29 11.5h5"/><path d="M14 31a18 6.5 0 1 0 36 0"/><path d="M11 35l3-5 4.5 3.5M53 35l-3-5-4.5 3.5"/>'),
+  'ctl-spinner': svg('<circle cx="32" cy="25" r="11"/><path d="M32 14v6"/><path d="M13.5 30a19 19 0 0 1 5-19M50.5 30a19 19 0 0 0-5-19"/><path d="M12.5 11.5l6-.5.5 6M51.5 11.5l-6-.5-.5 6"/>'),
+  'ctl-trackball': svg('<circle cx="32" cy="22" r="14"/><path d="M8 34h9M47 34h9M8 34v8h48v-8M23 15c5 4 13 4 18 0M23 29c5-4 13-4 18 0"/>'),
+  'ctl-yoke': svg('<path d="M14 8c-5 2-6 8-5 14l1 7c.5 3 5.5 3 6 0l1-5h30l1 5c.5 3 5.5 3 6 0l1-7c1-6 0-12-5-14-3-1-5 1-5 4v4H19v-4c0-3-2-5-5-4z"/><path d="M32 24v18M24 42h16"/><circle cx="32" cy="20" r="1.5"/>'),
   arcade: svg('<rect x="9" y="31" width="46" height="11" rx="4"/><path d="M23 31V17"/><circle cx="23" cy="11.5" r="5.5"/><path d="M35 31v-1.5a3.2 3.2 0 0 1 6.4 0V31M44.6 31v-1.5a3.2 3.2 0 0 1 6.4 0V31"/>'),
   console: svg('<path d="M18 13h28a12 12 0 0 1 11.6 15l-1.9 7.4a5.6 5.6 0 0 1-9.8 2.2L42 33H22l-3.9 4.6a5.6 5.6 0 0 1-9.8-2.2L6.4 28A12 12 0 0 1 18 13z"/><path d="M20 19.5v8M16 23.5h8"/><circle cx="42" cy="21" r="1.9"/><circle cx="47.5" cy="25.5" r="1.9"/>'),
   handheld: svg('<rect x="19" y="3" width="26" height="42" rx="4.5"/><rect x="23.5" y="8" width="17" height="13" rx="1.5"/><path d="M28 28v7M24.5 31.5h7"/><circle cx="39" cy="29" r="1.7"/><circle cx="36.5" cy="34.5" r="1.7"/>'),
@@ -1827,6 +1848,10 @@ function listen() {
   es.onmessage = async m => {
     const { type, data } = JSON.parse(m.data);
     if (type === 'scan') { S.boot.scanning = true; S.boot.scanMsg = data.msg; setStatus(); if (!S.rows.length && S.kind === 'games') showEmpty(); }
+    else if (type === 'controller') { // one was plugged in or taken out
+      const before = matched(); await loadBoot(); S.matchOff = false;
+      if (S.view === 'settings') { if (!S.stack.length && SECTIONS[S.setSec][0] === 'pad') renderSection(); } else if (S.view === 'ctl' && !S.col || matched() !== before) loadView(true);
+    }
     else if (type === 'setup') { S.boot.setupMsg = data.msg; setStatus(); }
     else if (type === 'library') {
       await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true);

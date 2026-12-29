@@ -467,6 +467,7 @@ func (a *App) v2Routes(h func(string, http.HandlerFunc)) {
 		ok(w, nil)
 	})
 	h("/api/collections", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"list": a.collections()}) })
+	a.controllerRoutes(h)
 	h("/api/random", func(w http.ResponseWriter, r *http.Request) {
 		hid := a.hiddenSnap()
 		var pool []string

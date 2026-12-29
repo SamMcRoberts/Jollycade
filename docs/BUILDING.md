@@ -28,6 +28,7 @@ Serves the UI at `http://127.0.0.1:8777/dev/` for any browser. On non-Windows bu
 - `JOLLYCADE_FAKE_STEAM=<dir>` pretends Steam is installed there
 - `JOLLYCADE_FAKE_RUNNING=<file>` pretends a store game is running while the file exists
 - `JOLLYCADE_FAKE_PAD=1` pretends one controller is connected
+- `JOLLYCADE_FAKE_HID=<file>` names a file of USB ids, one a line, that stand for what is plugged in (`vid_32be&pid_2051` is the Yoke)
 - `JOLLYCADE_FAKE_MARQUEE=1` pretends a marquee display is attached. Open `/dev/marquee.html` in a second browser window to stand in for it
 - `"polycadeApi"` in `config.json` points the screensaver gallery at another server
 
@@ -81,6 +82,7 @@ go test -run xxx -bench . -benchmem
 | `selfupdate.go` | Jollycade updating itself from `release/latest.json` |
 | `whatsnew.go` | the What's New screen, read from the `NEW IN` section of `README.txt` built into the exe |
 | `platform_windows.go` | window, XInput, registry, processes |
+| `controllers.go`, `controls.txt`, `controls_gen.go` | the Controllers view and Match My Controller: which controllers each arcade game suits, looked up in `controls.txt`. That list is made from MAME's `-listxml` by `go run controls_gen.go mame0275.xml > controls.txt`; corrections go in the lists in `controls_gen.go` |
 | `yoke.go`, `yoke_windows.go` | the Polycade Yoke: a USB joystick turned into the menu actions a controller gives |
 | `ui/` | the whole interface: one HTML, one CSS, one JS file |
 

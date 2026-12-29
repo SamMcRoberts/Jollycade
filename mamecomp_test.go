@@ -140,7 +140,7 @@ func TestComputerControls(t *testing.T) {
 	// the mouse is MAME's player 1 there: the first pad has to move joystick 1 all the same
 	for port, want := range map[string]string{
 		"P2_AD_STICK_X0": "JOYCODE_1_XAXIS | JOYCODE_1_HAT1LEFT | JOYCODE_1_HAT1RIGHT", "P2_BUTTON2:gameio:joy:joystick_buttons32": "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2",
-		"P3_BUTTON1:gameio:joy:joystick_buttons64": "JOYCODE_2_BUTTON1",
+		"P3_BUTTON1:gameio:joy:joystick_buttons64": "JOYCODE_2_BUTTON1 OR JOYCODE_3_BUTTON1",
 		"KEYBOARD:macadb:KEY3128":                  "KEYCODE_LALT OR JOYCODE_1_BUTTON1", "KEYBOARD:macadb:KEY32": "KEYCODE_SPACE OR JOYCODE_1_BUTTON3",
 	} {
 		if seqs[port] != want {
@@ -244,9 +244,10 @@ func TestComputerPadNumbers(t *testing.T) {
 		want  string
 	}{
 		{nil, "XInput Player 1=JOYCODE_1 XInput Player 2=JOYCODE_2 PID_0F01=GUNCODE_1"},
-		{[]int{0}, "PID_0F01=GUNCODE_1 XInput Player 1=JOYCODE_1"},
-		{[]int{1}, "PID_0F01=GUNCODE_1 XInput Player 2=JOYCODE_1"},
-		{[]int{1, 3}, "PID_0F01=GUNCODE_1 XInput Player 2=JOYCODE_1 XInput Player 4=JOYCODE_2"},
+		{[]int{0}, "PID_0F01=GUNCODE_1 XInput Player 1=JOYCODE_1 product_205132be=JOYCODE_4"},
+		{[]int{1}, "PID_0F01=GUNCODE_1 XInput Player 2=JOYCODE_1 product_205132be=JOYCODE_4"},
+		{[]int{0, 1, 2, 3}, "PID_0F01=GUNCODE_1 XInput Player 1=JOYCODE_1 XInput Player 2=JOYCODE_2 XInput Player 3=JOYCODE_3 XInput Player 4=JOYCODE_4 product_205132be=JOYCODE_5"},
+		{[]int{1, 3}, "PID_0F01=GUNCODE_1 XInput Player 2=JOYCODE_1 XInput Player 4=JOYCODE_2 product_205132be=JOYCODE_4"},
 	} {
 		for i := range padSnap {
 			setPad(i, padState{On: slices.Contains(c.slots, i)})
@@ -279,6 +280,34 @@ func TestComputerPadNumbers(t *testing.T) {
 		}
 		if ports < 5 {
 			t.Errorf("pads in slots %v: the controls were lost", c.slots)
+		}
+	}
+}
+
+// The second player plays on any other pad. Some games read that player's button as the Apple's button 2.
+func TestComputerSecondPlayer(t *testing.T) {
+	a := compApp(t)
+	for _, c := range []struct {
+		cg         compGame
+		two, three string
+	}{
+		{compGame{}, "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2", "JOYCODE_2_BUTTON1 OR JOYCODE_3_BUTTON1"},
+		{compGame{Pad2: true}, "JOYCODE_2_BUTTON1 OR JOYCODE_3_BUTTON1 OR JOYCODE_2_BUTTON2", "JOYCODE_2_BUTTON1 OR JOYCODE_3_BUTTON1"},
+	} {
+		x := string(a.machineControls(systemByID["apple2"], c.cg))
+		for _, want := range []string{`mask="32" defvalue="0">` + "\n                <newseq type=\"standard\">" + c.two, `mask="64" defvalue="0">` + "\n                <newseq type=\"standard\">" + c.three,
+			`<port type="P2_AD_STICK_X">` + "\n                <newseq type=\"standard\">JOYCODE_2_XAXIS OR JOYCODE_3_XAXIS<"} {
+			if !strings.Contains(x, want) {
+				t.Errorf("pad2 %v: no %s in\n%s", c.cg.Pad2, want, x)
+			}
+		}
+		for _, l := range strings.Split(x, "\n") { // MAME takes no more than 16 codes, each OR being one
+			if n := len(strings.Fields(l[strings.Index(l, ">")+1:])); strings.Contains(l, "<newseq") && n > 16 {
+				t.Errorf("pad2 %v: %d codes in %s", c.cg.Pad2, n, l)
+			}
+		}
+		if own := strings.Contains(x, "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2"); own == c.cg.Pad2 {
+			t.Errorf("pad2 %v: the first pad's button 2 is %v", c.cg.Pad2, own)
 		}
 	}
 }

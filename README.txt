@@ -663,8 +663,9 @@ APPLE II AND IIGS
   does not download them. If Polycade's MAME folder has them they are used from there.
   The stick and buttons A and B are the Apple's joystick. X types Space, Y and Start type Return,
   the bumpers 1 and 2, and Back Esc; a keyboard works too. On the IIGS the stick and button A are
-  also its mouse, and so is a trackball; a second pad is its second joystick. Each Apple II game
-  keeps its own resume point. IIGS games always start from the beginning, as MAME can't resume
+  also its mouse, and so is a trackball. A second pad, XInput or an ordinary USB one, is the
+  second joystick on both; the Polycade Yoke never is. Each Apple II game keeps its own resume
+  point. IIGS games always start from the beginning, as MAME can't resume
   them. Games that are typed, like adventures, need the keyboard.
   Many games ask a few questions before they start. A file called computers.json next to
   Jollycade.exe can answer them, and change the keys, for one game:
@@ -675,6 +676,8 @@ APPLE II AND IIGS
   loads at full speed with the sound off until the last one. "keys" says what up, down,
   left, right, a, b, x, y, lb, rb, back and start type; "" is nothing. "mouse" is how fast the
   stick moves the IIGS mouse, 1 to 255; it is 8 unless you say otherwise.
+  Some two-player games, like One on One, read the second player's button as the Apple's button 2,
+  as with a pair of paddles. "pad2": true gives the second pad's buttons that job instead of B.
 
 CABINET AND KEYBOARD LIGHTS
   Settings > General > Cabinet Lights works the LED strip on the back of the cabinet, the one the

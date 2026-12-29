@@ -6,7 +6,7 @@ package main
 // What an arcade game suits comes from controls.txt, made from MAME's own record of every game's
 // controls (controls_gen.go) and looked up by the set's name, so it works for any arcade library
 // and asks nothing of the network. Console and computer games are played on whatever is there, so
-// they are listed under none.
+// they are listed under none, and count as games for a joystick in Match My Controller.
 
 import (
 	_ "embed"
@@ -41,7 +41,13 @@ var controllerTypes = []controllerType{
 // ctlSet is a set of controllerTypes, one bit each in that order.
 type ctlSet uint16
 
+// ctlPad is what a console or computer game suits: any joystick or pad. It has no tile of its own.
+const ctlPad ctlSet = 1 << 15
+
 func ctlBit(id string) ctlSet {
+	if id == "pad" {
+		return ctlPad
+	}
 	for i, c := range controllerTypes {
 		if c.ID == id {
 			return 1 << i
@@ -56,6 +62,9 @@ func (s ctlSet) ids() []string {
 		if s&(1<<i) != 0 {
 			out = append(out, c.ID)
 		}
+	}
+	if s&ctlPad != 0 {
+		out = append(out, "pad")
 	}
 	return out
 }
@@ -96,7 +105,7 @@ func controllersFor(g *Game) ctlSet {
 	if s := systemByID[g.Sys]; s != nil && s.Arcade {
 		return arcadeControls()[strings.ToLower(stem(g.Path))]
 	}
-	return 0
+	return ctlPad
 }
 
 // ---------- the Controllers view ----------
@@ -137,7 +146,8 @@ func (a *App) controllers() []controllerTile {
 // ---------- the controller that is plugged in ----------
 
 // Controllers that can be told apart by their USB ids, and what each one is. The plain joystick
-// panels, 4-way and 8-way, are the same Xbox pad to Windows, so those are not here.
+// panels, 4-way and 8-way, are the same Xbox 360 pad to Windows, and so is a real one, so any of them
+// is a joystick that does for both.
 var knownControllers = []struct {
 	usb, name string // usb: in the path Windows gives a HID device
 	suits     ctlSet
@@ -145,6 +155,7 @@ var knownControllers = []struct {
 	{"vid_32be&pid_2051", "Yoke", ctlBit("yoke")},
 	{"vid_32be&pid_2110", "Trackball", ctlBit("trackball")},                    // Polycade's TeeOff
 	{"vid_32be&pid_20d0", "SpinFlight", ctlBit("spinner") | ctlBit("flight8")}, // Polycade's spinner and flight stick
+	{"vid_045e&pid_028e", "Joystick", ctlBit("4way") | ctlBit("8way") | ctlBit("buttons") | ctlPad},
 }
 
 // attachedFrom picks the controllers Jollycade knows out of a list of HID device paths, as a set of

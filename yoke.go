@@ -5,6 +5,7 @@ package main
 // position and buttons into the same menu actions the control panel gives.
 
 const yokeHID = "vid_32be&pid_2051&mi_00"
+const yokeMame = "product_205132be" // the same numbers as MAME puts them in a joystick's id
 
 const yokePush = 18000 // of 32767: the same push a controller's stick needs
 

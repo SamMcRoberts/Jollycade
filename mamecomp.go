@@ -95,6 +95,7 @@ type compGame struct {
 	Start []string          `json:"start"` // "<seconds after power on> <key, button 1, mouse button, stick left...>"
 	Keys  map[string]string `json:"keys"`  // panel control -> key; "" for none
 	Mouse int               `json:"mouse"` // how fast the stick moves the mouse, 1 to 255; 0 for the usual
+	Pad2  bool              `json:"pad2"`  // the second player's button is the Apple's button 2, as it was with two paddles
 }
 
 // compGameFor reads the game's entry from computers.json: {"<system>": {"<title>": {...}}}.
@@ -176,15 +177,21 @@ func (a *App) machineArgs(g *Game, sys *System, resume bool) []string {
 	return args
 }
 
+// otherPads names a control on pads 2 and 3: either can be the second player's.
+func otherPads(control string) string {
+	return "JOYCODE_2_" + control + " OR JOYCODE_3_" + control
+}
+
 var mapDevice = regexp.MustCompile(`[ \t]*<mapdevice\s[^>]*>(\s*</mapdevice>)?[ \t]*\r?\n?`)
 
 // numberPads makes the connected pads joysticks 1 and 2, in order, whatever else is plugged in: a
 // flight stick or the Polycade Yoke can come first, and a lone pad can sit in any XInput slot. MAME
 // reads these lines only from the first section that applies, so they all go at the top, the light
-// guns' and such too. With no pad connected a controller file's own numbers stand.
+// guns' and such too. With no pad connected a controller file's own numbers stand. The Yoke goes past
+// pads 2 and 3, or its stick could be the second player's: MAME swaps it with whatever has that number.
 func numberPads(cfg string, slots []int) string {
 	var lines strings.Builder
-	own := false
+	own, pads := false, slots != nil
 	for _, l := range mapDevice.FindAllString(cfg, -1) {
 		pad := strings.Contains(l, "XInput Player")
 		if pad && slots != nil {
@@ -198,6 +205,9 @@ func numberPads(cfg string, slots []int) string {
 	}
 	for n, slot := range slots {
 		fmt.Fprintf(&lines, "            <mapdevice device=\"XInput Player %d\" controller=\"JOYCODE_%d\" />\n", slot+1, n+1)
+	}
+	if pads {
+		lines.WriteString("            <mapdevice device=\"" + yokeMame + "\" controller=\"JOYCODE_" + strconv.Itoa(max(4, len(slots)+1)) + "\" />\n")
 	}
 	cfg = mapDevice.ReplaceAllString(cfg, "")
 	i := strings.Index(cfg, "<system ")
@@ -216,14 +226,15 @@ func (a *App) machineControls(sys *System, cg compGame) []byte {
 		// a stick that reports as a d-pad moves the joystick too
 		for _, ax := range [][3]string{{"X", "LEFT", "RIGHT"}, {"Y", "UP", "DOWN"}} {
 			writeSeqs(&b, "P1_AD_STICK_"+ax[0], "", "KEYCODE_"+ax[1]+" OR JOYCODE_1_HAT1"+ax[1], "KEYCODE_"+ax[2]+" OR JOYCODE_1_HAT1"+ax[2])
+			writeSeqs(&b, "P2_AD_STICK_"+ax[0], otherPads(ax[0]+"AXIS"), otherPads("HAT1"+ax[1]), otherPads("HAT1"+ax[2]))
 		}
 	} else {
 		// MAME counts the mouse as player 1, so the joysticks are players 2 and 3 and would answer to
 		// the second and third pad. The first stick moves the mouse too: some games use only that.
-		for pad := 1; pad <= 2; pad++ {
-			p, j := "P"+strconv.Itoa(pad+1)+"_", "JOYCODE_"+strconv.Itoa(pad)+"_"
-			writeSeqs(&b, p+"AD_STICK_X", j+"XAXIS", j+"HAT1LEFT", j+"HAT1RIGHT")
-			writeSeqs(&b, p+"AD_STICK_Y", j+"YAXIS", j+"HAT1UP", j+"HAT1DOWN")
+		for n, pad := range []func(string) string{func(c string) string { return "JOYCODE_1_" + c }, otherPads} {
+			p := "P" + strconv.Itoa(n+2) + "_"
+			writeSeqs(&b, p+"AD_STICK_X", pad("XAXIS"), pad("HAT1LEFT"), pad("HAT1RIGHT"))
+			writeSeqs(&b, p+"AD_STICK_Y", pad("YAXIS"), pad("HAT1UP"), pad("HAT1DOWN"))
 		}
 		var x, y, click string
 		for m := 1; m <= 4; m++ { // a trackball can be any of the mice Windows lists
@@ -235,7 +246,11 @@ func (a *App) machineControls(sys *System, cg compGame) []byte {
 		writeButton(&b, ":macadb:MOUSE0", "P1_BUTTON1", 1, "JOYCODE_1_BUTTON1"+click)
 	}
 	// MAME gives the joysticks' buttons codes of their own, all from the first pad
-	for pad, codes := range [][2]string{{"KEYCODE_0PAD OR JOYCODE_1_BUTTON1", "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2"}, {"JOYCODE_2_BUTTON1", "JOYCODE_2_BUTTON2"}} {
+	buttons := [][2]string{{"KEYCODE_0PAD OR JOYCODE_1_BUTTON1", "KEYCODE_ENTERPAD OR JOYCODE_1_BUTTON2"}, {otherPads("BUTTON1"), otherPads("BUTTON2")}}
+	if cg.Pad2 { // a pad that is not XInput can number its buttons any way, so the first four all count
+		buttons[0][1] = otherPads("BUTTON1") + " OR " + otherPads("BUTTON2") + " OR " + otherPads("BUTTON3") + " OR " + otherPads("BUTTON4")
+	}
+	for pad, codes := range buttons {
 		player := pad + 1
 		if sys.Mouse {
 			player++

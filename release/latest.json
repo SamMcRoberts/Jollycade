@@ -1,14 +1,14 @@
 {
-  "version": "3.3.2",
-  "zip": "Jollycade-3.3.2.zip",
-  "sha256": "185820c70c8956c26f90873682ee423cc9dfeaf1204e4f8ba03fa96a263c57e7",
-  "size": 5088765,
+  "version": "3.4.0",
+  "zip": "Jollycade-3.4.0.zip",
+  "sha256": "91a6057f6e27deb91c89262e0ab733e12d76bb758ac9abdb8805ba88d3d4907f",
+  "size": 5113178,
   "notes": [
-    "A Switch Pro Controller is read again after any number of reconnects",
-    "Update Emulators no longer downloads the same emulator again each time",
-    "Exit Game as the pause menu opens no longer leaves the emulator frozen",
-    "Saved settings and art survive a power cut whole, and a busy file is tried again",
-    "Stricter checks on downloaded release files and Artcade bezels",
-    "From 3.3.0: two setups (Polycade or any PC), five new screensavers"
+    "Controllers: arcade games listed by the controller they suit, in the side bar after Systems",
+    "Match My Controller: with a Yoke, TeeOff or SpinFlight plugged in, Games shows only its games (off by default)",
+    "Apple II and IIGS: any second pad is player 2, and the Yoke no longer takes its place",
+    "A search started inside a collection looks in the whole library",
+    "Both changes sent in by superpea",
+    "From 3.3.x: fixes for Switch Pro reconnects, emulator updates and saved files"
   ]
 }

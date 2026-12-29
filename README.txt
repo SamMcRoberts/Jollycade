@@ -1,9 +1,30 @@
-JOLLYCADE 3.3.2
+JOLLYCADE 3.4.0
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.4.0
+------------
+Two changes sent in by superpea.
+  Controllers   A new entry in the side bar, after Systems. It lists
+                arcade games by the controller they suit: 4-way,
+                8-way and dual joysticks, flight stick, spinner,
+                trackball, yoke, buttons only. A game's page names
+                its controllers too.
+  Match mine    Settings > Controller > Match My Controller. With it
+                on, plugging in a Yoke, TeeOff or SpinFlight leaves
+                only the games for it in Games. A button above the
+                list brings the rest back. Off unless you turn it
+                on.
+  Second pad    In Apple II and IIGS games any second pad is player
+                2, XInput or plain USB, and the Polycade Yoke no
+                longer takes its place. For games that read player
+                2's button as the Apple's button 2, like One on One,
+                see "pad2" under APPLE II AND IIGS below.
+  Search        A search started inside a collection looks in the
+                whole library, as its count always said.
 
 NEW IN 3.3.2
 ------------

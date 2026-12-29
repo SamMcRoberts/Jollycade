@@ -205,3 +205,26 @@ func TestUIControllers(t *testing.T) {
 	b.until("every game once it is unplugged", `S.rows.length === 9 && !`+chip)
 	b.clean()
 }
+
+// A search started from inside a collection or a controller's games looks in the whole library,
+// as the count in the search box always did. It used to stay inside the collection.
+func TestUISearchLeavesCollection(t *testing.T) {
+	b := openBrowser(t)
+	a, url := uiApp(t)
+	ctlLibrary(t, a)
+	b.open(url)
+	b.until("the games", `S.rows.length === 9`)
+	b.eval(`document.querySelector('.side button[data-view=ctl]').click()`)
+	b.until("the controllers", `S.kind === 'systems' && S.rows.some(r => r.name === 'Yoke')`)
+	b.eval(`[...document.querySelectorAll('#grid .tile')].find(x => x.textContent.startsWith('Yoke')).click()`)
+	b.until("the yoke games", `S.kind === 'games' && S.rows.length === 3`)
+	b.eval(`document.querySelector('.side button[data-view=search]').click()`)
+	b.until("the search box", `document.querySelectorAll('.dialog .key').length > 40`)
+	for _, ch := range "PAC" {
+		b.eval(`[...document.querySelectorAll('.dialog .key')].find(x => x.textContent === ` + jsString(string(ch)) + `).click()`)
+	}
+	b.until("the count for the whole library", `document.querySelector('.dialog .sub').textContent === '1 match'`)
+	b.eval(`[...document.querySelectorAll('.dialog .key')].find(x => x.textContent === 'Search').click()`)
+	b.until("Pac-Man, which no yoke plays", `S.kind === 'games' && S.q === 'pac' && S.rows.length === 1 && !S.col`)
+	b.clean()
+}

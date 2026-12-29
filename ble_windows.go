@@ -410,6 +410,16 @@ func hidDevices() (out []hidDevice) {
 	return out
 }
 
+// hidIDs lists the paths of the HID collections that are connected, which name each one's vendor
+// and product. Nothing is opened.
+func hidIDs() []string {
+	paths, err := windows.CM_Get_Device_Interface_List("", &hidInterfaceGUID, windows.CM_GET_DEVICE_INTERFACE_LIST_PRESENT)
+	if err != nil {
+		return nil
+	}
+	return paths
+}
+
 // hidPath finds the path of the collection with this id (as hidDevices names it).
 func hidPath(id string) (string, error) {
 	paths, err := windows.CM_Get_Device_Interface_List("", &hidInterfaceGUID, windows.CM_GET_DEVICE_INTERFACE_LIST_PRESENT)

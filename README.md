@@ -20,6 +20,7 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 - Five screensavers of its own, drawn by the menu (Warp, Neon Grid, Plasma, Vectors, Bounce), your own screensaver files, game previews, and on a Polycade, Polycade's screensaver gallery with live preview
 - Sets itself up for the cabinet at first start: on a Polycade it uses Polycade's gallery, marquee sets, logos and tune. On any other PC it uses none of them, contacts no Polycade server and does not mention Polycade
 - Menu tones, system pictures, control panel tester, button layout editing, emulator resets
+- Controllers: arcade games listed by the controller they suit (4-way, 8-way and dual joysticks, flight stick, spinner, trackball, yoke, buttons only). With Match My Controller on, plugging in a Polycade Yoke, TeeOff or SpinFlight leaves only the games for it in the list
 - Collections by players and genre, a random pick, hide games and systems, mark games beaten, play time
 - A stick-code lock for kids and guests, a controls card and manual viewer on the pause menu
 - Artwork from several places: your own Art Folder, art beside the ROMs, Polycade's own on a Polycade, and box art fetched as you browse

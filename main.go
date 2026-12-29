@@ -86,9 +86,10 @@ type State struct {
 	HideGame     map[string]bool `json:"hiddenGames,omitempty"`
 	HideSys      map[string]bool `json:"hiddenSystems,omitempty"`
 	Beaten       map[string]bool `json:"beaten,omitempty"`
-	Lock         string          `json:"lockCode,omitempty"`     // four stick moves, letters from "udlr"; "" = no lock
-	Trackball    bool            `json:"trackball,omitempty"`    // a trackball or spinner moves through the menus
-	Cheevos      bool            `json:"achievements,omitempty"` // RetroAchievements in RetroArch
+	Lock         string          `json:"lockCode,omitempty"`        // four stick moves, letters from "udlr"; "" = no lock
+	Trackball    bool            `json:"trackball,omitempty"`       // a trackball or spinner moves through the menus
+	MatchCtl     bool            `json:"matchController,omitempty"` // All Games keeps to the controller that is plugged in (controllers.go)
+	Cheevos      bool            `json:"achievements,omitempty"`    // RetroAchievements in RetroArch
 	CheevosHard  bool            `json:"achievementsHardcore,omitempty"`
 	CRT          string          `json:"crtLook,omitempty"`      // "", "light" or "heavy"
 	AttractSpeed string          `json:"attractSpeed,omitempty"` // "", "slow" or "fast"
@@ -107,7 +108,8 @@ type State struct {
 }
 
 type App struct {
-	kind  atomic.Int32 // 0 not asked yet, 1 a Polycade, 2 another PC (kind.go)
+	ctlOn atomic.Uint32 // which of knownControllers are plugged in now (controllers.go)
+	kind  atomic.Int32  // 0 not asked yet, 1 a Polycade, 2 another PC (kind.go)
 	dir   string
 	cfg   Config
 	cfgMu sync.RWMutex // guards the cfg fields that change while the app runs; see romRoots and the others
@@ -304,6 +306,7 @@ func main() {
 	padNotice = func(msg string, ok bool) { app.emit("state", map[string]any{"ok": ok, "msg": msg}) }
 	go padWatcher(app.onPad)
 	go trackballWatcher(app.trackballOn, app.onPad)
+	go app.controllerWatcher()
 	migrateOldName()
 	if app.st.IconVer != version { // a new build can carry a new icon: have Windows look again, once
 		app.st.IconVer = version
@@ -644,6 +647,7 @@ func (a *App) setGames(games []*Game, unk []string) {
 		m[g.ID] = g
 		if g.low == "" { // only ever written here, before the game is shown; a game shown before has it already
 			g.low = strings.ToLower(g.Title + " " + g.Tags)
+			g.ctl = controllersFor(g)
 		}
 	}
 	a.mu.Lock()
@@ -796,6 +800,9 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 		}
 		if v := r.URL.Query().Get("trackball"); v != "" {
 			a.st.Trackball = v == "1"
+		}
+		if v := r.URL.Query().Get("matchController"); v != "" {
+			a.st.MatchCtl = v == "1"
 		}
 		if v := r.URL.Query().Get("cheevos"); v != "" {
 			a.st.Cheevos = v == "1"
@@ -963,7 +970,7 @@ func (a *App) boot() map[string]any {
 	a.stMu.Lock()
 	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutesLocked(), "sysSort": a.st.SysSort,
 		"lock": a.st.Lock != "", "unlocked": a.st.Lock == "" || time.Now().Before(a.unlockUntil), "trackball": a.st.Trackball, "attractSpeed": a.st.AttractSpeed, "tileFill": a.st.TileFill, "tileMotion": a.st.TileMotion, "marqueeFill": !a.st.MarqBorder}
-	marqOn := !a.st.NoMarq
+	marqOn, match := !a.st.NoMarq, a.st.MatchCtl
 	var all [][2]string
 	for _, s := range systems {
 		if s.Emu != "pc" {
@@ -977,7 +984,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "polycade": poly, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "artFolder": a.artFolder(), "allSystems": all, "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
+	return map[string]any{"version": version, "polycade": poly, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "artFolder": a.artFolder(), "allSystems": all, "match": a.matchState(match), "marqueeDisplay": hasMarqueeDisplay(), "marqueeOn": marqOn, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "update": a.updateState(), "updatedFrom": a.updatedFrom}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage, beaten]. With count=1 it
@@ -986,6 +993,12 @@ func (a *App) boot() map[string]any {
 func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	sys, view, all, col := q.Get("sys"), q.Get("view"), q.Get("all") == "1", q.Get("col")
+	var ctl ctlSet // with ctl=yoke,spinner: only the games one of these suits
+	if v := q.Get("ctl"); v != "" {
+		for _, id := range strings.Split(v, ",") {
+			ctl |= ctlBit(id)
+		}
+	}
 	hid, beaten := a.hiddenSnap(), a.beatenSnap()
 	terms := strings.Fields(strings.ToLower(q.Get("q")))
 	// only what this view reads is copied
@@ -1014,7 +1027,7 @@ func (a *App) hGames(w http.ResponseWriter, r *http.Request) {
 		if sys != "" && g.Sys != sys {
 			continue
 		}
-		if hid.has(g) || (col != "" && !a.inCollection(g, col, beaten)) {
+		if hid.has(g) || (col != "" && !a.inCollection(g, col, beaten)) || (ctl != 0 && g.ctl&ctl == 0) {
 			continue
 		}
 		switch view {
@@ -1183,7 +1196,7 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	core, emuErr := a.emuFor(s)
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
 		"canArt": !isPC(g), "hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "" && g.Marquee != g.Image, "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch" || canStatesAlone(s),
-		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "canGuide": a.guideFile(g) != "", "guideSaved": fileIfExists(a.guideFile(g)) != "", "controls": len(a.controlsFor(g)["rows"].([]any)) > 0}
+		"beaten": beaten, "hidden": hiddenByUser, "manual": manual, "canGuide": a.guideFile(g) != "", "guideSaved": fileIfExists(a.guideFile(g)) != "", "controls": len(a.controlsFor(g)["rows"].([]any)) > 0, "controllers": g.ctl.names()}
 	var copying errCopying
 	if errors.As(emuErr, &copying) {
 		res["problem"], res["copying"] = emuErr.Error(), true

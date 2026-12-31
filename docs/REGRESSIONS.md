@@ -24,6 +24,7 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 | Every game marquee drawn with a black border, even one made to the size of the display | 3.1.0, #38 | `TestUIMarqueeFill`, `TestMarqueeFillPref` |
 | A search started inside a collection looked only in that collection, while its count was for the whole library | 3.4.0, #43 | `TestUISearchLeavesCollection` |
 | With a Polycade Yoke plugged in, its stick was the second player's in Apple II and IIGS games and a plain USB pad was left out; player 2's button unreadable in games that want the Apple's button 2 | 3.4.0, #42 | `TestComputerPadNumbers`, `TestComputerSecondPlayer` |
+| Match My Controller with a Yoke and a joystick panel both plugged in listed only the yoke games; a joystick panel alone changed nothing | 3.5.0, #44 | `TestAttachedControllers`, `TestControllersLists`, `TestUIControllers` |
 | Moving tiles playing when switched off, under another screen, or for more than the highlighted game's preview clip | 3.2.0, #40 | `TestTileMotion`, `TestUIMovingTiles` |
 | A PC without Polycade asking Polycade's server for anything, showing its gallery or keyboard shortcuts, or naming Polycade in Settings; a cabinet's setup changing after it was decided | 3.3.0 | `TestCabinetKind`, `TestPCScreensavers`, `TestUIPCCabinet` |
 | A pad read outside XInput ignored after four had come and gone | 3.3.1 | `TestPadSlotsAreReused` |

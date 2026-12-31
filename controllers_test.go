@@ -106,6 +106,9 @@ func TestControllersLists(t *testing.T) {
 	if s := strings.Join(gameNames(getJSON(t, a, "api/games?ctl=4way,8way")), " "); s != "pacman sf2" {
 		t.Errorf("two types at once: %q", s)
 	}
+	if s := strings.Join(gameNames(getJSON(t, a, "api/games?ctl=4way,8way,buttons,yoke,pad")), " "); s != "alpha outrun pacman paperboy sf2 starwars" {
+		t.Errorf("a yoke and a joystick: %q", s)
+	}
 	// hidden games are not counted
 	a.mu.RLock()
 	id := a.games[slices.IndexFunc(a.games, func(g *Game) bool { return stem(g.Path) == "paperboy" })].ID
@@ -129,10 +132,12 @@ func TestAttachedControllers(t *testing.T) {
 		ids        []string
 		suits, say string
 	}{
-		{[]string{pad}, "", ""},
-		{[]string{pad, yoke}, "yoke", "Yoke"},
-		{[]string{ball, pad}, "trackball", "Trackball"},
-		{[]string{pad, spin}, "flight8 spinner", "SpinFlight"},
+		{nil, "", ""},
+		{[]string{pad}, "4way buttons 8way pad", "Joystick"},
+		{[]string{yoke}, "yoke", "Yoke"},
+		{[]string{pad, yoke}, "4way buttons 8way yoke pad", "Yoke and Joystick"},
+		{[]string{ball}, "trackball", "Trackball"},
+		{[]string{spin}, "flight8 spinner", "SpinFlight"},
 		{[]string{ball, yoke}, "trackball yoke", "Yoke and Trackball"},
 	} {
 		a := &App{}
@@ -201,6 +206,11 @@ func TestUIControllers(t *testing.T) {
 	b.until("every game again", `S.rows.length === 9 && `+chip+`.getAttribute('aria-pressed') === 'false' && document.querySelector('#viewTitle').textContent === 'All Games'`)
 	b.eval(chip + `.click()`)
 	b.until("only yoke games again", `S.rows.length === 3`)
+	// a joystick panel beside it brings its own games and the console's
+	a.noteAttached(attachedFrom([]string{"vid_32be&pid_2051", "vid_045e&pid_028e&ig_00"}))
+	b.until("yoke and joystick games", `S.rows.length === 6 && document.querySelector('#viewTitle').textContent === 'Yoke and Joystick Games'`)
+	a.noteAttached(attachedFrom([]string{"vid_045e&pid_028e&ig_00"}))
+	b.until("joystick games", `S.rows.length === 3 && document.querySelector('#viewTitle').textContent === 'Joystick Games'`)
 	a.noteAttached(0)
 	b.until("every game once it is unplugged", `S.rows.length === 9 && !`+chip)
 	b.clean()

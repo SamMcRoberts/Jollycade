@@ -1,14 +1,13 @@
 {
-  "version": "3.4.0",
-  "zip": "Jollycade-3.4.0.zip",
-  "sha256": "91a6057f6e27deb91c89262e0ab733e12d76bb758ac9abdb8805ba88d3d4907f",
-  "size": 5113178,
+  "version": "3.5.0",
+  "zip": "Jollycade-3.5.0.zip",
+  "sha256": "bf260f9760ca7fd3767f1747487dd8c7ebbe900064ad621b008f9cee9f42d05b",
+  "size": 5113983,
   "notes": [
-    "Controllers: arcade games listed by the controller they suit, in the side bar after Systems",
-    "Match My Controller: with a Yoke, TeeOff or SpinFlight plugged in, Games shows only its games (off by default)",
-    "Apple II and IIGS: any second pad is player 2, and the Yoke no longer takes its place",
-    "A search started inside a collection looks in the whole library",
-    "Both changes sent in by superpea",
-    "From 3.3.x: fixes for Switch Pro reconnects, emulator updates and saved files"
+    "Match My Controller: a joystick panel now counts as a controller",
+    "With a Yoke and a joystick panel plugged in, Games lists the games for either",
+    "A joystick panel alone leaves out trackball, spinner, flight stick and yoke games",
+    "An Xbox 360 pad counts as a joystick panel. The setting is still off unless you turn it on",
+    "Sent in by superpea"
   ]
 }

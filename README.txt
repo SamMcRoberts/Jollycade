@@ -1,9 +1,24 @@
-JOLLYCADE 3.4.0
+JOLLYCADE 3.5.0
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.5.0
+------------
+Sent in by superpea.
+  Joystick      Match My Controller now counts a joystick panel as a
+                controller. With one plugged in beside a Yoke, TeeOff
+                or SpinFlight, Games lists the games that suit
+                either, for example "Yoke and Joystick Games".
+  On its own    With only a joystick panel plugged in, the setting
+                leaves out the trackball, spinner, flight stick, dual
+                joystick and yoke games. Before, it changed nothing.
+  Good to know  An Xbox 360 pad looks the same to Windows as a
+                joystick panel, so it counts as one. 4-way and 8-way
+                panels cannot be told apart. The setting is still off
+                unless you turn it on.
 
 NEW IN 3.4.0
 ------------

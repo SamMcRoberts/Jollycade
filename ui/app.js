@@ -6,7 +6,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const artRev = (() => { try { return JSON.parse(localStorage.getItem('artRev')) || {}; } catch (e) { return {}; } })();
 const rv = id => artRev[id] ? '&r=' + artRev[id] : '';
 const bumpArt = id => { artRev[id] = Date.now().toString(36); try { localStorage.setItem('artRev', JSON.stringify(artRev)); } catch (e) { } };
-const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : '')).then(r => r.json());
+const api = (path, params, method = 'GET') => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : ''), { method }).then(r => r.json());
+const post = (path, params) => api(path, params, 'POST');
 const nf = new Intl.NumberFormat();
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -379,10 +380,10 @@ function activate() {
 function barAct(b) {
   if (!b) return;
   const a = b.dataset.act;
-  if (a === 'versions') { S.allVersions = !S.allVersions; api('pref', { allVersions: S.allVersions ? 1 : 0 }); loadView(); }
+  if (a === 'versions') { S.allVersions = !S.allVersions; post('pref', { allVersions: S.allVersions ? 1 : 0 }); loadView(); }
   else if (a === 'sysSort') {
     const k = b.dataset.k, id = S.rows[S.sel] && S.rows[S.sel].id; if (S.boot.state.sysSort === k) return;
-    S.boot.state.sysSort = k; api('pref', { sysSort: k });
+    S.boot.state.sysSort = k; post('pref', { sysSort: k });
     loadView().then(() => { S.sel = 0; scroller.scrollTop = 0; S.zone = 'bar'; S.barSel = k === 'games' ? 1 : 0; renderTiles(); applyFocus(); }); // a new order starts from its top
   }
   else if (a === 'match') { S.matchOff = !S.matchOff; loadView().then(() => { S.sel = 0; scroller.scrollTop = 0; S.zone = 'bar'; S.barSel = barItems().findIndex(x => x.dataset.act === 'match'); renderTiles(); applyFocus(); }); }
@@ -402,7 +403,7 @@ function back() {
 async function toggleFav() {
   if (S.zone !== 'grid' || S.kind !== 'games' || !S.rows.length) return;
   const r = S.rows[S.sel]; const g = await api('game', { id: r[0] });
-  await api('fav', { id: r[0], on: g.fav ? 0 : 1 });
+  await post('fav', { id: r[0], on: g.fav ? 0 : 1 });
   toast(g.fav ? 'Removed from Favorites' : 'Added to Favorites');
   if (S.view === 'fav') loadView(true);
 }
@@ -476,7 +477,7 @@ async function openDetail(id) {
   if (auto) { add('Resume', 'left off ' + dtf.format(auto.time * 1000), () => play('resume'), 'primary'); add('Start Over', '', () => play('fresh')); }
   else add('Play', '', () => play('fresh'), 'primary');
   if (slots.length) add('Load a Save State', slots.length + ' saved', () => openSlots(id, g.title, slots, s => play('slot' + s)));
-  const favB = add(d.fav ? 'Remove from Favorites' : 'Add to Favorites', '', async () => { d.fav = !d.fav; await api('fav', { id, on: d.fav ? 1 : 0 }); favB.firstChild.textContent = d.fav ? 'Remove from Favorites' : 'Add to Favorites'; });
+  const favB = add(d.fav ? 'Remove from Favorites' : 'Add to Favorites', '', async () => { d.fav = !d.fav; await post('fav', { id, on: d.fav ? 1 : 0 }); favB.firstChild.textContent = d.fav ? 'Remove from Favorites' : 'Add to Favorites'; });
   if (d.versions && d.versions.length) add('Other Versions', String(d.versions.length), () => openVersions(g.title, d.versions));
   if (d.canArt) add('Choose Art', '', async () => { if (await openArt(id, g.title)) { popOverlay(o); openDetail(id); if (S.kind === 'games') loadView(true); } });
   const guide = async () => { if (await openGuide(id, g.title, d.guideSaved)) { popOverlay(o); openDetail(id); } };
@@ -510,12 +511,12 @@ async function openMore(id, d, redraw, gone) {
   if (d.controls) opts.push(['Controls', 'controls']);
   opts.push(['Hide This Game', 'hide'], ['Cancel', null]);
   const pick = await ask(d.game.title, '', opts);
-  if (pick === 'beaten') { await api('beaten', { id, on: d.beaten ? 0 : 1 }); toast(d.beaten ? 'Marked as not beaten' : 'Marked as beaten'); redraw(); if (S.kind === 'games') loadView(true); }
+  if (pick === 'beaten') { await post('beaten', { id, on: d.beaten ? 0 : 1 }); toast(d.beaten ? 'Marked as not beaten' : 'Marked as beaten'); redraw(); if (S.kind === 'games') loadView(true); }
   else if (pick === 'controls') openControls(id);
   else if (pick === 'hide') {
     if (!(await unlock())) return;
     if (!(await ask('Hide This Game?', `${d.game.title} leaves every list. Settings, Games, Hidden Games brings it back.`, [['Cancel', 0], ['Hide', 1]]))) return;
-    const r = await api('hide', { id, on: 1 }); if (!r.ok) return toast(r.error, true);
+    const r = await post('hide', { id, on: 1 }); if (!r.ok) return toast(r.error, true);
     toast('Hidden'); await loadBoot(); gone();
   }
 }
@@ -632,7 +633,7 @@ function openGuide(id, title, saved) {
       add('Search Other Words', list.typed || '', async () => { if (fetching) return; const q = await askText('Search for a Guidebook', 'Type the game\'s name…', list.typed || ''); if (q != null && wrap.isConnected) find(q); });
       if (saved) add('Remove Saved Guidebook', '', async () => {
         if (fetching || !(await ask('Remove the Saved Guidebook?', 'The copy Jollycade saved for this game is deleted. A manual kept with the ROMs is left alone.', [['Cancel', 0], ['Remove', 1]]))) return;
-        const r = await api('guide', { id, remove: 1 }); if (!r.ok) return toast(r.error, true);
+        const r = await post('guide', { id, remove: 1 }); if (!r.ok) return toast(r.error, true);
         changed = true; saved = false; toast('Guidebook removed'); close();
       });
       add('Close', '', close);
@@ -641,7 +642,7 @@ function openGuide(id, title, saved) {
     };
     const find = async q => {
       looking = true; list = { cands: [], notes: [], typed: q }; draw();
-      let r; try { r = await api('guide', q ? { id, find: 1, q } : { id, find: 1 }); } catch (e) { r = { ok: false, error: 'Jollycade did not answer.' }; }
+      let r; try { r = await post('guide', q ? { id, find: 1, q } : { id, find: 1 }); } catch (e) { r = { ok: false, error: 'Jollycade did not answer.' }; }
       if (!wrap.isConnected) return;
       looking = false;
       if (r.ok) list = r; else list.notes = [r.error];
@@ -653,13 +654,13 @@ function openGuide(id, title, saved) {
       const what = 'Fetching ' + c.title;
       say(what + (c.size ? ', ' + fileSize(c.size) : '') + '…');
       guideProgress = p => { if (p.id === id && p.n === c.n) say(`${what}: ${fileSize(p.got)}${p.size ? ' of ' + fileSize(p.size) : ''}…`); };
-      let r; try { r = await fetch('api/guide?' + new URLSearchParams({ id, get: c.n }), { signal: fetching.signal }).then(x => x.json()); } catch (e) { r = { ok: false, error: 'Stopped.' }; }
+      let r; try { r = await fetch('api/guide?' + new URLSearchParams({ id, get: c.n }), { method: 'POST', signal: fetching.signal }).then(x => x.json()); } catch (e) { r = { ok: false, error: 'Stopped.' }; }
       fetching = null; guideProgress = null;
       if (!wrap.isConnected) return;
       say((list.notes || []).join(' '));
       if (!r.ok) return toast(r.error, true);
       openReader(`guide?id=${encodeURIComponent(id)}&n=${c.n}`, c.title, 'pdf', [['Save', async ro => {
-        const s = await api('guide', { id, save: c.n }); if (!s.ok) return toast(s.error, true);
+        const s = await post('guide', { id, save: c.n }); if (!s.ok) return toast(s.error, true);
         changed = true; toast('Guidebook saved'); popOverlay(ro); close();
       }]]);
     };
@@ -715,17 +716,17 @@ async function unlock() {
   await loadBoot(); if (!S.boot.state.lock || S.boot.state.unlocked) return true;
   for (let tries = 0; tries < 3; tries++) {
     const code = await codeEntry('Locked', tries ? 'That is not the code. Try again.' : 'Enter the code to go on.'); if (code === null) return false;
-    if ((await api('unlock', { code })).ok) { await loadBoot(); return true; }
+    if ((await post('unlock', { code })).ok) { await loadBoot(); return true; }
   }
   toast('Still locked', true); return false;
 }
 async function enterSettings() { if (!(await unlock())) return; S.view = 'settings'; S.sys = ''; S.q = ''; S.col = ''; showSettings(); }
 async function setLock(on) {
-  if (!on) { if (await ask('Turn the Lock Off?', 'Settings will open for anyone.', [['Cancel', 0], ['Turn Off', 1]])) { await api('lock', { code: '' }); toast('Lock off'); } return; }
+  if (!on) { if (await ask('Turn the Lock Off?', 'Settings will open for anyone.', [['Cancel', 0], ['Turn Off', 1]])) { await post('lock', { code: '' }); toast('Lock off'); } return; }
   const a1 = await codeEntry('Choose a Code', 'Four stick moves. You will need them to open Settings.'); if (!a1) return;
   const a2 = await codeEntry('Once More', 'Enter the same four moves again.'); if (!a2) return;
   if (a1 !== a2) return toast('Those did not match. The lock is still off.', true);
-  const r = await api('lock', { code: a1 }); if (!r.ok) return toast(r.error, true);
+  const r = await post('lock', { code: a1 }); if (!r.ok) return toast(r.error, true);
   await ask('Lock On', 'Settings, hiding games and anything that closes or changes Jollycade now ask for the code. It stays open for ten minutes after you enter it. If the code is ever lost, delete "lockCode" from data\\state.json in the Jollycade folder.', [['OK', 1]]);
 }
 async function hiddenList() {
@@ -733,7 +734,7 @@ async function hiddenList() {
     const h = await api('hidden'); if (!h.games.length) { toast('No hidden games'); return; }
     const opts = h.games.slice(0, 40).map(g => [g.title, g.id, g.sys]); opts.push(['Done', null]);
     const id = await ask('Hidden Games', 'Choose a game to bring it back.', opts); if (!id) break;
-    const r = await api('hide', { id, on: 0 }); if (!r.ok) { toast(r.error, true); break; } toast('Back in the library');
+    const r = await post('hide', { id, on: 0 }); if (!r.ok) { toast(r.error, true); break; } toast('Back in the library');
   }
   await loadBoot();
 }
@@ -742,7 +743,7 @@ async function hideSystems() {
     const h = await api('hidden');
     const opts = h.systems.map(x => [x.name, x.id, x.hidden ? 'hidden' : nf.format(x.games) + (x.games === 1 ? ' game' : ' games')]); opts.push(['Done', null]);
     const id = await ask('Show or Hide Systems', 'Choose a system to switch it. A hidden system and its games leave every list.', opts, { keep: S.hsKeep }); if (!id) break;
-    S.hsKeep = id; const cur = h.systems.find(x => x.id === id); const r = await api('hidesys', { id, on: cur.hidden ? 0 : 1 }); if (!r.ok) { toast(r.error, true); break; }
+    S.hsKeep = id; const cur = h.systems.find(x => x.id === id); const r = await post('hidesys', { id, on: cur.hidden ? 0 : 1 }); if (!r.ok) { toast(r.error, true); break; }
   }
   S.hsKeep = null; await loadBoot();
 }
@@ -774,7 +775,7 @@ let playingOv = null, menuOv = null, menuTok = 0;
 let menuInputReadyAt = 0; // input is ignored until then: the tail of the Exit press that opened the pause menu must not pick an item
 async function launch(id, title, mode) {
   showPlaying(title, 'Starting…');
-  const r = await api('launch', { id, mode });
+  const r = await post('launch', { id, mode });
   if (!r.ok) { hidePlaying(); toast('Could not start ' + title + '.\n' + r.error, true); }
 }
 // The screen behind a running game. It is only seen while the game is starting, or if the game ends up
@@ -789,7 +790,7 @@ function showPlaying(title, sub, running, starting) {
     if (starting) { n.prepend(spin); msg.textContent = 'Starting…'; }
     else msg.textContent = 'The game is running behind this screen.';
     const btns = el('div', 'btns');
-    const mk = (label, cmd, after) => { const x = el('button', 'btn'); x.append(el('span', 'lbl', label)); x.onclick = () => { api('session', { cmd }); if (after) showPlaying(title, after); }; btns.append(x); };
+    const mk = (label, cmd, after) => { const x = el('button', 'btn'); x.append(el('span', 'lbl', label)); x.onclick = () => { post('session', { cmd }); if (after) showPlaying(title, after); }; btns.append(x); };
     mk('Show Game', 'resume');
     mk('Close Game', 'exit', S.session && S.session.emu === 'pc' ? 'Closing…' : 'Saving and closing…');
     n.append(btns);
@@ -806,7 +807,7 @@ async function openMenu(sess, states) {
   const dlg = el('div', 'dialog'); dlg.append(el('h2', '', 'Paused'), el('p', 'sub', sess.title + ' · ' + sess.sys));
   const btns = el('div', 'btns');
   const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); };
-  const cmd = (c, slot) => api('session', { cmd: c, slot: slot || 0 }).then(r => { if (!r.ok) toast(r.error, true); });
+  const cmd = (c, slot) => post('session', { cmd: c, slot: slot || 0 }).then(r => { if (!r.ok) toast(r.error, true); });
   add('Return to Game', '', () => cmd('resume'));
   if (sess.states) {
     const all = ['1', '2', '3', '4'].map(n => states.find(s => s.slot === n) || { slot: n, time: 0 });
@@ -866,17 +867,17 @@ function openArt(id, title) {
     const pick = async (k, c) => {
       if (busy) return; if (c.current) return toast('That is showing now');
       busy = true; foot.hidden = false; foot.textContent = c.online ? 'Fetching it…' : 'Saving…';
-      const r = await api('artpick', { id, choose: c.n });
+      const r = await post('artpick', { id, choose: c.n });
       if (!r.ok) { busy = false; foot.textContent = r.error; return toast(r.error, true); }
       changed = true; bumpArt(id);
-      const was = list.online; list = await api('artpick', was ? { id, online: 1 } : { id }); list.stamp = Date.now(); busy = false;
+      const was = list.online; list = await post('artpick', was ? { id, online: 1 } : { id }); list.stamp = Date.now(); busy = false;
       if (!list.ok) { toast(list.error, true); return close(); }
       toast(c.auto ? `${k.label}: back to automatic` : `${k.label} chosen`); draw();
     };
     list.stamp = Date.now();
     let o = null; draw();
     o = pushOverlay(wrap, { cols: 4, name: 'artpick', onBack: close });
-    const more = await api('artpick', { id, online: 1 });
+    const more = await post('artpick', { id, online: 1 });
     if (!wrap.isConnected || busy) return;
     if (more.ok) { const cur = o.cur && o.cur.dataset.n; more.stamp = list.stamp; list = more; draw(cur); } else { foot.textContent = more.error || 'The online look did not work.'; }
   });
@@ -938,7 +939,7 @@ function openKey() {
 // plain list of choices, so the stick and buttons work it like any other menu.
 const LIGHT_COLORS = [['Red', 'ff0000'], ['Orange', 'ff5000'], ['Yellow', 'ffc800'], ['Green', '00ff00'], ['Cyan', '00ffff'], ['Blue', '0000ff'], ['Purple', '8000ff'], ['Pink', 'ff0080'], ['White', 'ffffff'], ['Warm White', 'ffa040']];
 const LIGHT_STEPS = [['Dim', 10], ['Low', 25], ['Medium', 50], ['High', 75], ['Full', 100]];
-const lightsApi = params => api('lights', params).catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
+const lightsApi = params => (params ? post('lights', params) : api('lights')).catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
 async function findLights() {
   toast('Looking for lights. This takes a few seconds…');
   const r = await lightsApi({ scan: 1 });
@@ -1061,7 +1062,7 @@ async function showNeeds(name, sysId, needs, recheck) {
       if (!needs.length) { toast(name + ' has what it needs.'); return true; }
       toast('Not there yet: ' + needs[0].file + ' was not found in ' + needs[0].dir + '.', true);
     } else {
-      const r = await api('open', { what: 'need', sys: sysId, n: +what.slice(4) });
+      const r = await post('open', { what: 'need', sys: sysId, n: +what.slice(4) });
       if (!r.ok) toast(r.error, true); else toast('The folder is open in Windows. Copy the file in, come back and choose Check Again.');
     }
   }
@@ -1091,20 +1092,20 @@ async function runSetup() {
   const b = S.boot;
   if (b.canInstall) {
     const where = await ask('Welcome to Jollycade', 'A fast game menu for your cabinet. First, where should it live?', [[`Install to ${b.installDir}`, 'install', 'recommended'], ['Run From This Folder', 'here', b.dir]], { noBack: true });
-    if (where === 'install') { const r = await api('install'); if (r.ok) { showPlaying('Installing…', 'Jollycade will restart from ' + b.installDir); return; } toast('Could not install there.\n' + r.error, true); }
+    if (where === 'install') { const r = await post('install'); if (r.ok) { showPlaying('Installing…', 'Jollycade will restart from ' + b.installDir); return; } toast('Could not install there.\n' + r.error, true); }
   }
   let roots = b.romRoots;
   if (!b.roms) {
     await ask('Where Are Your Games?', 'Jollycade reads ROMs from one folder with a subfolder per system. Nothing in it is ever changed.', [['Choose Folder', 1]], { noBack: true });
-    const p = await pickFolder(roots[0] || ''); if (p) { await api('roms', { set: p }); roots = [p]; toast('Scanning ' + p + '…'); }
+    const p = await pickFolder(roots[0] || ''); if (p) { await post('roms', { set: p }); roots = [p]; toast('Scanning ' + p + '…'); }
   }
   const emu = await ask('Download Emulators?', 'Gets current RetroArch, any missing cores, MAME and OpenBOR from their official sites. Your cabinet needs to be online.', [['Download Now', 1, 'a few hundred MB'], ['Later', 0, 'Settings > Update Emulators']], { noBack: true });
-  if (emu) api('update');
+  if (emu) post('update');
   const art = await ask('Download Box Art?', 'For games that have no artwork next to them, fetch covers from the libretro thumbnail collection as you browse.', [['Yes', 1], ['No', 0]], { noBack: true });
-  await api('pref', { art: art ? 1 : 0 });
+  await post('pref', { art: art ? 1 : 0 });
   const boot = await ask('Start Jollycade With Windows?', S.boot.polycade ? 'Jollycade opens at boot in place of Polycade. Settings can switch it back at any time.' : 'Jollycade opens when the PC starts. Settings can switch it off at any time.', [['Yes', 1], ['No', 0]], { noBack: true });
-  if (boot) await api('autostart', { on: 1 });
-  await api('setupdone');
+  if (boot) await post('autostart', { on: 1 });
+  await post('setupdone');
   await ask('All Set', 'Stick to move, A to select, B to go back, Exit to pause a game. Settings shows what each system still needs.', [['Start Playing', 1]], { noBack: true });
   await loadBoot(); loadView();
 }
@@ -1114,11 +1115,11 @@ async function assignFolders() {
   if (!folder) return;
   const sys = await ask('Which System Is It?', folder, S.boot.allSystems.map(([id, name]) => [name, id]).concat([['Cancel', null]]));
   if (!sys) return;
-  await api('assign', { path: folder, sys }); toast('Scanning ' + folder + '…');
+  await post('assign', { path: folder, sys }); toast('Scanning ' + folder + '…');
 }
 async function uninstall() {
   const yes = await ask('Uninstall Jollycade?', 'Removes the Start menu shortcut and the startup entry' + (S.boot.polycade ? ', and puts Polycade back at boot' : '') + '. Your games, saves and the Jollycade folder stay where they are.', [['Cancel', 0], ['Uninstall', 1]]);
-  if (yes) { showPlaying('Uninstalling…', 'You can delete the Jollycade folder afterwards.'); api('uninstall'); }
+  if (yes) { showPlaying('Uninstalling…', 'You can delete the Jollycade folder afterwards.'); post('uninstall'); }
 }
 
 /* ---------- settings ---------- */
@@ -1130,13 +1131,13 @@ async function updateNow(u) {
   const sub = (notes ? notes + '\n\n' : '') + 'Jollycade downloads it, installs it and restarts by itself. Games, saves and settings stay as they are. The version in use now is kept in the backup folder, in place of the one before it.';
   if (!(await ask('Update to Jollycade ' + u.version + '?', sub, [['Later', 0], ['Update', 1]]))) return false;
   if (!(await unlock())) return false;
-  const r = await api('upinstall').catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
+  const r = await post('upinstall').catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
   if (!r.ok) { toast(r.error, true); return false; }
   toast('Downloading Jollycade ' + u.version + '…'); return true;
 }
 // What's New: this version's notes, read from the README built into the exe. Shown once after an update, and from Settings.
 async function showWhatsNew(updated) {
-  const w = await api('whatsnew', updated ? { seen: 1 } : undefined).catch(() => null); if (!w) return;
+  const w = await (updated ? post('whatsnew', { seen: 1 }) : api('whatsnew')).catch(() => null); if (!w) return;
   if (!w.items.length && !w.intro) { toast((updated ? 'Updated to Jollycade ' : 'Jollycade ') + w.version); return; }
   return new Promise(resolve => {
     const dlg = el('div', 'dialog wn'); dlg.append(el('h2', '', (updated ? 'Updated to Jollycade ' : 'New in Jollycade ') + w.version));
@@ -1154,7 +1155,7 @@ function updateNotice() {
   clearTimeout(updT);
   const u = S.boot && S.boot.update; if (!u || !u.version || !u.can || u.busy || u.told === u.version) return;
   if (S.session || S.tool || saver || S.stack.length || S.boot.state.setup) { updT = setTimeout(async () => { await loadBoot().catch(() => {}); updateNotice(); }, 60000); return; }
-  u.told = u.version; api('upcheck', { told: u.version }).catch(() => {});
+  u.told = u.version; post('upcheck', { told: u.version }).catch(() => {});
   updateNow(u);
 }
 
@@ -1187,39 +1188,39 @@ async function renderSection() {
   let btns = group('');
   const add = (label, small, fn) => { const x = el('button', 'btn'); x.append(el('span', 'lbl', label)); if (small) x.append(el('small', '', small)); x.onclick = fn; btns.append(x); return x; };
   const again = () => { if (S.view === 'settings') renderSection(); };
-  const open = what => async () => { const r = await api('open', { what }); if (!r.ok) toast(r.error, true); };
+  const open = what => async () => { const r = await post('open', { what }); if (!r.ok) toast(r.error, true); };
   const reset = (what, title, sub) => async () => {
     if (!(await ask(title, sub, [['Cancel', 0], ['Reset', 1]]))) return;
-    const r = await api('reset', { what }); if (r.ok) await ask('Done', r.msg, [['OK', 1]]); else toast(r.error, true); again();
+    const r = await post('reset', { what }); if (r.ok) await ask('Done', r.msg, [['OK', 1]]); else toast(r.error, true); again();
   };
   const note = (to, text) => to.append(el('p', 'note', text));
 
   if (id === 'general') {
-    add('Start With Windows', b.autostart ? 'on' : 'off', async () => { await api('autostart', { on: b.autostart ? 0 : 1 }); again(); });
-    add('Menu Sounds', b.state.sounds ? 'on' : 'off', async () => { await api('pref', { sounds: b.state.sounds ? 0 : 1 }); again(); });
+    add('Start With Windows', b.autostart ? 'on' : 'off', async () => { await post('autostart', { on: b.autostart ? 0 : 1 }); again(); });
+    add('Menu Sounds', b.state.sounds ? 'on' : 'off', async () => { await post('pref', { sounds: b.state.sounds ? 0 : 1 }); again(); });
     add('Lock', b.state.lock ? 'on' : 'off', async () => { await setLock(!b.state.lock); again(); });
     add('Trackball Navigation', b.state.trackball ? 'on' : 'off', async () => {
       if (!b.state.trackball && !(await ask('Use a Trackball or Spinner?', 'Rolling it moves through the menus, the left button selects and the right button goes back. While this is on, the mouse pointer is hidden inside Jollycade.', [['Cancel', 0], ['Turn On', 1]]))) return;
-      await api('pref', { trackball: b.state.trackball ? 0 : 1 }); again();
+      await post('pref', { trackball: b.state.trackball ? 0 : 1 }); again();
     });
     btns = group('Updates');
     const u = b.update;
     if (u.version) add('Update to ' + u.version, u.busy ? 'working' : 'ready', async () => { if (!u.busy) await updateNow(u); again(); });
     add('Check for Updates', u.checked ? 'checked ' + dayFmt.format(new Date(u.checked * 1000)) : 'not checked yet', async () => {
-      toast('Checking…'); const r = await api('upcheck', { check: 1 }).catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
+      toast('Checking…'); const r = await post('upcheck', { check: 1 }).catch(() => ({ ok: false, error: 'Jollycade is not answering.' }));
       if (!r.ok) toast(r.error, true); else toast(r.update.version ? 'Jollycade ' + r.update.version + ' is available' : 'Jollycade ' + b.version + ' is the newest version');
       again();
     });
-    add('Weekly Update Check', u.auto ? 'on' : 'off', async () => { await api('upcheck', { auto: u.auto ? 0 : 1 }); again(); });
+    add('Weekly Update Check', u.auto ? 'on' : 'off', async () => { await post('upcheck', { auto: u.auto ? 0 : 1 }); again(); });
     btns = group('Lights');
     add('Cabinet Lights', '', async () => { await cabinetLights(); again(); });
     if (b.polycade) add('Keyboard Lights', '', keyboardLights); // the Polycade keyboard's own shortcuts
     btns = group('Windows');
     add('Wi-Fi Settings', '', open('wifi')); add('Sound Settings', '', open('sound')); add('Display Settings', '', open('display')); add('Windows Update', '', open('update'));
     btns = group('Power');
-    add('Restart Cabinet', '', async () => { if (await ask('Restart the cabinet?', 'Windows restarts in five seconds.', [['Cancel', 0], ['Restart', 1]])) api('power', { what: 'restart' }); });
-    add('Shut Down Cabinet', '', async () => { if (await ask('Shut the cabinet down?', 'Windows shuts down in five seconds.', [['Cancel', 0], ['Shut Down', 1]])) api('power', { what: 'off' }); });
-    add('Exit to Windows', '', () => api('quit'));
+    add('Restart Cabinet', '', async () => { if (await ask('Restart the cabinet?', 'Windows restarts in five seconds.', [['Cancel', 0], ['Restart', 1]])) post('power', { what: 'restart' }); });
+    add('Shut Down Cabinet', '', async () => { if (await ask('Shut the cabinet down?', 'Windows shuts down in five seconds.', [['Cancel', 0], ['Shut Down', 1]])) post('power', { what: 'off' }); });
+    add('Exit to Windows', '', () => post('quit'));
     right.append(el('h2', '', 'About'));
     note(right, b.polycade ? `Jollycade ${b.version}, set up for a Polycade. It reads Polycade's own screensavers, menu tune and platform logos in place and never changes Polycade's files.` : `Jollycade ${b.version}, set up for a PC cabinet. Its emulators, screensavers and menu sounds are its own.`);
     note(right, 'The Windows pages open on top of Jollycade and need a mouse or keyboard. Close them to come back.');
@@ -1236,19 +1237,19 @@ async function renderSection() {
       const m = await choose('Screensaver Starts After', 'How long the menu sits untouched before the screensaver comes on.',
         [[1, '1 minute'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [0, 'Never', 'The menu stays on screen.']].map(x => [x[1], x[0], x[2]]), r.minutes);
       if (m === undefined) return;
-      await api('pref', { saver: m }); await loadBoot(); armIdle(); again();
+      await post('pref', { saver: m }); await loadBoot(); armIdle(); again();
     });
-    add('Attract Mode', r.attract ? 'on' : 'off', async () => { await api('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
+    add('Attract Mode', r.attract ? 'on' : 'off', async () => { await post('pref', { attract: r.attract ? 0 : 1 }); armIdle(); again(); });
     if (r.attract) add('Attract Speed', { slow: 'slow', fast: 'fast' }[b.state.attractSpeed] || 'normal', async () => {
       const v = await choose('Attract Speed', 'How long attract mode stays on each game.', [['Slow', 'slow', 'Longer on each game.'], ['Normal', 'normal'], ['Fast', 'fast', 'Moves on sooner.']], b.state.attractSpeed || 'normal');
       if (v === undefined) return;
-      await api('pref', { attractSpeed: v }); again();
+      await post('pref', { attractSpeed: v }); again();
     });
     add('Preview Now', '', () => startSaver(true));
-    if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await api('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
-    if (b.marqueeDisplay) add('Game Marquees', b.state.marqueeFill ? 'fill the screen' : 'with a border', async () => { await api('pref', { marqueeFill: b.state.marqueeFill ? 0 : 1 }); again(); });
+    if (b.marqueeDisplay) add('Marquee Display', b.marqueeOn ? 'on' : 'off', async () => { await post('pref', { marquee: b.marqueeOn ? 0 : 1 }); again(); });
+    if (b.marqueeDisplay) add('Game Marquees', b.state.marqueeFill ? 'fill the screen' : 'with a border', async () => { await post('pref', { marqueeFill: b.state.marqueeFill ? 0 : 1 }); again(); });
     const missing = r.list.filter(x => !x.have).length + (mq ? mq.list.filter(x => !x.have).length : 0);
-    if (r.busy || missing) add('Download All', r.busy ? 'working' : missing + ' to go', async () => { if (!r.busy) { await api('prefetch'); toast('Downloading every screensaver…'); } });
+    if (r.busy || missing) add('Download All', r.busy ? 'working' : missing + ' to go', async () => { if (!r.busy) { await post('prefetch'); toast('Downloading every screensaver…'); } });
     const stat = el('p', 'note', r.busy ? r.busyMsg : ''); stat.id = 'preStat'; stat.hidden = !r.busy; stat.setAttribute('aria-live', 'polite'); left.append(stat);
     if (r.attract) note(left, 'Attract Mode is on, so it plays in place of the screensaver chosen here. Turn it off to use this one.');
     // a grid of tiles, the one in use first
@@ -1272,7 +1273,7 @@ async function renderSection() {
       }
     };
     const follow = fn => async () => { S.followPick = true; await fn(); };
-    const setMode = mode => follow(async () => { await api('saverpick', { mode }); armIdle(); again(); });
+    const setMode = mode => follow(async () => { await post('saverpick', { mode }); armIdle(); again(); });
     const tiles = [
       { title: 'Automatic', label: 'Auto', small: r.mode ? '' : SAVER_SRC[r.source] || '', on: !r.mode, fn: setMode('') },
       { title: 'Game Previews', label: 'Your Games', on: r.mode === 'games', fn: setMode('games') },
@@ -1282,19 +1283,19 @@ async function renderSection() {
       } },
     ];
     // Jollycade's own, drawn by the menu: all of them in turn, or one
-    const pickScene = id => follow(async () => { await api('saverpick', { mode: 'scene', scene: id }); armIdle(); again(); });
+    const pickScene = id => follow(async () => { await post('saverpick', { mode: 'scene', scene: id }); armIdle(); again(); });
     tiles.push({ title: 'Jollycade Mix', label: 'All Five', small: 'each in turn', scene: 'grid', on: r.mode === 'scene' && !r.scene, fn: pickScene('') });
     for (const sc of r.scenes) tiles.push({ title: sc.title, scene: sc.id, on: r.mode === 'scene' && r.scene === sc.id, fn: pickScene(sc.id) });
     if (r.polycadeNow) tiles.push({ title: 'Polycade\'s Current One', label: 'From Polycade', on: r.mode === 'current', fn: setMode('current') });
     for (const it of r.list) tiles.push({ title: it.title, small: it.have ? (it.count > 1 ? it.count + ' clips' : '') : 'not downloaded', src: it.preview, kind: it.kind, on: r.mode === 'polycade' && r.id === it.id,
-      fn: follow(async () => { const res = await api('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
+      fn: follow(async () => { const res = await post('saverpick', { mode: 'polycade', id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
     grid('Screensavers', tiles);
     if (r.error) note(left, r.error + ' The other choices still work.');
     else if (r.polycade && !r.list.length) note(left, 'Polycade\'s gallery came back empty.');
     if (mq) { // decal sets for the marquee display: only on cabinets that have one
-      const mt = [{ title: 'Jollycade Sign', label: 'Jollycade', on: !mq.id, fn: follow(async () => { const res = await api('marqpick', { id: 0 }); if (!res.ok) toast(res.error, true); else again(); }) }];
+      const mt = [{ title: 'Jollycade Sign', label: 'Jollycade', on: !mq.id, fn: follow(async () => { const res = await post('marqpick', { id: 0 }); if (!res.ok) toast(res.error, true); else again(); }) }];
       for (const it of mq.list) mt.push({ title: it.title, small: it.have ? (it.count > 1 ? it.count + ' pieces' : '') : 'not downloaded', src: it.preview, kind: it.kind, on: mq.id === it.id,
-        fn: follow(async () => { const res = await api('marqpick', { id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
+        fn: follow(async () => { const res = await post('marqpick', { id: it.id }); if (!res.ok) return toast(res.error, true); if (!it.have) toast('Downloading ' + it.title + '…'); }) });
       grid('Marquee Artwork', mt);
       if (mq.error) note(left, mq.error);
     }
@@ -1307,26 +1308,26 @@ async function renderSection() {
 
   else if (id === 'games') {
     const h = await api('health'); if (tok !== secTok) return;
-    add('ROM Folder', b.romRoots[0] || 'not set', async () => { const p = await pickFolder(b.romRoots[0] || ''); if (p) { await api('roms', { set: p }); toast('Scanning ' + p + '…'); } });
-    add('Scan for Games', nf.format(b.total) + ' files', async () => { await api('rescan'); toast('Scanning ' + b.romRoots.join(', ') + '…'); });
+    add('ROM Folder', b.romRoots[0] || 'not set', async () => { const p = await pickFolder(b.romRoots[0] || ''); if (p) { await post('roms', { set: p }); toast('Scanning ' + p + '…'); } });
+    add('Scan for Games', nf.format(b.total) + ' files', async () => { await post('rescan'); toast('Scanning ' + b.romRoots.join(', ') + '…'); });
     if (h.unknownFolders.length) add('Assign Folders', h.unknownFolders.length + ' not recognised', assignFolders);
-    add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
+    add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await post('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
     if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
     btns = group('Artwork');
     add('Art Folder', b.artFolder || 'none', async () => {
       const what = b.artFolder ? await ask('Art Folder', b.artFolder, [['Choose Another Folder', 'pick'], ['Stop Using It', 'none', 'the files stay'], ['Cancel', null]]) : 'pick';
       if (!what) return;
       const p = what === 'none' ? '' : await pickFolder(b.artFolder, true); if (p === null) return;
-      const r = await api('artfolder', { set: p }); if (r.ok) { toast(p ? 'Looking for art in ' + p + '…' : 'Art folder no longer used'); again(); }
+      const r = await post('artfolder', { set: p }); if (r.ok) { toast(p ? 'Looking for art in ' + p + '…' : 'Art folder no longer used'); again(); }
     });
-    add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
+    add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await post('pref', { art: b.state.art ? 0 : 1 }); again(); });
     const fa = await api('findart'); if (tok !== secTok) return;
     const count = (n, one, many) => n ? nf.format(n) + ' ' + (n === 1 ? one : many) : '';
     const wants = [count(fa.marquees, 'marquee', 'marquees'), count(fa.images, 'picture', 'pictures'), count(fa.bezels, 'bezel', 'bezels')].filter(Boolean).join(', ');
     const where = [fa.artcade ? 'Artcade' : '', fa.key ? 'SteamGridDB' : ''].filter(Boolean).join(', then ');
     add('Find Missing Art', fa.busy ? 'working' : !where ? 'needs a key' : wants ? wants + ' to look up' : 'nothing to look up', async () => {
       if (fa.busy) {
-        if (await ask('Find Missing Art', 'Still looking. What has been found so far is kept, and the rest can be looked up another time.', [['Keep Looking', 0], ['Stop', 1]])) { await api('findart', { stop: 1 }); toast('Stopping after this game…'); }
+        if (await ask('Find Missing Art', 'Still looking. What has been found so far is kept, and the rest can be looked up another time.', [['Keep Looking', 0], ['Stop', 1]])) { await post('findart', { stop: 1 }); toast('Stopping after this game…'); }
         return;
       }
       if (!where) {
@@ -1338,7 +1339,7 @@ async function renderSection() {
       const games = fa.key ? Math.max(fa.marquees, fa.images) : 0, mins = games * 0.75 / 60;
       const long = mins >= 90 ? ` That is about ${Math.round(mins / 60)} hours for a library this size. It runs in the background, and choosing Find Missing Art again stops it.` : mins >= 3 ? ` That is about ${Math.round(mins)} minutes. It runs in the background, and choosing Find Missing Art again stops it.` : '';
       if (!(await ask('Find Missing Art?', `Looks up ${wants} on ${where}. What is found only fills gaps: art you already have is never replaced.${long}`, [['Cancel', 0], ['Find Art', 1]]))) return;
-      const r = await api('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
+      const r = await post('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
     });
     add('SteamGridDB Key', fa.key ? 'saved' : 'none', async () => {
       if (fa.busy) return toast('Find Missing Art is using the key. Stop it first.');
@@ -1347,17 +1348,17 @@ async function renderSection() {
     });
     add('Artcade Art', fa.artcade ? 'on' : 'off', async () => {
       if (!fa.artcade && !(await ask('Use Artcade?', 'Artcade is a collection of arcade marquees, bezels and tile pictures shared by Polycade owners. Other owners run it, not Jollycade or Polycade, and its art is not checked. With it on, Find Missing Art looks there first, by exact MAME set name, then on SteamGridDB.', [['Cancel', 0], ['Turn On', 1]]))) return;
-      await api('findart', { artcade: fa.artcade ? 0 : 1 }); again();
+      await post('findart', { artcade: fa.artcade ? 0 : 1 }); again();
     });
     const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
-    add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
+    add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await post('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
     add('Moving Tiles', { one: 'highlighted game', all: 'every game' }[b.state.tileMotion] || 'off', async () => {
       const v = await choose('Moving Tiles', 'Which tiles play moving art from your Art Folder. A game without any plays its preview clip while it is highlighted.', [
         ['Off', 'off', 'Every tile is still.'],
         ['Highlighted Game', 'one', 'Only the one you stop on.'],
         ['Every Game', 'all', 'All moving art on screen.']], b.state.tileMotion || 'off');
       if (v === undefined) return;
-      await api('pref', { tileMotion: v }); await loadBoot(); moveTiles(); again(); // the owner may be back on the list already
+      await post('pref', { tileMotion: v }); await loadBoot(); moveTiles(); again(); // the owner may be back on the list already
     });
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Hidden');
@@ -1378,7 +1379,7 @@ async function renderSection() {
 
   else if (id === 'emus') {
     const h = await api('health'); if (tok !== secTok) return; S.health = h;
-    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : '', async () => { const r = await api('update'); toast(r.ok ? 'Downloading RetroArch, missing cores and OpenBOR…' : r.error, !r.ok); });
+    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : '', async () => { const r = await post('update'); toast(r.ok ? 'Downloading RetroArch, missing cores and OpenBOR…' : r.error, !r.ok); });
     const ex = await api('extras'); if (tok !== secTok) return;
     btns = group('Picture');
     const haveCrt = ex.crtLight || ex.crtHeavy;
@@ -1387,7 +1388,7 @@ async function renderSection() {
       const v = await choose('CRT Look', 'Makes console and arcade games look as they did on a tube TV. From the next game.',
         [['Off', 'off', 'The plain, sharp picture.'], ['Light', 'light', 'Soft scanlines. Easy on a small PC.'], ['Heavy', 'heavy', 'Curved glass, glow and a shadow mask. Asks more of the graphics chip.']], ex.crt || 'off');
       if (v === undefined) return;
-      await api('pref', { crt: v }); again();
+      await post('pref', { crt: v }); again();
     });
     // How hard Switch games are run: picked from this PC's processor and graphics, or by the owner.
     add('Switch Game Detail', ex.detail, async () => {
@@ -1400,18 +1401,18 @@ async function renderSection() {
         ['Sharp', 'sharp', 'Twice the Switch\'s resolution. For a strong graphics card.'],
       ], was);
       if (v === undefined) return;
-      await api('pref', { detail: v }); again();
+      await post('pref', { detail: v }); again();
     });
     btns = group('RetroAchievements');
-    add('Achievements', ex.cheevos ? 'on' : 'off', async () => { await api('pref', { cheevos: ex.cheevos ? 0 : 1 }); again(); });
+    add('Achievements', ex.cheevos ? 'on' : 'off', async () => { await post('pref', { cheevos: ex.cheevos ? 0 : 1 }); again(); });
     if (ex.cheevos) {
       add('Hardcore Mode', ex.cheevosHard ? 'on' : 'off', async () => {
         if (!ex.cheevosHard && !(await ask('Turn Hardcore Mode On?', 'RetroAchievements hardcore mode switches off save states, Resume and rewind while a game runs.', [['Cancel', 0], ['Turn On', 1]]))) return;
-        await api('pref', { cheevosHard: ex.cheevosHard ? 0 : 1 }); again();
+        await post('pref', { cheevosHard: ex.cheevosHard ? 0 : 1 }); again();
       });
       add('Sign In', ex.cheevosUser || 'not signed in', async () => {
         if (!(await ask('Sign In to RetroAchievements', 'This opens RetroArch. Go to Settings, Achievements, and enter your RetroAchievements user name and password there. RetroArch keeps the sign-in. Press Exit to come back.', [['Cancel', 0], ['Open RetroArch', 1]]))) return;
-        const r2 = await api('open', { what: 'retroarch' }); if (!r2.ok) toast(r2.error, true);
+        const r2 = await post('open', { what: 'retroarch' }); if (!r2.ok) toast(r2.error, true);
       });
     }
     btns = group('Reset');
@@ -1445,11 +1446,11 @@ async function renderSection() {
     const h = await api('health'); if (tok !== secTok) return;
     add('Test the Controls', h.pads ? h.pads + ' connected' : 'none connected', padTest);
     add('Connect a Controller', 'Bluetooth', open('bluetooth'));
-    add('Pair a Switch Pro Controller', 'hold its sync button', async () => { await api('padpair'); toast('Looking for it. Hold the small sync button on its top edge until its lights sweep.'); });
+    add('Pair a Switch Pro Controller', 'hold its sync button', async () => { await post('padpair'); toast('Looking for it. Hold the small sync button on its top edge until its lights sweep.'); });
     add('Game Controllers', 'Windows', open('controllers'));
-    add('Match My Controller', b.match.on ? 'on' : 'off', async () => { S.matchOff = false; await api('pref', { matchController: b.match.on ? 0 : 1 }); again(); });
+    add('Match My Controller', b.match.on ? 'on' : 'off', async () => { S.matchOff = false; await post('pref', { matchController: b.match.on ? 0 : 1 }); again(); });
     btns = group('Layout');
-    add('Edit Button Layout', 'RetroArch menu', async () => { const r = await api('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });
+    add('Edit Button Layout', 'RetroArch menu', async () => { const r = await post('open', { what: 'retroarch' }); if (!r.ok) toast(r.error, true); });
     add('Reset Controller Maps', '', reset('maps', 'Reset Controller Maps?', (b.polycade ? 'Puts the per-game and per-system button maps back to Polycade\'s.' : 'Clears the per-game and per-system button maps.') + ' Custom maps go with them. Nothing is deleted. The current files move to the backup folder.'));
     right.append(el('h2', '', 'Connecting'));
     note(right, b.polycade ? 'The control panel plugs in over USB and shows up as an Xbox controller. If Test the Controls shows nothing, check that cable first.' : 'Xbox-style controllers and arcade encoders that show up as one work as they are, and so does a Switch Pro Controller. If Test the Controls shows nothing, check the cable first.');
@@ -1556,7 +1557,7 @@ async function startSaver() {
   saver = { node, items: r.items, i: -1, t: 0, own: r.source !== 'games', attract: r.source === 'attract', at: Date.now() };
   moveTiles();
   if (saver.attract) buildAttract(saver);
-  api('log', { m: `screensaver started (${r.source}, ${r.items.length} ${r.items.length === 1 ? 'item' : 'items'})` }).catch(() => {});
+  post('log', { m: `screensaver started (${r.source}, ${r.items.length} ${r.items.length === 1 ? 'item' : 'items'})` }).catch(() => {});
   nextSaver();
 }
 function nextSaver() {
@@ -1703,7 +1704,7 @@ function runScene(canvas, id, still) {
 }
 
 /* attract mode: a wheel of random games that scrolls by itself. On a cabinet with a marquee display, that display follows it. */
-function setMarquee(id) { if (S.boot && S.boot.marqueeDisplay) api('marquee', { id: id || '' }).catch(() => {}); }
+function setMarquee(id) { if (S.boot && S.boot.marqueeDisplay) post('marquee', { id: id || '' }).catch(() => {}); }
 const WHEEL_SIDE = 3; // names shown above and below the one in the middle
 function buildAttract(s) {
   s.node.classList.add('attract');
@@ -1735,7 +1736,7 @@ function stepAttract(s) {
 }
 function stopSaver(why) {
   if (!saver) return;
-  api('log', { m: `screensaver ended after ${Math.round((Date.now() - saver.at) / 1000)}s by ${why || 'a game starting'}` }).catch(() => {});
+  post('log', { m: `screensaver ended after ${Math.round((Date.now() - saver.at) / 1000)}s by ${why || 'a game starting'}` }).catch(() => {});
   if (saver.attract && why !== 'opening a game') setMarquee('');
   clearTimeout(saver.t); saver.stopScene?.(); saver.node.remove(); saver = null; armIdle(); moveTiles();
 }

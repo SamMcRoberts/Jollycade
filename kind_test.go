@@ -87,9 +87,13 @@ func TestPCScreensavers(t *testing.T) {
 	a.routes(mux, "/t")
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	get := func(path string, into any) int {
+	request := func(method, path string, into any) int {
 		t.Helper()
-		res, err := http.Get(srv.URL + "/t/api/" + path)
+		req, err := http.NewRequest(method, srv.URL+"/t/api/"+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := srv.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +106,7 @@ func TestPCScreensavers(t *testing.T) {
 		return res.StatusCode
 	}
 	var boot struct{ Polycade bool }
-	get("boot", &boot)
+	request("GET", "boot", &boot)
 	if boot.Polycade {
 		t.Fatal("boot says this PC is a Polycade")
 	}
@@ -115,7 +119,7 @@ func TestPCScreensavers(t *testing.T) {
 		Marquees    []json.RawMessage
 		Scenes      []struct{ ID, Title, About string }
 	}
-	get("savers", &sv)
+	request("GET", "savers", &sv)
 	if sv.Polycade || sv.PolycadeNow || len(sv.List) != 0 || len(sv.Marquees) != 0 {
 		t.Fatalf("Polycade's gallery on a PC: %+v", sv)
 	}
@@ -127,7 +131,7 @@ func TestPCScreensavers(t *testing.T) {
 		Source string
 		Items  []item
 	}
-	get("saver", &s) // nothing picked, no games: all of Jollycade's own
+	request("GET", "saver", &s) // nothing picked, no games: all of Jollycade's own
 	if s.Source != "scenes" || len(s.Items) != len(saverScenes) {
 		t.Fatalf("automatic on a PC: %+v", s)
 	}
@@ -139,19 +143,19 @@ func TestPCScreensavers(t *testing.T) {
 		seen[it.Scene] = true
 	}
 	var ok struct{ OK bool }
-	if get("saverpick?mode=scene&scene=nope", &ok); ok.OK {
+	if request("POST", "saverpick?mode=scene&scene=nope", &ok); ok.OK {
 		t.Fatal("a scene that does not exist was accepted")
 	}
-	if get("saverpick?mode=scene&scene=grid", &ok); !ok.OK {
+	if request("POST", "saverpick?mode=scene&scene=grid", &ok); !ok.OK {
 		t.Fatal("picking Neon Grid was refused")
 	}
 	s.Items = nil
-	get("saver", &s)
+	request("GET", "saver", &s)
 	if s.Source != "scenes" || len(s.Items) != 1 || s.Items[0] != (item{"scene", "grid"}) {
 		t.Fatalf("after picking Neon Grid: %+v", s)
 	}
 	sv.Scenes = nil
-	get("savers", &sv)
+	request("GET", "savers", &sv)
 	if sv.Mode != "scene" || sv.Scene != "grid" {
 		t.Fatalf("the pick was not kept: %q %q", sv.Mode, sv.Scene)
 	}

@@ -559,7 +559,7 @@ func TestMarqueePrefIsSafeToShare(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 30; i++ {
-			mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/pref?marquee=1", nil))
+			mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/pref?marquee=1", nil))
 		}
 	}()
 	go func() {

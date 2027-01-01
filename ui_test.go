@@ -60,12 +60,14 @@ func uiApp(t *testing.T) (*App, string) {
 	uiAskedMu.Lock()
 	uiAsked = nil
 	uiAskedMu.Unlock()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		uiAskedMu.Lock()
 		uiAsked = append(uiAsked, r.URL.RequestURI())
 		uiAskedMu.Unlock()
 		mux.ServeHTTP(w, r)
 	}))
+	srv.Config.Handler = localUI(srv.Listener.Addr().String(), srv.Config.Handler)
+	srv.Start()
 	t.Cleanup(func() {
 		srv.CloseClientConnections() // the page's event stream stays open for as long as the browser does
 		srv.Close()
@@ -406,7 +408,29 @@ func TestUIUpdateNotice(t *testing.T) {
 		t.Fatalf("the notice came back after Later: %q", d)
 	}
 	b.eval(`document.querySelector('.side button[data-view=settings]').click()`)
-	b.until("the Update button in Settings", jsButtons+`.some(x => `+jsLabel+`(x) === 'Update to 99.0.0')`)
+	// Accept the same update from Settings. Only starting the new process is stubbed.
+	exe := a.p("Jollycade.exe")
+	if err := os.WriteFile(exe, []byte("MZold"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan string, 1)
+	oldSelf, oldRun := selfExe, relaunch
+	selfExe, relaunch = func() (string, error) { return exe, nil }, func(p string) { started <- p }
+	t.Cleanup(func() { selfExe, relaunch = oldSelf, oldRun })
+	b.press("Update to 99.0.0")
+	b.untilDialog("Update to Jollycade 99.0.0?")
+	b.press("Update")
+	select {
+	case p := <-started:
+		if p != exe {
+			t.Fatalf("restarted %q instead of %q", p, exe)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("accepting the update did not restart Jollycade")
+	}
+	if data, err := os.ReadFile(exe); err != nil || !strings.HasPrefix(string(data), "MZnew") {
+		t.Fatalf("the update did not replace the old executable: %v", err)
+	}
 	b.clean()
 }
 

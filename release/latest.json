@@ -1,13 +1,10 @@
 {
-  "version": "3.5.0",
-  "zip": "Jollycade-3.5.0.zip",
-  "sha256": "bf260f9760ca7fd3767f1747487dd8c7ebbe900064ad621b008f9cee9f42d05b",
-  "size": 5113983,
+  "version": "3.5.1",
+  "zip": "Jollycade-3.5.1.zip",
+  "sha256": "30a96174348cb8e23dcf8cea97d24c35ab7a9389f409075d10bc0d8684863395",
+  "size": 4693759,
   "notes": [
-    "Match My Controller: a joystick panel now counts as a controller",
-    "With a Yoke and a joystick panel plugged in, Games lists the games for either",
-    "A joystick panel alone leaves out trackball, spinner, flight stick and yoke games",
-    "An Xbox 360 pad counts as a joystick panel. The setting is still off unless you turn it on",
-    "Sent in by superpea"
+    "ZIP extraction now limits the total size and skips symbolic links.",
+    "The local menu checks its address and requires POST for commands."
   ]
 }

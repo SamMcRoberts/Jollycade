@@ -29,7 +29,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "3.5.0"
+const version = "3.5.1"
 
 type Config struct {
 	RomRoots         []string          `json:"romRoots"`
@@ -263,7 +263,7 @@ func main() {
 		cl := http.Client{Timeout: 2 * time.Second}
 		// only ever a copy of Jollycade on this PC: anything else in the file is left alone
 		if u := instanceURL(string(old)); u != "" {
-			if resp, err := cl.Get(u + "api/quit"); err == nil {
+			if resp, err := cl.Post(u+"api/quit", "", nil); err == nil {
 				resp.Body.Close()
 				time.Sleep(1500 * time.Millisecond)
 			}
@@ -276,7 +276,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	app.routes(mux, "/"+token)
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second} // no WriteTimeout: /api/events stays open as long as the page does
+	srv := &http.Server{Handler: localUI(ln.Addr().String(), mux), ReadHeaderTimeout: 10 * time.Second} // no WriteTimeout: /api/events stays open as long as the page does
 	go srv.Serve(ln)
 	url := fmt.Sprintf("http://%s/%s/", ln.Addr().String(), token)
 	logf("ui at %s", url)
@@ -725,6 +725,46 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// Check the exact address of this listener before even serving the UI or a redirect.
+// The WebView sends an Origin on POST. Another copy asking us to quit has none.
+func localUI(addr string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != addr {
+			http.Error(w, "Wrong host", http.StatusForbidden)
+			return
+		}
+		if origin := r.Header.Get("Origin"); r.Method == http.MethodPost && origin != "" && origin != "http://"+addr {
+			http.Error(w, "Wrong origin", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// New API actions require POST by default. Some reads share a route with a
+// command, e.g. the marquee display reads what the menu sets with ?id=.
+func postRequired(path string, r *http.Request) bool {
+	switch path {
+	case "/api/boot", "/api/games", "/api/game", "/api/health", "/api/events",
+		"/api/browse", "/api/controllers", "/api/controls", "/api/collections",
+		"/api/extras", "/api/hidden", "/api/random", "/api/pads", "/api/tune",
+		"/api/saver", "/api/savers", "/api/marquees":
+		return false
+	case "/api/marquee":
+		return r.URL.Query().Has("id")
+	case "/api/hardware":
+		return r.URL.Query().Has("send")
+	case "/api/artpick":
+		q := r.URL.Query()
+		return q.Has("choose") || q.Has("online")
+	case "/api/whatsnew":
+		return r.URL.Query().Has("seen")
+	case "/api/lights", "/api/findart", "/api/upcheck":
+		return r.URL.RawQuery != ""
+	}
+	return strings.HasPrefix(path, "/api/")
+}
+
 func (a *App) routes(mux *http.ServeMux, pre string) {
 	sub, _ := fs.Sub(uiFS, "ui")
 	mux.Handle(pre+"/", http.StripPrefix(pre+"/", http.FileServer(http.FS(sub))))
@@ -739,7 +779,14 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 				inner(w, r)
 			}
 		}
-		mux.HandleFunc(pre+path, f)
+		mux.HandleFunc(pre+path, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost && postRequired(path, r) {
+				w.Header().Set("Allow", http.MethodPost)
+				http.Error(w, "POST required", http.StatusMethodNotAllowed)
+				return
+			}
+			f(w, r)
+		})
 	}
 
 	a.setupRoutes(h)

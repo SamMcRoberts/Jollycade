@@ -26,7 +26,7 @@ func TestMarqueeFillPref(t *testing.T) {
 		return menu
 	}
 	set := func(q string) {
-		r, err := http.Get(srv.URL + "/t/api/pref?" + q)
+		r, err := http.Post(srv.URL+"/t/api/pref?"+q, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,9 +87,9 @@ func TestUIMarqueeFill(t *testing.T) {
 
 	a.showMarquee(with)
 	b.until("the picture to reach every edge", box+` === '0,0,1920,360'`)
-	b.eval(`fetch('api/pref?marqueeFill=0').then(r => r.ok)`)
+	b.eval(`fetch('api/pref?marqueeFill=0', { method: 'POST' }).then(r => r.ok)`)
 	b.until("the border", box+` === '58,14,1862,346'`)
-	b.eval(`fetch('api/pref?marqueeFill=1').then(r => r.ok)`)
+	b.eval(`fetch('api/pref?marqueeFill=1', { method: 'POST' }).then(r => r.ok)`)
 	b.until("the picture to reach every edge again", box+` === '0,0,1920,360'`)
 	a.showMarquee(without)
 	b.until("the lit name with its margin", `document.querySelector('.sign .name').textContent === 'Beta' && getComputedStyle(document.querySelector('.sign')).paddingTop !== '0px'`)

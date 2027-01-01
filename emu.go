@@ -1227,21 +1227,14 @@ func (a *App) installCore(core string) error {
 		return err
 	}
 	for _, f := range zr.File {
-		if strings.EqualFold(filepath.Base(f.Name), core+"_libretro.dll") {
-			rc, err := f.Open()
-			if err != nil {
-				return err
+		if f.Mode().IsRegular() && strings.EqualFold(filepath.Base(f.Name), core+"_libretro.dll") {
+			// Only this DLL is extracted from a core archive.
+			if f.UncompressedSize64 > emulatorZIPLimit {
+				return fmt.Errorf("core %s exceeds the ZIP extraction limit", core)
 			}
-			defer rc.Close()
 			dst := a.corePath(core)
-			os.MkdirAll(filepath.Dir(dst), 0o755)
-			out, err := os.Create(dst + ".part")
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(out, rc)
-			out.Close()
-			if err != nil {
+			if err := extractZIPFile(f, dst+".part"); err != nil {
+				os.Remove(dst + ".part")
 				return err
 			}
 			logf("core %s installed from %s", core, url)

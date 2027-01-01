@@ -8,6 +8,8 @@ When a bug is fixed, add a row. The test must fail without the fix. If it cannot
 
 | Bug | Fixed in | Test |
 |---|---|---|
+| A ZIP could exceed the extraction budget or include symbolic links | 3.5.1 | `TestZIPBudgetAndLinks`, `TestCoreZIP` |
+| A GET could change settings or start an update, and the local server accepted unrelated hosts | 3.5.1 | `TestAPIMethods`, `TestLocalUI`, `TestUIUpdateNotice` |
 | Turning a guidebook's page showed the cover, zoomed out, before the right page (each turn reloaded the browser's PDF viewer in a frame) | 2.9.1 | `TestUIGuidebook` (watches every frame of a turn: never an empty reader, a frame, or the cover) |
 | Scrolling a game list with the mouse wheel pulled the list back to the row it had left (a free scroll, then a settle on the nearest row) | 2.9.1 | `TestUIWheelScroll` |
 | First-run setup: Choose Folder closed the dialog and setup stopped (`romRoots` went to the page as `null`) | 2.4.1, #31 | `TestUIFirstRunSetup`, `TestRomRootsEmptyIsAList`, `TestAnswersHoldNoUnexpectedNulls` |

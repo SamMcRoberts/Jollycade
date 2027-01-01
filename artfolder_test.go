@@ -124,7 +124,7 @@ func TestArtFolderSetting(t *testing.T) {
 	set := func(dir string) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("GET", "/t/api/artfolder?set="+url.QueryEscape(dir), nil))
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/t/api/artfolder?set="+url.QueryEscape(dir), nil))
 		if !strings.Contains(w.Body.String(), `"ok":true`) {
 			t.Fatalf("set %q: %s", dir, w.Body)
 		}
@@ -150,7 +150,7 @@ func TestArtFolderSetting(t *testing.T) {
 	set("")
 	a.st.Lock = "UUDD"
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/t/api/artfolder?set=x", nil))
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/t/api/artfolder?set=x", nil))
 	if a.artFolder() != "" || !strings.Contains(w.Body.String(), "locked") {
 		t.Fatalf("changed while locked: %s", w.Body)
 	}

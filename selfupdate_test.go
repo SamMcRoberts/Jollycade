@@ -213,8 +213,12 @@ func TestUpdateRoutes(t *testing.T) {
 	a.routes(mux, "/t")
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	get := func(q string) map[string]any {
-		r, err := http.Get(srv.URL + "/t/api/" + q)
+	request := func(method, q string) map[string]any {
+		req, err := http.NewRequest(method, srv.URL+"/t/api/"+q, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := srv.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,24 +228,24 @@ func TestUpdateRoutes(t *testing.T) {
 		return m
 	}
 	up := func(m map[string]any) map[string]any { return m["update"].(map[string]any) }
-	if u := up(get("upcheck")); u["auto"] != true || u["version"] != nil {
+	if u := up(request("GET", "upcheck")); u["auto"] != true || u["version"] != nil {
 		t.Fatalf("before any check: %v", u)
 	}
-	if u := up(get("upcheck?check=1")); u["version"] != "99.0.0" || u["told"] != "" {
+	if u := up(request("POST", "upcheck?check=1")); u["version"] != "99.0.0" || u["told"] != "" {
 		t.Fatalf("check now: %v", u)
 	}
-	if u := up(get("upcheck?told=99.0.0&auto=0")); u["told"] != "99.0.0" || u["auto"] != false || !a.st.NoUpdateCheck {
+	if u := up(request("POST", "upcheck?told=99.0.0&auto=0")); u["told"] != "99.0.0" || u["auto"] != false || !a.st.NoUpdateCheck {
 		t.Fatalf("told and off: %v", u)
 	}
 	if u := a.boot()["update"].(map[string]any); u["version"] != "99.0.0" {
 		t.Fatalf("boot: %v", u)
 	}
 	a.st.Lock = "udlr" // installing is behind the lock, like the other updates
-	if m := get("upinstall"); m["locked"] != true {
+	if m := request("POST", "upinstall"); m["locked"] != true {
 		t.Fatalf("install while locked: %v", m)
 	}
 	f.srv.Close()
-	if m := get("upcheck?check=1"); m["ok"] != false || m["error"] == nil {
+	if m := request("POST", "upcheck?check=1"); m["ok"] != false || m["error"] == nil {
 		t.Fatalf("no network: %v", m)
 	}
 }

@@ -16,7 +16,7 @@ func TestTileFillPref(t *testing.T) {
 	defer srv.Close()
 	fill := func() bool { return a.boot()["state"].(map[string]any)["tileFill"].(bool) }
 	set := func(q string) {
-		r, err := http.Get(srv.URL + "/t/api/pref?" + q)
+		r, err := http.Post(srv.URL+"/t/api/pref?"+q, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

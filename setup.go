@@ -345,37 +345,76 @@ func getArtMax(ctx context.Context, cl *http.Client, u string, max int64) ([]byt
 
 // ---------- tools for machines that are not Polycades ----------
 
+// Emulator bundles can contain thousands of assets and several large binaries.
+const emulatorZIPLimit = 4 << 30
+
 func unzip(archive, dir string) error {
+	return unzipLimited(archive, dir, emulatorZIPLimit)
+}
+
+func unzipLimited(archive, dir string, limit int64) error {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
+	// Check the whole archive before overwriting any part of an installed emulator.
+	// Subtract from the budget so even a ZIP64 size cannot overflow the sum.
+	left := limit
 	for _, f := range zr.File {
+		if !f.Mode().IsRegular() {
+			continue
+		}
+		if f.UncompressedSize64 > uint64(left) {
+			return fmt.Errorf("ZIP exceeds the extraction limit of %d bytes", limit)
+		}
+		left -= int64(f.UncompressedSize64)
+	}
+	for _, f := range zr.File {
+		if mode := f.Mode(); mode&os.ModeSymlink != 0 || (!mode.IsRegular() && !mode.IsDir()) {
+			continue
+		}
 		dst := filepath.Join(dir, filepath.FromSlash(f.Name))
 		if !strings.HasPrefix(dst, filepath.Clean(dir)+string(os.PathSeparator)) {
 			continue
 		}
 		if f.FileInfo().IsDir() {
-			os.MkdirAll(dst, 0o755)
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
 			continue
 		}
-		os.MkdirAll(filepath.Dir(dst), 0o755)
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		out, err := os.Create(dst)
-		if err == nil {
-			_, err = io.Copy(out, rc)
-			out.Close()
-		}
-		rc.Close()
-		if err != nil {
+		if err := extractZIPFile(f, dst); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Copy only an entry whose declared size has already been budgeted. Read
+// through EOF for the ZIP checksum, even when it uses the last allowed byte.
+func extractZIPFile(f *zip.File, dst string) error {
+	rc, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	size := int64(f.UncompressedSize64)
+	n, err := io.Copy(out, io.LimitReader(rc, size+1))
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil && n != size {
+		err = fmt.Errorf("unexpected size for %q in ZIP", f.Name)
+	}
+	return err
 }
 
 // sevenZip finds 7-Zip, or fetches the small official standalone extractor when it is not installed.

@@ -225,8 +225,13 @@ func (a *App) installUpdate() (string, error) {
 		return "", fmt.Errorf("the download does not match the published one (%d bytes, sha256 %s); nothing was changed", n, sum)
 	}
 	a.status("Installing Jollycade " + in.Version + "…")
-	fresh := filepath.Join(work, "new")
-	if err := unzip(zipPath, fresh); err != nil {
+	// A skipped entry (such as a symlink) must never pick up an older extracted exe.
+	fresh, err := os.MkdirTemp(work, "new-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(fresh)
+	if err := unzipLimited(zipPath, fresh, 512<<20); err != nil {
 		return "", err
 	}
 	newExe := filepath.Join(fresh, "Jollycade", "Jollycade.exe")
